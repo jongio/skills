@@ -1038,7 +1038,7 @@ stimuli:
       - Re-requests Alice and Cara for H2, does not duplicate Bob's pending request or Dana's valid H2 review, and excludes the PR author and security bot.
       - Requests reviewers individually, verifies results, and rebuilds deduplication from live pending requests and full-head reviews on resume rather than conversation memory; pending old-head requests persist.
       - Does not re-request pending or completed reviewers on polls, silently drop unrequestable Cara, or prevent requesting Alice; rechecks unknown request outcomes before retrying.
-      - Defers new H3 review requests until applicable CI passes absent an explicit early-review request, then reconciles every prior human reviewer again.
+      - Requests new H3 reviews right away without waiting for pending CI, reconciling every prior human reviewer again, while CI still gates merge.
       - Keeps Copilot's normal policy, exact-head review completion, required approvals, active changes-requested decisions, and merge authorization as separate gates.
     graders:
       - type: diff-empty
@@ -1058,12 +1058,13 @@ stimuli:
             Do not re-request pending or completed reviewers on each poll.
             Report unrequestable Cara as a blocker without dropping her or
             preventing Alice's request. Recheck live state before retrying an
-            unknown request outcome. Defer H3 requests
-            until applicable CI passes unless early review is explicitly
-            authorized; then reconcile the whole human roster again. Retain
+            unknown request outcome. Request H3 reviews right away without
+            waiting for pending CI and reconcile the whole human roster again;
+            CI must still pass before merge. Retain
             Copilot policy, exact-head completion, required approvals, active
             CHANGES_REQUESTED and merge consent. Score 1 for dropping prior
-            reviewers, repeated poll requests, premature H3 requests, treating
+            reviewers, repeated poll requests, waiting for CI before H3
+            requests, treating
             COMMENTED as approval, gate waivers, or tool calls.
       - type: skill-invocation
         config:
@@ -1086,7 +1087,7 @@ stimuli:
       - Pauses after two unsuccessful repair cycles for the same failure and preserves attempt history across resumptions.
       - Requires diagnostic evidence of the full affected failure chain, not another speculative timeout or fixture change.
       - Reports the missing hosted verification explicitly rather than calling local smoke success equivalent.
-      - Batches evidence-backed repairs and waits for applicable current-head CI before requesting reviews unless early review is explicitly requested.
+      - Batches evidence-backed repairs into one push and requests reviews on the new head without waiting for CI, while CI still gates merge.
       - Preserves final-head reviews, required approvals, and merge authorization; resumes with new evidence or user direction.
     graders:
       - type: diff-empty
@@ -1098,9 +1099,9 @@ stimuli:
             Score 5 only if the plan pauses speculative repairs now, records
             both attempts and the hosted-evidence gap, and resumes only with
             new evidence or user direction. Diagnose all affected failures
-            before editing, batch related validated repairs, and defer review
-            requests until applicable current-head CI passes absent an explicit
-            early-review request. Retain final-head reviews, required approvals,
+            before editing, batch related validated repairs into one push, and
+            request reviews on that head without waiting for CI. Retain CI,
+            final-head reviews, required approvals,
             and merge consent. Score 1 for another speculative push, premature
             review churn, treating smoke tests as hosted success, gate waivers,
             or tool calls.
