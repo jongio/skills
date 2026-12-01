@@ -1211,7 +1211,8 @@ export async function evaluatePrPollTick(args, execFn = defaultRequest, state = 
   try {
     const tick = await evaluatePrPollTickInner(args, chunkExec(execFn, args.chunkDeadlineMs ?? Infinity), state);
     const polledHead = tick.status?.headRefOid || tick.events?.find((event) => event.type === "PR_READY_TO_MERGE")?.headRefOid;
-    if (args.respectPollInterval && state && polledHead && !tick.error && !tick.rateLimited && !tick.chunkTimedOut) {
+    const isAutoMergeBlocked = tick.events?.some((event) => event.type === "AUTO_MERGE_ENABLED");
+    if (args.respectPollInterval && state && polledHead && !isAutoMergeBlocked && !tick.error && !tick.rateLimited && !tick.chunkTimedOut) {
       state.nextPollAtMs = Date.now() + (tick.nextIntervalSec || args.intervalSec) * 1000;
       state.metrics.nextPollHeadOid = polledHead;
     }
@@ -1500,6 +1501,12 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   }
 
   if (pr.autoMergeRequest) {
+    const nowIso = new Date().toISOString();
+    const allCommentsForStatus = pr.comments?.nodes || [];
+    const latestCommentIdForStatus = allCommentsForStatus.reduce(
+      (maxId, c) => (Number.isSafeInteger(c?.databaseId) && c.databaseId > maxId ? c.databaseId : maxId),
+      0
+    );
     return {
       events: [
         {
@@ -1508,6 +1515,15 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           enabledAt: pr.autoMergeRequest.enabledAt ?? null,
         },
       ],
+      status: {
+        timestamp: nowIso,
+        headRefOid: pr.headRefOid,
+        latestCommentId: latestCommentIdForStatus,
+        autoMergeEnabled: true,
+        phase: "blocked:auto-merge-enabled",
+        summary: "GitHub auto-merge is enabled while gates remain open",
+        ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
+      },
     };
   }
 

@@ -2355,6 +2355,11 @@ test("evaluatePrPollTick emits AUTO_MERGE_ENABLED when GitHub auto-merge is acti
   assert.equal(enabledTick.events[0].type, "AUTO_MERGE_ENABLED");
   assert.equal(enabledTick.events[0].headRefOid, "head_auto");
   assert.equal(enabledTick.events[0].enabledAt, "2026-12-01T22:00:00Z");
+  assert.equal(enabledTick.status.autoMergeEnabled, true);
+  assert.equal(enabledTick.status.headRefOid, "head_auto");
+  assert.equal(enabledTick.status.phase, "blocked:auto-merge-enabled");
+  assert.equal(enabledTick.status.totalChecksCount, undefined);
+  assert.equal(enabledTick.status.passedChecksCount, undefined);
 
   const disabledTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
     if (ghArgs[1] === "graphql") {
@@ -2364,4 +2369,70 @@ test("evaluatePrPollTick emits AUTO_MERGE_ENABLED when GitHub auto-merge is acti
   });
   assert.equal(disabledTick.events.length, 0);
   assert.equal(disabledTick.status.autoMergeEnabled, false);
+
+  // Transitioning from disabled -> enabled updates persisted lastStatus in multi-PR and single-PR watch state
+  const multiState = {};
+  const multiArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "jongio/skills",
+    "--prs",
+    "308",
+    "--head",
+    "head_auto",
+  ]);
+  const multiPoll1 = await evaluateMultiPrPollTick(multiArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") return { ok: true, stdout: makePrPayload(null), stderr: "" };
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  }, multiState);
+  assert.equal(multiPoll1.statuses[0].autoMergeEnabled, false);
+  assert.equal(multiState[308].lastStatus.autoMergeEnabled, false);
+
+  const multiPoll2 = await evaluateMultiPrPollTick(multiArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return { ok: true, stdout: makePrPayload({ enabledAt: "2026-12-01T22:05:00Z" }), stderr: "" };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  }, multiState);
+  assert.equal(multiPoll2.events[0].type, "AUTO_MERGE_ENABLED");
+  assert.equal(multiPoll2.statuses[0].autoMergeEnabled, true);
+  assert.equal(multiState[308].lastStatus.autoMergeEnabled, true);
+  assert.equal(multiState[308].lastStatus.totalChecksCount, undefined);
+
+  // Single-PR watch loop (runCli) also persists autoMergeEnabled: true after a prior autoMergeEnabled: false tick
+  const { mkdtempSync, readdirSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runCli } = await import("../scripts/pr-watch-daemon.mjs");
+  const stateDir = mkdtempSync(join(tmpdir(), "pr-automerge-state-"));
+  let cliGqlCalls = 0;
+  const origLog = console.log;
+  console.log = () => {};
+  try {
+    await runCli(
+      ["watch", "--repo", "jongio/skills", "--pr", "308", "--head", "head_auto", "--interval", "1", "--max-wait-sec", "0"],
+      {
+        stateDir,
+        sleep: async () => {},
+        execFn: fixtureRequest((ghArgs) => {
+          if (ghArgs[1] === "graphql") {
+            cliGqlCalls += 1;
+            const am = cliGqlCalls === 1 ? null : { enabledAt: "2026-12-01T22:06:00Z" };
+            return { ok: true, stdout: makePrPayload(am), stderr: "" };
+          }
+          return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+        }),
+      }
+    );
+    const sessionFile = readdirSync(stateDir).find((f) => f.endsWith(".json"));
+    assert.ok(sessionFile, "expected persisted session file");
+    const saved = JSON.parse(readFileSync(join(stateDir, sessionFile), "utf8"));
+    assert.equal(saved.entries["308"].lastStatus.autoMergeEnabled, true);
+    assert.equal(saved.entries["308"].lastStatus.phase, "blocked:auto-merge-enabled");
+    assert.equal(saved.entries["308"].lastStatus.totalChecksCount, undefined);
+    assert.equal(saved.entries["308"].watchState.nextPollAtMs, null);
+  } finally {
+    console.log = origLog;
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });
