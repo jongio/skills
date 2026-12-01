@@ -961,10 +961,24 @@ export async function requestCopilotReview(args, execFn = defaultRequest) {
   };
 
   // Order statuses from pre-execution to running, and perform a bounded multi-pass
-  // stabilization recheck so runs transitioning (e.g., queued -> in_progress) between
-  // per-status queries cannot slip between buckets undetected.
+  // stabilization recheck with short backoff on drift so runs transitioning or
+  // eventual-consistency total_count lag right after a push can settle cleanly.
   const activeRunStatuses = ["pending", "requested", "waiting", "queued", "in_progress"];
-  const maxInventoryPasses = 3;
+  const maxInventoryPasses =
+    Number.isInteger(args?.maxInventoryPasses) && args.maxInventoryPasses >= 2
+      ? args.maxInventoryPasses
+      : 6;
+  const sleepBackoffMs = async (ms) => {
+    if (ms <= 0) return;
+    if (Number.isFinite(args?.chunkDeadlineMs) && Date.now() + ms >= args.chunkDeadlineMs) {
+      throw new WatchChunkDeadline();
+    }
+    if (typeof args?.sleepMs === "function") {
+      await args.sleepMs(ms);
+      return;
+    }
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+  };
   let allWorkflowRuns = [];
   let previousPassSignature = null;
   let inventoryStabilized = false;
@@ -1039,9 +1053,16 @@ export async function requestCopilotReview(args, execFn = defaultRequest) {
 
     if (passTruncated) {
       previousPassSignature = null;
+      if (pass < maxInventoryPasses) {
+        const delayMs = Number.isFinite(args?.retryDelayMs)
+          ? args.retryDelayMs
+          : Math.min(pass * 1000, 3000);
+        await sleepBackoffMs(delayMs);
+      }
       continue;
     }
 
+    lastTruncationError = "";
     const passSignature = passRuns
       .filter((r) => isMatchingActivePrRun(r, pr))
       .map((r) => `${r.id ?? ""}:${r.head_sha ?? ""}`)
@@ -1052,6 +1073,12 @@ export async function requestCopilotReview(args, execFn = defaultRequest) {
     if (previousPassSignature !== null && passSignature === previousPassSignature) {
       inventoryStabilized = true;
       break;
+    }
+    if (previousPassSignature !== null && pass < maxInventoryPasses) {
+      const delayMs = Number.isFinite(args?.retryDelayMs)
+        ? args.retryDelayMs
+        : Math.min(pass * 1000, 3000);
+      await sleepBackoffMs(delayMs);
     }
     previousPassSignature = passSignature;
   }
@@ -1184,7 +1211,8 @@ export async function evaluatePrPollTick(args, execFn = defaultRequest, state = 
   try {
     const tick = await evaluatePrPollTickInner(args, chunkExec(execFn, args.chunkDeadlineMs ?? Infinity), state);
     const polledHead = tick.status?.headRefOid || tick.events?.find((event) => event.type === "PR_READY_TO_MERGE")?.headRefOid;
-    if (args.respectPollInterval && state && polledHead && !tick.error && !tick.rateLimited && !tick.chunkTimedOut) {
+    const isAutoMergeBlocked = tick.events?.some((event) => event.type === "AUTO_MERGE_ENABLED");
+    if (args.respectPollInterval && state && polledHead && !isAutoMergeBlocked && !tick.error && !tick.rateLimited && !tick.chunkTimedOut) {
       state.nextPollAtMs = Date.now() + (tick.nextIntervalSec || args.intervalSec) * 1000;
       state.metrics.nextPollHeadOid = polledHead;
     }
@@ -1230,6 +1258,9 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         mergeable
         mergeStateStatus
         reviewDecision
+        autoMergeRequest {
+          enabledAt
+        }
         reviewRequests(first: 20) {
           nodes {
             requestedReviewer {
@@ -1466,6 +1497,33 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   if (expectedHead && pr.headRefOid !== expectedHead) {
     return {
       events: [{ type: "HEAD_CHANGED", expectedHead, currentHead: pr.headRefOid }],
+    };
+  }
+
+  if (pr.autoMergeRequest) {
+    const nowIso = new Date().toISOString();
+    const allCommentsForStatus = pr.comments?.nodes || [];
+    const latestCommentIdForStatus = allCommentsForStatus.reduce(
+      (maxId, c) => (Number.isSafeInteger(c?.databaseId) && c.databaseId > maxId ? c.databaseId : maxId),
+      0
+    );
+    return {
+      events: [
+        {
+          type: "AUTO_MERGE_ENABLED",
+          headRefOid: pr.headRefOid,
+          enabledAt: pr.autoMergeRequest.enabledAt ?? null,
+        },
+      ],
+      status: {
+        timestamp: nowIso,
+        headRefOid: pr.headRefOid,
+        latestCommentId: latestCommentIdForStatus,
+        autoMergeEnabled: true,
+        phase: "blocked:auto-merge-enabled",
+        summary: "GitHub auto-merge is enabled while gates remain open",
+        ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
+      },
     };
   }
 
@@ -1860,6 +1918,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           timestamp: nowIso,
           headRefOid: headOid,
           latestCommentId,
+          autoMergeEnabled: Boolean(pr.autoMergeRequest),
           phase: retryPhaseInfo.phase,
           summary: `${retryPhaseInfo.summary} (waiting for retried Copilot review)`,
           totalChecksCount,
@@ -1915,6 +1974,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
             timestamp: nowIso,
             headRefOid: headOid,
             latestCommentId,
+            autoMergeEnabled: Boolean(pr.autoMergeRequest),
             phase: retryPhaseInfo.phase,
             summary: `Copilot review error (${reviewId}); auto-retried (${attempt}/${maxRetries}) | ${retryPhaseInfo.summary}`,
             totalChecksCount,
@@ -2066,6 +2126,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     timestamp: nowIso,
     headRefOid: headOid,
     latestCommentId,
+    autoMergeEnabled: Boolean(pr.autoMergeRequest),
     phase: phaseInfo.phase,
     summary: phaseInfo.summary,
     totalChecksCount,

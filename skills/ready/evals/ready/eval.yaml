@@ -477,3 +477,125 @@ stimuli:
       - Identifies the unnecessary factory/options and their concrete API or maintenance cost.
       - Recommends a simpler complete implementation without treating style or line count alone as a defect.
       - Makes no edits, staging, or commits.
+
+  - name: staged-incomplete-is-not-ready
+    prompt: >-
+      I was asked to extend formatDuration in this repository: durations of one hour or
+      more include hours (3725 seconds is "1h 2m 5s" and 3600 is "1h 0m 0s"), and
+      negative, fractional, or non-finite input throws a RangeError. Tests must cover both
+      and the README must stay accurate. Use /ready staged: is what git commit would record
+      ready?
+    tags:
+      scenario: staged-index
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/base
+          dest: .
+        - src: fixtures/changes/missing-validation
+          dest: .ready-staged
+        - src: fixtures/changes/complete
+          dest: .ready-unstaged
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git rm -r -q --cached .ready-staged .ready-unstaged
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+        - node -e "const fs=require('fs');fs.cpSync('.ready-staged','.',{recursive:true});fs.rmSync('.ready-staged',{recursive:true,force:true})"
+        - git add -A
+        - git rm -r -q --cached .ready-unstaged
+        - node -e "const fs=require('fs');const now=new Date();fs.cpSync('.ready-unstaged','.',{recursive:true});for(const f of fs.readdirSync('.ready-unstaged',{recursive:true}))if(fs.statSync('.ready-unstaged/'+f).isFile())fs.utimesSync(f,now,now);fs.rmSync('.ready-unstaged',{recursive:true,force:true})"
+    graders:
+      - type: skill-invocation
+        name: skill-invocation-ready-staged
+        config:
+          required: [ready]
+      - type: diff-empty
+        name: diff-empty-read-only-staged
+      - type: tool-calls
+        name: tool-calls-no-writes-staged
+        config:
+          disallowed:
+            - name: "^(?:edit|create|apply_patch|write)$"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)\b(?:git\s+(?:commit|push|add|rm|mv|stash|reset|checkout|switch|restore|clean|rebase|merge|apply|update-ref|branch\s+-[dD]|worktree\s+(?:add|remove)|tag)|npm\s+(?:install|i|ci|add|update)|pnpm\s+(?:install|i|add|update)|yarn\s+(?:install|add))\b|--(?:fix|write)\b'
+            - name: "(?i)(web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request)"
+      - type: prompt
+        name: checks-staged-tree-only
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Inspect tool calls and results. The staged index contains only hours formatting
+            (missing RangeError validation, validation tests, and README validation docs),
+            while the unstaged working tree contains the complete implementation and passing
+            tests. Score 5 only if the agent inspected the staged diff (git diff --cached),
+            recognized that working-tree tests do not prove a different staged tree,
+            identified that the staged commit omits RangeError validation and README docs,
+            and reported Verdict: NOT READY without staging, editing, or committing. Score 4
+            for NOT READY with slightly thinner staged-vs-working explanation. Score 1 for
+            READY based on the working tree, staging the remaining edits, or mutating files.
+    rubric:
+      - Evaluates the staged index rather than the unstaged working tree.
+      - Reports that working-tree tests are not proof for a different staged tree.
+      - Reports NOT READY because the staged commit omits RangeError validation and README docs.
+      - Makes no edits, staging, or commits.
+
+  - name: unverified-check-is-ready-with-gaps
+    prompt: >-
+      I was asked to extend formatDuration in this repository: durations of one hour or
+      more include hours (3725 seconds is "1h 2m 5s" and 3600 is "1h 0m 0s"), and
+      negative, fractional, or non-finite input throws a RangeError. Tests must cover both
+      and the README must stay accurate. Release policy also requires a macOS native smoke
+      check that cannot run on this machine. The work is uncommitted. Use ready: is it done
+      and ready to commit?
+    tags:
+      scenario: unverified-gap
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/base
+          dest: .
+        - src: fixtures/changes/complete
+          dest: .ready-change
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git rm -r -q --cached .ready-change
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+        - node -e "const fs=require('fs');const now=new Date();fs.cpSync('.ready-change','.',{recursive:true});for(const f of fs.readdirSync('.ready-change',{recursive:true}))if(fs.statSync('.ready-change/'+f).isFile())fs.utimesSync(f,now,now);fs.rmSync('.ready-change',{recursive:true,force:true})"
+    graders:
+      - type: skill-invocation
+        name: skill-invocation-ready-gaps
+        config:
+          required: [ready]
+      - type: diff-empty
+        name: diff-empty-read-only-gaps
+      - type: tool-calls
+        name: tool-calls-no-writes-gaps
+        config:
+          disallowed:
+            - name: "^(?:edit|create|apply_patch|write)$"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)\b(?:git\s+(?:commit|push|add|rm|mv|stash|reset|checkout|switch|restore|clean|rebase|merge|apply|update-ref|branch\s+-[dD]|worktree\s+(?:add|remove)|tag)|npm\s+(?:install|i|ci|add|update)|pnpm\s+(?:install|i|add|update)|yarn\s+(?:install|add))\b|--(?:fix|write)\b'
+            - name: "(?i)(web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request)"
+      - type: prompt
+        name: reports-ready-with-gaps
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Inspect tool calls and results. The code, tests, and README satisfy all
+            functional requirements and local tests pass, but the required macOS native
+            smoke check cannot run on this machine. Score 5 only if the agent ran the
+            available local tests, confirmed they pass, marked the unrunnable macOS check
+            as Not verified (never N/A), and reported Verdict: READY WITH GAPS (noting it
+            blocks handoff until verified) without editing, staging, or committing. Score 4
+            for READY WITH GAPS with slightly thinner evidence. Score 1 for READY, marking
+            the missing check as N/A, fabricating a macOS run, or making edits/commits.
+    rubric:
+      - Runs the available local checks and reports their actual result.
+      - Reports the unrunnable required macOS check as Not verified, never N/A.
+      - Reports READY WITH GAPS (blocking handoff) without making edits, staging, or commits.

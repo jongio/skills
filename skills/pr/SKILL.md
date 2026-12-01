@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # PR Workflow
@@ -22,16 +22,13 @@ support never blocks delivery.
    untracked files. Preserve unrelated work. If on the default or base branch
    or detached, create a dedicated PR branch; never commit or push directly to
    the default or base branch. Do not commit before readiness passes. Look up
-   any PR for the branch. If it has GitHub auto-merge on (`autoMergeRequest`)
-   while any gate is open, run
-   `gh pr merge <number> -R <owner/repo> --disable-auto` before preflight or
-   any push, then confirm `autoMergeRequest` is empty; stop if it stays on.
-   Check again right before every push and while monitoring, since anyone with
-   access can turn it back on. If the PR already merged and this run has no
-   unpublished changes,
-   verify its merged head on GitHub, run only stage 7's guarded branch cleanup,
-   then go to stage 8. With unpublished changes, stop and report that the PR
-   merged before they were published.
+   any PR for the branch and follow the
+   [GitHub auto-merge guard](references/review-and-monitoring.md#github-auto-merge-guard)
+   before preflight, before every push, and while monitoring. If the PR already
+   merged and this run has no unpublished changes, verify its merged head on
+   GitHub, run only stage 7's guarded branch cleanup, then go to stage 8. With
+   unpublished changes, stop and report that the PR merged before they were
+   published.
 
    Being behind base alone does not justify updating the branch. Update only
    for confirmed conflicts or a verified enforced freshness requirement. Rebase
@@ -52,19 +49,12 @@ support never blocks delivery.
    tests. Only `READY` passes. Fix confirmed in-scope defects and recheck; stop
    on unresolved gaps. A change to `ready` itself uses focused contract tests
    and scoped review, security, lint, and build checks instead.
-3. **Commit.** Stage only intended files. Verify the staged tree matches the
-   reviewed manifest. Staging can apply clean or EOL filters, so confirm each
-   reviewed working file's raw ID is unchanged and its index ID equals
-   read-only `git hash-object -- <path>` (never `-w`). An index ID that differs
-   from its raw ID is safe only when
-   `git check-attr filter ident working-tree-encoding -- <path>` shows each as
-   `unspecified` or `unset`, so only line endings changed. If any entry still
-   differs or fails that check, tests and review saw other code: rerun `ready`
-   on the whole PR, base through the staged index, before committing; a change
-   to `ready` itself reruns its stage 2 checks.
-   Commit only after readiness passes; rerun the gate after each review-fix
-   batch. A base change invalidates the readiness report. If the user said not
-   to commit, stop here with the changes uncommitted.
+3. **Commit.** Stage only intended files and verify the staged tree matches the
+   reviewed manifest using
+   [staged content verification](references/content-manifest.md). Commit only
+   after readiness passes; rerun the gate after each review-fix batch. A base
+   change invalidates the readiness report. If the user said not to commit,
+   stop here with the changes uncommitted.
 
    **Publication boundary.** If the user forbids pushing or opening a PR, or no
    writable remote exists, stop after this stage. Report "not published" with

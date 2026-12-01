@@ -20,10 +20,12 @@ const evaluatePrPollTick = (...args) => { args[1] = fixtureRequest(args[1]); ret
 const evaluateMultiPrPollTick = (...args) => { args[1] = fixtureRequest(args[1]); return native_evaluateMultiPrPollTick(...args); };
 const skill = (await readFile(new URL("../SKILL.md", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 const monitoring = await readFile(new URL("../references/review-and-monitoring.md", import.meta.url), "utf8");
+const contentManifest = await readFile(new URL("../references/content-manifest.md", import.meta.url), "utf8");
 const evalSpec = (await readFile(new URL("../evals/pr/eval.yaml", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "");
 const normalizedSkill = skill.replace(/\s+/g, " ");
 const normalizedMonitoring = monitoring.replace(/\s+/g, " ");
+const normalizedManifest = contentManifest.replace(/\s+/g, " ");
 
 test("portable metadata, sections, and size budgets stay valid", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/);
@@ -55,13 +57,15 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
   assert.match(normalizedSkill, /forbid the reviewer from editing or running commands\. Your own reread does not count/);
   assert.match(skill, /Do not commit before readiness passes/);
-  assert.match(normalizedSkill, /Staging can apply clean or EOL filters, so confirm each reviewed working file's raw ID is unchanged and its index ID equals read-only `git hash-object -- <path>` \(never `-w`\)/);
-  assert.match(normalizedSkill, /An index ID that differs from its raw ID is safe only when `git check-attr filter ident working-tree-encoding -- <path>` shows each as `unspecified` or `unset`, so only line endings changed/);
-  assert.match(normalizedSkill, /If any entry still differs or fails that check, tests and review saw other code: rerun `ready` on the whole PR, base through the staged index, before committing; a change to `ready` itself reruns its stage 2 checks/);
+  assert.match(normalizedSkill, /\[staged content verification\]\(references\/content-manifest\.md\)/);
+  assert.match(normalizedManifest, /`git hash-object --no-filters`, never `-w`/);
+  assert.match(normalizedManifest, /index ID equals read-only `git hash-object -- <path>` \(never `-w`\)/);
+  assert.match(normalizedManifest, /`git check-attr filter ident working-tree-encoding -- <path>` reports each attribute as `unspecified` or `unset`, proving only line endings changed/);
+  assert.match(normalizedManifest, /Rerun `ready` on the whole PR, base through the staged index, before committing/);
+  assert.match(normalizedManifest, /introduces or materially updates `ready` itself, rerun its Stage 2 bootstrap checks/);
   assert.match(normalizedSkill, /If on the default or base branch or detached, create a dedicated PR branch; never commit or push directly to the default or base branch/);
   assert.match(normalizedSkill, /Fix confirmed in-scope defects and recheck; stop on unresolved gaps/);
-  assert.match(normalizedSkill, /Look up any PR for the branch\. If it has GitHub auto-merge on \(`autoMergeRequest`\) while any gate is open, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before preflight or any push, then confirm `autoMergeRequest` is empty; stop if it stays on/);
-  assert.match(normalizedSkill, /Check again right before every push and while monitoring, since anyone with access can turn it back on/);
+  assert.match(normalizedSkill, /\[GitHub auto-merge guard\]\(references\/review-and-monitoring\.md#github-auto-merge-guard\) before preflight, before every push, and while monitoring/);
   assert.match(normalizedSkill, /\[session progress\]\(references\/session-progress\.md\)/);
 });
 
@@ -110,7 +114,8 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /Private visibility alone is not enough/i);
   assert.match(normalizedMonitoring, /--expected-reviewers <csv> \[--no-copilot\] --since-comment-id/);
   assert.match(normalizedMonitoring, /Pass `--no-copilot` whenever any Copilot exception above applies, and keep it on every relaunch; otherwise never pass it/);
-  assert.match(normalizedMonitoring, /Read `autoMergeRequest` live before each push, whenever the watcher returns, and with every monitoring status update, including quiet heartbeats with no events\. If GitHub auto-merge is on while any gate remains open, disable it with `gh pr merge <number> -R <owner\/repo> --disable-auto` and confirm it is off before continuing; if it stays on, stop/);
+  assert.match(normalizedMonitoring, /## GitHub auto-merge guard/);
+  assert.match(normalizedMonitoring, /AUTO_MERGE_ENABLED.*autoMergeRequest.*autoMergeEnabled.*gh pr merge <number> -R <owner\/repo> --disable-auto.*confirm `autoMergeRequest` is empty before continuing; stop if it stays on/);
   assert.match(normalizedMonitoring, /Paginate every collection/);
   assert.match(normalizedMonitoring, /concrete, reproducible defect/);
   assert.match(normalizedMonitoring, /smallest fix/);
@@ -172,6 +177,7 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
     "review-scope-preserves-sound-workspace",
     "review-scope-valid-comment-deferred",
     "review-scope-rejects-poor-implementation",
+    "publication-boundary-stops-after-local-stages",
   ]);
   assert.equal((evalSpec.match(/type: diff-empty/g) ?? []).length, cases.length);
   assert.equal((evalSpec.match(/type: skill-invocation/g) ?? []).length, cases.length);
@@ -2181,4 +2187,252 @@ test("evaluatePrPollTick supports ETag 304 caching, adaptive intervals, and rate
     }),
     true
   );
+});
+
+test("requestCopilotReview backs off across transient post-push truncation and clears stale truncation errors", async () => {
+  const prGraphql = {
+    ok: true,
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: {
+            state: "OPEN",
+            headRefOid: "head_new",
+            headRefName: "feat/x",
+            reviewRequests: { nodes: [] },
+          },
+        },
+      },
+    }),
+    stderr: "",
+  };
+
+  // 1. Recovers when GitHub Actions total_count drifts for 3 passes before stabilizing on passes 4 and 5
+  let queuedPage1Calls = 0;
+  const sleptMs = [];
+  const recovered = await requestCopilotReview(
+    {
+      repo: "jongio/skills",
+      pr: 308,
+      head: "head_new",
+      expectCopilot: true,
+      sleepMs: async (ms) => { sleptMs.push(ms); },
+    },
+    (ghArgs) => {
+      if (ghArgs[1] === "graphql") return prGraphql;
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=queued&per_page=100") {
+        queuedPage1Calls += 1;
+        if (queuedPage1Calls <= 3) {
+          return {
+            ok: true,
+            stdout: JSON.stringify({
+              total_count: 2,
+              workflow_runs: [{ id: 9501, name: "Skill Lint", status: "queued" }],
+            }),
+            stderr: "",
+          };
+        }
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            total_count: 1,
+            workflow_runs: [{ id: 9501, name: "Skill Lint", status: "queued" }],
+          }),
+          stderr: "",
+        };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=queued&per_page=100&page=2") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 2, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    }
+  );
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.status, "requested");
+  assert.deepEqual(sleptMs, [1000, 2000, 3000]);
+
+  // 2. A clean-but-changing pass clears an earlier truncation error so it reports inventory_unstable
+  let passCalls = 0;
+  const unstable = await requestCopilotReview(
+    {
+      repo: "jongio/skills",
+      pr: 308,
+      head: "head_new",
+      expectCopilot: true,
+      maxInventoryPasses: 3,
+      retryDelayMs: 0,
+    },
+    (ghArgs) => {
+      if (ghArgs[1] === "graphql") return prGraphql;
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=in_progress&per_page=100") {
+        passCalls += 1;
+        if (passCalls === 1) {
+          return {
+            ok: true,
+            stdout: JSON.stringify({
+              total_count: 2,
+              workflow_runs: [{ id: 9601, name: "Copilot Code Review", status: "in_progress", pull_requests: [{ number: 308 }], head_sha: "old_a" }],
+            }),
+            stderr: "",
+          };
+        }
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            total_count: 1,
+            workflow_runs: [{ id: 9600 + passCalls, name: "Copilot Code Review", status: "in_progress", pull_requests: [{ number: 308 }], head_sha: `old_${passCalls}` }],
+          }),
+          stderr: "",
+        };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=in_progress&per_page=100&page=2") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 2, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    }
+  );
+  assert.equal(unstable.ok, false);
+  assert.equal(unstable.status, "inventory_unstable");
+});
+
+test("evaluatePrPollTick emits AUTO_MERGE_ENABLED when GitHub auto-merge is active and surfaces autoMergeEnabled in status", async () => {
+  const watchArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "jongio/skills",
+    "--pr",
+    "308",
+    "--head",
+    "head_auto",
+  ]);
+  const makePrPayload = (autoMergeRequest) => JSON.stringify({
+    data: {
+      repository: {
+        pullRequest: {
+          state: "OPEN",
+          headRefOid: "head_auto",
+          mergeable: "MERGEABLE",
+          mergeStateStatus: "CLEAN",
+          reviewDecision: null,
+          autoMergeRequest,
+          reviewRequests: {
+            nodes: [{ requestedReviewer: { __typename: "Bot", login: "copilot-pull-request-reviewer" } }],
+          },
+          reviews: { nodes: [] },
+          reviewThreads: { nodes: [] },
+          comments: { nodes: [] },
+          commits: {
+            nodes: [{
+              commit: {
+                statusCheckRollup: {
+                  state: "PENDING",
+                  contexts: {
+                    pageInfo: { hasNextPage: false },
+                    nodes: [{ __typename: "CheckRun", name: "lint", status: "IN_PROGRESS", conclusion: null, detailsUrl: "" }],
+                  },
+                },
+              },
+            }],
+          },
+        },
+      },
+    },
+  });
+
+  const enabledTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return { ok: true, stdout: makePrPayload({ enabledAt: "2026-12-01T22:00:00Z" }), stderr: "" };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(enabledTick.events.length, 1);
+  assert.equal(enabledTick.events[0].type, "AUTO_MERGE_ENABLED");
+  assert.equal(enabledTick.events[0].headRefOid, "head_auto");
+  assert.equal(enabledTick.events[0].enabledAt, "2026-12-01T22:00:00Z");
+  assert.equal(enabledTick.status.autoMergeEnabled, true);
+  assert.equal(enabledTick.status.headRefOid, "head_auto");
+  assert.equal(enabledTick.status.phase, "blocked:auto-merge-enabled");
+  assert.equal(enabledTick.status.totalChecksCount, undefined);
+  assert.equal(enabledTick.status.passedChecksCount, undefined);
+
+  const disabledTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return { ok: true, stdout: makePrPayload(null), stderr: "" };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(disabledTick.events.length, 0);
+  assert.equal(disabledTick.status.autoMergeEnabled, false);
+
+  // Transitioning from disabled -> enabled updates persisted lastStatus in multi-PR and single-PR watch state
+  const multiState = {};
+  const multiArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "jongio/skills",
+    "--prs",
+    "308",
+    "--head",
+    "head_auto",
+  ]);
+  const multiPoll1 = await evaluateMultiPrPollTick(multiArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") return { ok: true, stdout: makePrPayload(null), stderr: "" };
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  }, multiState);
+  assert.equal(multiPoll1.statuses[0].autoMergeEnabled, false);
+  assert.equal(multiState[308].lastStatus.autoMergeEnabled, false);
+
+  const multiPoll2 = await evaluateMultiPrPollTick(multiArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return { ok: true, stdout: makePrPayload({ enabledAt: "2026-12-01T22:05:00Z" }), stderr: "" };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  }, multiState);
+  assert.equal(multiPoll2.events[0].type, "AUTO_MERGE_ENABLED");
+  assert.equal(multiPoll2.statuses[0].autoMergeEnabled, true);
+  assert.equal(multiState[308].lastStatus.autoMergeEnabled, true);
+  assert.equal(multiState[308].lastStatus.totalChecksCount, undefined);
+
+  // Single-PR watch loop (runCli) also persists autoMergeEnabled: true after a prior autoMergeEnabled: false tick
+  const { mkdtempSync, readdirSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runCli } = await import("../scripts/pr-watch-daemon.mjs");
+  const stateDir = mkdtempSync(join(tmpdir(), "pr-automerge-state-"));
+  let cliGqlCalls = 0;
+  const origLog = console.log;
+  console.log = () => {};
+  try {
+    await runCli(
+      ["watch", "--repo", "jongio/skills", "--pr", "308", "--head", "head_auto", "--interval", "1", "--max-wait-sec", "0"],
+      {
+        stateDir,
+        sleep: async () => {},
+        execFn: fixtureRequest((ghArgs) => {
+          if (ghArgs[1] === "graphql") {
+            cliGqlCalls += 1;
+            const am = cliGqlCalls === 1 ? null : { enabledAt: "2026-12-01T22:06:00Z" };
+            return { ok: true, stdout: makePrPayload(am), stderr: "" };
+          }
+          return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+        }),
+      }
+    );
+    const sessionFile = readdirSync(stateDir).find((f) => f.endsWith(".json"));
+    assert.ok(sessionFile, "expected persisted session file");
+    const saved = JSON.parse(readFileSync(join(stateDir, sessionFile), "utf8"));
+    assert.equal(saved.entries["308"].lastStatus.autoMergeEnabled, true);
+    assert.equal(saved.entries["308"].lastStatus.phase, "blocked:auto-merge-enabled");
+    assert.equal(saved.entries["308"].lastStatus.totalChecksCount, undefined);
+    assert.equal(saved.entries["308"].watchState.nextPollAtMs, null);
+  } finally {
+    console.log = origLog;
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });
