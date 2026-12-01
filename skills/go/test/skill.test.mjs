@@ -50,9 +50,9 @@ test("published go usage documents the worktree default and explicit stay option
   }
 });
 
-test("plans, tests, implements, and reviews before invoking pr without copying its delivery logic", () => {
+test("plans, tests, implements, reviews, and checks readiness before invoking pr", () => {
   assert.ok(skill.split("\n").length <= 60, "keep SKILL.md short and sweet");
-  assert.match(skill, /^1\..*plan[\s\S]*^2\..*Invoke `test-doctor fix`[\s\S]*^3\..*Implement[\s\S]*^4\..*Review[\s\S]*^5\..*Invoke `jongio\/pr`/m);
+  assert.match(skill, /^1\..*plan[\s\S]*^2\..*Invoke `test-doctor fix`[\s\S]*^3\..*Implement[\s\S]*^4\..*Review the final diff[\s\S]*^5\..*invoking `ready`[\s\S]*^6\..*Invoke `jongio\/pr`/m);
   assert.match(skill, /run only targeted test files covering the touched scope rather than whole-repository suites before final verification/);
   assert.match(skill, /invoking `ready` on the whole proposed PR.*request for its second look/);
   assert.match(skill, /Hand off only on `READY`; stop.*unverified required check/);
