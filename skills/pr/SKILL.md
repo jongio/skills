@@ -40,8 +40,9 @@ support never blocks delivery.
    Reuse matching `go` or Test Doctor evidence; otherwise invoke `test-doctor`
    on the touched scope, fix material test gaps, and run code review. Use
    `code-review` or one bounded read-only cross-model review when no matching
-   review evidence exists. Invoke `doc-doctor` for the documentation review.
-   Stop if a required skill is missing; tell the user how to install it.
+   review evidence exists; forbid the reviewer from editing or running commands.
+   Your own reread does not count. Invoke `doc-doctor` for the documentation
+   review. Stop if a required skill is missing; tell the user how to install it.
 
    Reuse `ready` only for the same goal and exact proposed content. Verify its
    manifest against all staged, unstaged, and untracked paths, including Git

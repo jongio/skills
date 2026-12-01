@@ -68,8 +68,9 @@ stop and say which step and why.
    reservations, verify reachable outcome paths; keep unknown outcomes unknown.
    Always get an independent review: use the local `code-review` skill when
    available; otherwise launch one bounded read-only cross-model review
-   sub-agent, such as `code-review` or `rubber-duck`. Your own reread does not
-   count. Critically assess suggestions and recheck any confirmed fix.
+   sub-agent, such as `code-review` or `rubber-duck`, and forbid it from
+   editing or running commands. Your own reread does not count. Critically
+   assess suggestions and recheck any confirmed fix.
 5. **Check readiness.** Run `ready` on the complete proposed PR with the goal,
    criteria, journey contract, current evidence, and the review result.
    Only `READY` passes.

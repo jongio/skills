@@ -52,6 +52,7 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(skill, /Only `READY` passes/);
   assert.match(skill, /change to `ready` itself/);
   assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
+  assert.match(normalizedSkill, /forbid the reviewer from editing or running commands\. Your own reread does not count/);
   assert.match(skill, /Do not commit before readiness passes/);
   assert.match(normalizedSkill, /Staging can apply clean or EOL filters, so confirm each reviewed working file's raw ID is unchanged and its index ID equals read-only `git hash-object -- <path>` \(never `-w`\)/);
   assert.match(normalizedSkill, /An index ID that differs from its raw ID is safe only when `git check-attr filter ident working-tree-encoding -- <path>` shows each as `unspecified` or `unset`, so only line endings changed/);

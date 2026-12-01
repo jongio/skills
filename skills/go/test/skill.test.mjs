@@ -75,6 +75,7 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   assert.match(workflow, /If a step cannot run or its gate fails, stop and say which step and why/);
   assert.match(workflow, /Always get an independent review/);
   assert.match(workflow, /Your own reread does not count/);
+  assert.match(workflow, /forbid it from editing or running commands/);
   assert.match(workflow, /If the verdict is still not `READY`, stop and report it; do not invoke `pr`/);
   assert.match(workflow, /After `READY`, always invoke the `pr` skill, even when the user forbids pushing or no remote exists/);
   assert.match(workflow, /Do not change shared behavior that existing callers rely on unless the request needs it/);

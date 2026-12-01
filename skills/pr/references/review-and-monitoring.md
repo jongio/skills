@@ -9,7 +9,8 @@ Review the changed behavior and affected callers, including CLI/function
 contracts, lifecycle symmetry, and fail-closed mutations. For external effects
 or single-use reservations, keep unknown outcomes unknown. When called directly
 without a matching `go` review, use `code-review` or one bounded read-only
-cross-model review. Critically assess suggestions and verify confirmed fixes.
+cross-model review that may not edit or run commands; your own reread does not
+count. Critically assess suggestions and verify confirmed fixes.
 
 ## Reviewer requests
 
