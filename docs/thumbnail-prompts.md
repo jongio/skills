@@ -164,6 +164,14 @@ blue/green, `repo-ready` = GitHub green, `naming-is-hard` = rose pink + green,
 > icon sits in a white circle on the front of the box. GitHub-green palette, sparkles,
 > flat design, rounded shapes, minimal text, no photorealism.
 
+### ready (source record; prompt not retained)
+
+- Provider: not recorded with the source asset.
+- Source: `skills/ready/thumbnail.png`.
+- Catalog mapping: `images/thumb-ready.png`.
+- SHA-256: `7d6140526ca40be2d5d16947ef02e1169fd1db733f22766d3e2e2f7e8903861a`
+- The original generation prompt was not retained with the source asset or its tracked documentation, so this entry does not claim a reproducible prompt.
+
 ### naming-is-hard (exact prompt used)
 
 > Flat vector illustration app thumbnail on a pure white background, 1024x1024, centered

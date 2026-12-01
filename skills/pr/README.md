@@ -5,27 +5,26 @@ A concise checklist workflow for taking changes from local commit and preflight 
 ## Install
 
 ```sh
-npx skills add jongio/skills --skill pr --skill test-doctor --skill doc-doctor
+npx skills add jongio/skills --skill pr --skill test-doctor --skill doc-doctor --skill ready
 ```
 
-Reload your agent skills, then invoke `/pr`. Before committing, `pr` audits
-modified and untracked files against the final chosen approach to strip
-superseded scaffolding, dead flags/helpers, and stray debug or secret files so
-only the minimal complete change is committed. Preflight uses `test-doctor` for tests
-(reusing matching `go`/`test-doctor` evidence under the identity rule),
-`doc-doctor` for the diff and affected documentation, and a diff review + repository-local
-`code-review` skill (in local/branch mode when present) or one bounded,
-read-only cross-model `rubber-duck` sub-agent review when invoked directly
-without `go` (reusing matching `go` Step 4 review evidence under the identity rule,
-checking scope minimality, cross-file CLI/function call contracts,
-lifecycle/state-machine symmetry across stop/start, resume `continue`, and
-rollback, and fail-closed mutations/tool pinning, supplying the diff/test summary,
-and forbidding sub-agent test/lint/build execution).
-`pr` owns the documentation pass, including when called by `go`; matching passing
-evidence is reused, documentation-only `doc-doctor` edits do not invalidate
-passing code-review or `test-doctor` evidence unless code, executable examples,
-or doc-tested contracts changed, and later code/test edits invalidate only
-affected evidence rather than triggering duplicate checks.
+Reload your agent skills, then invoke `/pr`. Before committing or submitting,
+`pr` gathers applicable `doc-doctor` and `test-doctor` evidence. It reuses a
+matching `READY` report from `go`, or invokes [`ready`](../ready/SKILL.md) on
+the whole proposed PR. Missing required evidence blocks the commit. After a fix,
+it rechecks affected evidence and verifies the staged contents match the review.
+`pr` owns the documentation pass, including when called by `go`. Documentation
+edits invalidate the exact-content readiness report, even when unrelated
+code-review or test evidence remains reusable. A base update requires a fresh
+readiness check before submission.
+
+If a PR adds or materially changes `ready` itself, use its focused contract
+tests and the normal review, security, lint, and build evidence instead of
+asking the new skill to assess itself. Document this bootstrap exception.
+
+When the user forbids pushing or opening a PR, or no writable remote exists,
+`pr` still runs its local stages (inspect, preflight, and commit unless told
+not to commit), then stops and reports "not published" with the reason.
 
 ## Base updates
 

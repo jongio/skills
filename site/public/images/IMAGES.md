@@ -40,6 +40,7 @@ validate all catalog mappings and generate byte-identical public copies.
 | `thumb-eli5.png` | `eli5` card/detail | Byte parity with the skill copy is asserted by a test. |
 | `thumb-naming-is-hard.png` | `naming-is-hard` card/detail | Candidate names screened across registries. |
 | `thumb-repo-ready.png` | `repo-ready` card/detail | Repository health checklist with gap indicators. |
+| `thumb-ready.png` | `ready` card/detail | Evidence-based readiness check before commit or PR. |
 | `thumb-retro.png` | `retro` card/detail | Azure GPT Image 2 session retrospective workspace turning conversation cards into a verified closeout checklist and tidy branch path. |
 | `thumb-session-statusline.png` | `session-statusline` card/detail | Azure GPT Image 2 terminal statusline footer sweeping stale pills into organized color-coded session pills while preserving underlying work. |
 | `thumb-skill-doctor.png` | `skill-doctor` card/detail | Session cards become concise skill fixes through an inspection loop, with cached-review and PR badges. |

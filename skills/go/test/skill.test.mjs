@@ -2,147 +2,123 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const skill = await readFile(new URL("../SKILL.md", import.meta.url), "utf8");
+const skill = (await readFile(new URL("../SKILL.md", import.meta.url), "utf8"))
+  .replace(/\r\n/g, "\n");
 const pr = await readFile(new URL("../../pr/SKILL.md", import.meta.url), "utf8");
 const evalSpec = await readFile(new URL("../evals/go/eval.yaml", import.meta.url), "utf8");
+const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "");
 
-test("portable skill frontmatter contains name, description, and version metadata", () => {
+test("portable metadata and section structure stay valid and concise", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/);
   assert.ok(frontmatter);
-  const keys = [...frontmatter[1].matchAll(/^([a-z][a-z-]*):/gm)].map((match) => match[1]);
-  assert.deepEqual(keys, ["name", "description", "metadata"]);
-  assert.match(frontmatter[1], /^  version: "[^"\r\n]+"$/m);
+  assert.deepEqual(
+    [...frontmatter[1].matchAll(/^([a-z][a-z-]*):/gm)].map((match) => match[1]),
+    ["name", "description", "metadata"],
+  );
   assert.match(frontmatter[1], /^name: go$/m);
+  assert.match(frontmatter[1], /^  version: "[^"\r\n]+"$/m);
+  for (const heading of ["Workflow", "Worktree", "Merge choice", "Safety", "Exit criteria"]) {
+    assert.ok(skill.includes(`## ${heading}`), `missing ${heading} section`);
+  }
+  assert.ok(Math.ceil(body.length / 4) <= 5000, "keep the skill body below 5,000 tokens");
+  assert.ok(body.split("\n").filter((line) => line.trim()).length < 500);
+  assert.ok(
+    Math.max(...body.split("\n").map((line) => line.length)) <= 120,
+    "wrap instructions instead of packing lines",
+  );
 });
 
-test("skill includes workflow, safety, and exit criteria", () => {
-  assert.match(skill, /^## Workflow$/m);
-  assert.match(skill, /^## Safety$/m);
-  assert.match(skill, /^## Exit Criteria$/m);
-});
-
-test("detects and reuses linked worktrees before tests or edits", () => {
-  assert.match(skill, /Default to working in a linked worktree/);
-  assert.match(skill, /normalized absolute paths/);
+test("worktree selection protects existing edits and avoids unnecessary worktrees", () => {
   assert.match(skill, /git rev-parse --absolute-git-dir/);
   assert.match(skill, /git rev-parse --path-format=absolute --git-common-dir/);
-  assert.match(skill, /Different paths.*assume the location is safe.*without prompting or creating another worktree/);
-  assert.match(skill, /If detection fails, stop and report/);
-  assert.match(skill, /^1\..*resolve the worktree choice before tests or edits/m);
+  assert.match(skill, /Different paths mean this is already a worktree/);
+  assert.match(skill, /fails, stop and report it/);
+  assert.match(skill, /Create worktree \(default\)\*\* or \*\*Stay here/);
+  assert.match(skill, /Never move or discard\s+existing edits without approval/);
 });
 
-test("requires a create-or-stay choice outside linked worktrees", () => {
-  assert.match(skill, /If the paths match, prompt: \*\*Create worktree \(default\)\*\* or \*\*Stay here\*\*/);
-  assert.match(skill, /Wait for the choice; merge auto mode does not bypass this prompt/);
-  assert.match(skill, /worktree root outside the repository, asking for a location if none is known/);
-  assert.match(skill, /create a dedicated branch\/worktree and run all subsequent work there/);
-  assert.match(skill, /Do not move or discard existing edits without approval/);
-  assert.match(skill, /For stay, continue in the current checkout for this invocation only/);
+test("workflow orders planning, scoped tests, implementation, review, readiness, and handoff", () => {
+  const workflow = skill.split("## Workflow")[1].split("## Session board")[0];
+  const stages = ["Understand the change", "Plan and test", "Implement and verify",
+    "Review", "Check readiness", "Hand off to"];
+  let previous = -1;
+  for (const stage of stages) {
+    const position = workflow.indexOf(stage);
+    assert.ok(position > previous, `workflow order missing or incorrect at ${stage}`);
+    previous = position;
+  }
+  assert.match(workflow, /test-doctor fix/);
+  assert.match(workflow, /focused regression tests/);
+  assert.match(workflow, /Only `READY` passes/);
+  assert.match(workflow, /introduces or materially updates `ready`/);
+  assert.match(workflow, /`pr` owns/);
+  assert.match(workflow, /unverified required check blocks handoff/);
+  assert.match(workflow.replace(/\s+/g, " "), /work's branch already has an open PR with GitHub auto-merge on \(`autoMergeRequest`\), run `gh pr merge <number> -R <owner\/repo> --disable-auto` before tests or edits and confirm it is off; stop if it stays on/);
 });
 
-test("published go usage documents the worktree default and explicit stay option", async () => {
+test("review covers scope, lifecycle, fail-closed effects, and targeted follow-up", () => {
+  const review = skill.split("4. **Review.**")[1].split("5. **Check readiness.**")[0]
+    .replace(/\s+/g, " ");
+  for (const concept of [
+    "scope", "regressions", "call contracts", "lifecycle", "fail-closed",
+    "single-use reservations", "unknown outcomes unknown", "read-only cross-model",
+  ]) {
+    assert.ok(review.includes(concept), `review is missing ${concept}`);
+  }
+});
+
+test("every step runs on every run with a real review and a pr handoff", () => {
+  const workflow = skill.split("## Workflow")[1].split("## Session board")[0].replace(/\s+/g, " ");
+  assert.match(workflow, /Run all six steps, in order, on every run/);
+  assert.match(workflow, /limits on publishing do not skip a step/);
+  assert.match(workflow, /following its steps from memory does not count/);
+  assert.match(workflow, /If a step cannot run or its gate fails, stop and say which step and why/);
+  assert.match(workflow, /Always get an independent review/);
+  assert.match(workflow, /Your own reread does not count/);
+  assert.match(workflow, /forbid it from editing or running commands/);
+  assert.match(workflow, /If the verdict is still not `READY`, stop and report it; do not invoke `pr`/);
+  assert.match(workflow, /After `READY`, always invoke the `pr` skill, even when the user forbids pushing or no remote exists/);
+  assert.match(workflow, /Do not change shared behavior that existing callers rely on unless the request needs it/);
+  const exit = skill.split("## Exit criteria")[1].replace(/\s+/g, " ");
+  assert.match(exit, /one line per workflow step with its outcome/);
+  assert.match(exit, /report "not published" with the reason/);
+});
+
+test("merge choices default to approval and forward the user's authorization", () => {
+  const merge = skill.split("## Merge choice")[1].split("## Workflow")[0].replace(/\s+/g, " ");
+  assert.match(merge, /Default to `--merge=approval`/);
+  assert.match(merge, /`--merge=auto`/);
+  assert.match(merge, /If choices conflict or are unclear, ask the user before work and do not merge until they answer/);
+  assert.match(merge, /Standing policies and reviewer approvals do not override approval mode/);
+  assert.match(merge, /squash merge and delete the PR branch after merge unless the user explicitly asks for another strategy or to keep the branch/);
+  assert.match(merge, /explicit authorization/);
+});
+
+test("session board and progress updates remain opt-in and visible", () => {
+  const board = skill.split("## Session board and updates")[1].split("## Safety")[0];
+  assert.match(board, /only when explicitly requested/);
+  assert.match(board, /`create-session-board-canvas` after the worktree choice/);
+  assert.match(board, /\[session progress\]\(references\/session-progress\.md\)/);
+  assert.match(board, /visible status update/);
+  assert.match(board, /before Test Doctor/i);
+  assert.match(board, /empty\s+`assistant\.message`/);
+});
+
+test("published usage preserves the install command and workflow boundaries", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/go.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
-    assert.match(text, /By default, `go` works in a linked worktree/);
-    assert.match(text, /without prompting/);
-    assert.match(text, /\*\*Create worktree \(default\)\*\*.*\*\*Stay here\*\* before tests or edits/);
-    assert.match(text, /even in merge auto mode/);
+    assert.match(text, /npx skills add jongio\/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready/);
+    assert.match(text, /only `READY` permits handoff/i);
+    assert.match(text, /Only `pr` invokes `doc-doctor`/);
+    assert.match(text, /default|By default/);
+    assert.match(text, /approval/);
   }
 });
 
-test("plans, tests, implements, and reviews before invoking pr without copying its delivery logic", () => {
-  assert.ok(skill.split("\n").length <= 60, "keep SKILL.md short and sweet");
-  assert.match(skill, /^1\..*plan[\s\S]*^2\..*Invoke `test-doctor fix`[\s\S]*^3\..*Implement[\s\S]*^4\..*Review[\s\S]*^5\..*Invoke `jongio\/pr`/m);
-  assert.match(skill, /run only targeted test files covering the touched scope rather than whole-repository suites before final verification/);
-  assert.match(skill, /scope minimality.*reverting superseded scaffolding, dead flags\/helpers, and abandoned-approach artifacts/i);
-  assert.match(skill, /cross-file CLI\/function call contracts.*lifecycle\/state-machine symmetry.*fail-closed mutations/i);
-  assert.match(skill, /invoke the repository's local `code-review` skill in local\/branch mode when present/i);
-  assert.match(skill, /one bounded, read-only `rubber-duck` sub-agent review.*different model family than the currently active model/);
-  assert.match(skill, /forbid sub-agent test, lint, typecheck, or build execution/);
-  assert.match(skill, /critically evaluate suggestions so only confirmed material defects are fixed with the smallest surgical change \(rejecting speculative hypotheticals or over-engineered abstractions\)/);
-  assert.match(skill, /(?:without|rather than) repeating `rubber-duck` loops/);
-  assert.match(pr, /Reuse passing `go` Step 4 review evidence under the identity rule.*cross-model `rubber-duck` sub-agent review.*when invoked directly without `go`/);
-  assert.match(skill, /passing test\/review evidence/);
-  assert.doesNotMatch(skill, /git (?:commit|push|rebase)|gh pr (?:create|merge)|--auto/);
-  assert.match(pr, /Reuse passing preflight evidence only for the same worktree, base, changeset, and scope; rerun checks invalidated by later edits/);
-});
-
-test("preserves approvals, reports missing dependencies, and verifies actual completion", () => {
-  assert.match(skill, /approval boundaries/);
-  assert.match(skill, /required skill is unavailable.*stop and report/);
-  assert.match(skill, /GitHub confirms the intended head merged, required reviews completed, and no actionable findings remain/);
-});
-
-test("plans trust boundaries and host prerequisites without overclaiming local smoke evidence", () => {
-  assert.match(skill, /Identify trust boundaries and host\/native fixture prerequisites before implementation/);
-  assert.match(skill, /Missing host evidence remains an explicit verification gap/);
-  assert.match(skill, /a local smoke test cannot establish cross-host success/);
-});
-
-test("defaults to approval and forwards explicit invocation-only merge choices to pr", () => {
-  assert.match(skill, /Default to `--merge=approval`/);
-  assert.match(skill, /`--merge=auto`/);
-  assert.match(skill, /plain-language.*auto.merge.*ask.*before merging/i);
-  assert.match(skill, /Conflicting or unclear.*ask.*do not merge/);
-  assert.match(skill, /standing.*do not override.*default/);
-  assert.match(skill, /merge mode and its user-authorization source/);
-  assert.match(skill, /only to this invocation and its `pr` handoff/);
-  assert.match(skill, /awaiting merge approval.*not merged/);
-});
-
-test("merge-mode evals cover default, explicit overrides, and ambiguous input", () => {
-  for (const name of ["default-merge-approval", "auto-merge-handoff", "explicit-approval-override", "conflicting-merge-modes"]) {
+test("evals retain merge-mode coverage", () => {
+  for (const name of ["default-merge-approval", "auto-merge-handoff",
+    "explicit-approval-override", "conflicting-merge-modes"]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`));
   }
-});
-
-test("defaults to squash and branch cleanup in the pr handoff", () => {
-  assert.match(skill, /Default to squash merging and deleting the PR branch after merge/);
-  assert.match(skill, /merge strategy and branch-cleanup choice/);
-});
-
-test("published go usage documents approval, auto, squash, and cleanup defaults", async () => {
-  for (const file of ["../README.md", "../../../site/src/content/skills/go.md"]) {
-    const text = await readFile(new URL(file, import.meta.url), "utf8");
-    assert.match(text, /\/go --merge=approval/);
-    assert.match(text, /\/go --merge=auto/);
-    assert.match(text, /default.*squash/i);
-    assert.match(text, /delet(?:e|ing) the PR branch afterward/i);
-  }
-});
-
-test("delegates the documentation pass to pr rather than running it twice", () => {
-  assert.match(skill, /Leave `doc-doctor` to `pr`; do not invoke it separately/);
-  assert.doesNotMatch(skill, /Invoke `doc-doctor`/i);
-  assert.equal((pr.match(/Invoke `doc-doctor`/g) ?? []).length, 1);
-  assert.match(pr, /this check belongs here, not in `go`/);
-  assert.match(pr, /Reuse matching passing evidence.*rerun only when invalidated/);
-  assert.match(evalSpec, /^  - name: documentation-single-owner$/m);
-});
-
-test("evals distinguish matching preflight evidence from evidence invalidated by edits", () => {
-  assert.match(evalSpec, /^  - name: reuse-valid-work$/m);
-  assert.match(evalSpec, /^  - name: invalidate-stale-work[\s\S]*base and changeset have changed[\s\S]*Reruns affected checks/m);
-});
-
-test("catalog body has a copyable install command with every required skill", async () => {
-  const catalog = await readFile(new URL("../../../site/src/content/skills/go.md", import.meta.url), "utf8");
-  const body = catalog.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
-  assert.match(body, /Requires `test-doctor` and `pr`/);
-  assert.match(body, /`doc-doctor`/);
-  assert.match(body, /```sh\r?\nnpx skills add jongio\/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill create-session-board-canvas\r?\n```/);
-  assert.doesNotMatch(catalog, /-g\s+--agent\s+github-copilot/);
-});
-
-test("go opens the optional session board only when explicitly requested and carries identity through delivery", () => {
-  assert.match(skill, /Only when the user explicitly asks for the session board\/canvas, invoke `create-session-board-canvas` after resolving the worktree choice/);
-  assert.match(skill, /do not create or open it by default/);
-  assert.match(skill, /text fallback.*does not block `go`/);
-  assert.match(skill, /1-line user-visible status update in `assistant\.message\.content` outside `<thought>`/);
-  assert.match(skill, /before launching any synchronous `task`\/`research`\/`rubber-duck` sub-agent or blocking `read_powershell` wait/);
-  assert.match(skill, /State a brief plan and acceptance criteria for that affected behavioral scope in visible `assistant\.message\.content` outside `<thought>` before invoking `test-doctor`/);
-  assert.match(skill, /for documentation-only or copy-only changes, run only doc\/link\/site contract tests covering the touched files/);
-  assert.match(skill, /never send an empty `assistant\.message` \(`""`\), as `<thought>` blocks are hidden from the user/);
-  assert.match(skill, /board\/goal identity when available/);
-  assert.match(pr, /optional.*session progress reporting.*through delivery/);
+  assert.match(pr, /Default to `--merge=approval`/);
 });

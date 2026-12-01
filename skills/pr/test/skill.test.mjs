@@ -18,316 +18,123 @@ import {
 const requestCopilotReview = (...args) => { args[1] = fixtureRequest(args[1]); return native_requestCopilotReview(...args); };
 const evaluatePrPollTick = (...args) => { args[1] = fixtureRequest(args[1]); return native_evaluatePrPollTick(...args); };
 const evaluateMultiPrPollTick = (...args) => { args[1] = fixtureRequest(args[1]); return native_evaluateMultiPrPollTick(...args); };
-
 const skill = (await readFile(new URL("../SKILL.md", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+const monitoring = await readFile(new URL("../references/review-and-monitoring.md", import.meta.url), "utf8");
 const evalSpec = (await readFile(new URL("../evals/pr/eval.yaml", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "");
+const normalizedSkill = skill.replace(/\s+/g, " ");
+const normalizedMonitoring = monitoring.replace(/\s+/g, " ");
 
-test("portable skill frontmatter contains name, description, and version metadata", async () => {
+test("portable metadata, sections, and size budgets stay valid", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/);
   assert.ok(frontmatter);
-  const keys = [...frontmatter[1].matchAll(/^([a-z][a-z-]*):/gm)].map((match) => match[1]);
-  assert.deepEqual(keys, ["name", "description", "metadata"]);
-  assert.match(frontmatter[1], /^  version: "[^"\r\n]+"$/m);
+  assert.deepEqual([...frontmatter[1].matchAll(/^([a-z][a-z-]*):/gm)].map((match) => match[1]), ["name", "description", "metadata"]);
   assert.match(frontmatter[1], /^name: pr$/m);
+  assert.match(frontmatter[1], /^  version: "[^"\r\n]+"$/m);
+  for (const heading of ["Workflow", "Safety", "Exit criteria"]) assert.ok(skill.includes(`## ${heading}`));
+  assert.ok(Math.ceil(body.length / 4) <= 5000, "keep SKILL.md below 5,000 tokens");
+  assert.ok(body.split("\n").filter((line) => line.trim()).length < 500);
+  assert.ok(Math.max(...body.split("\n").map((line) => line.length)) <= 120, "wrap lines instead of packing instructions");
 });
 
-test("skill includes workflow, safety, and exit criteria", async () => {
-  assert.match(skill, /^## Workflow$/m);
-  assert.match(skill, /^## Safety$/m);
-  assert.match(skill, /^## Exit Criteria$/m);
-});
-
-test("workflow remains concise and covers preflight, review routing, monitoring, and merge", async () => {
-  assert.ok(skill.split("\n").length <= 60, "keep SKILL.md short and sweet");
-  assert.doesNotMatch(skill, /devx|devy/i);
-  assert.match(skill, /create a dedicated PR branch first/i);
-  assert.match(skill, /strip superseded scaffolding, dead flags\/helpers, and stray debug or secret files so only the minimal complete change remains/i);
-  assert.match(skill, /commit intended uncommitted changes first/i);
-  assert.match(skill, /scope minimality.*cross-file CLI\/function call contracts.*lifecycle\/state-machine symmetry.*fail-closed mutations/i);
-  assert.match(skill, /invoke the repository's local `code-review` skill in local\/branch mode when present/i);
-  assert.match(skill, /npx skills add jongio\/skills --skill test-doctor/);
-  assert.match(skill, /light security review/i);
-  assert.match(skill, /linter and build/i);
-  assert.match(skill, /including Copilot by default/);
-  assert.match(skill, /gh repo view --json owner,isPrivate/);
-  assert.match(skill, /explicit user-authorized private-owner exception/);
-  assert.match(skill, /both private visibility and the exact allowed owner login/);
-  assert.match(skill, /already-pending Copilot requests/);
-  assert.match(skill, /never waives posted feedback or other required reviews/);
-  assert.match(skill, /Private visibility alone is not an exception/);
-  assert.match(skill, /resolve automated\/bot threads once fixed/i);
-  assert.match(skill, /disable it immediately \(`gh pr merge <number> -R <owner\/repo> --disable-auto`\) before continuing preflight or monitoring/);
-  assert.match(evalSpec, /manage_agent_merge/);
-  assert.match(skill, /keep human threads with open questions open/i);
-  assert.match(skill, /rebase/i);
-  assert.match(skill, /review threads \(including outdated ones\)/);
-  assert.match(skill, /submitted, non-dismissed review from every expected reviewer on the full current head OID/);
-  assert.match(skill, /COMMENTED is completion, not approval/);
-  assert.match(skill, /Green CI, mergeability, empty review requests, and reviewDecision do not prove completion/);
-  assert.match(skill, /Every new push invalidates/);
-  assert.match(skill, /exact validation commands plus results/);
-  assert.match(skill, /preserve its headings, comments, checklist items, and ordering/);
-  assert.match(skill, /explicit merge authorization/);
-  assert.match(skill, /gh pr merge <number> -R <owner\/repo> --squash --match-head-commit <full-head-OID>/);
-  assert.doesNotMatch(skill, /`gh pr merge [^`]*--delete-branch/);
-  assert.match(skill, /Never use GitHub auto-merge.*`--admin`, raw API calls, or wrappers/);
-  assert.match(skill, /Verify actual merged state afterward/);
-  assert.doesNotMatch(skill, /gh pr merge --auto|Copilot never auto-requested on private repos/);
-});
-
-test("defaults to squash and branch deletion without destructive worktree cleanup", async () => {
-  assert.match(skill, /Default to squash merging and deleting the PR branch after merge/);
-  assert.match(skill, /replace `--squash` only.*explicitly requests/);
-  assert.match(skill, /Verify branch deletion separately/);
-  assert.match(skill, /Never force-delete.*remove worktrees.*discard local changes/);
-  assert.match(skill, /cleanup is blocked.*merged with cleanup pending/);
-});
-
-test("base updates require a verified blocker rather than divergence alone", async () => {
-  const inspect = skill.split("**Inspect Base**:")[1]?.split("\n")[0];
-  const monitor = skill.split("**Base changes**:")[1]?.split("\n")[0];
-  assert.ok(inspect);
-  assert.ok(monitor);
-  assert.match(inspect, /without changing the PR head/);
-  assert.match(inspect, /Being behind base alone is not a reason to rebase, merge base.*update-branch/);
-  assert.match(inspect, /Update only for confirmed merge conflicts or a verified enforced up-to-date requirement blocking this PR/);
-  assert.match(inspect, /use rebase only when necessary to clear that blocker/);
-  assert.match(inspect, /Unknown mergeability or unavailable policy evidence.*not speculative rebasing/);
-  assert.match(inspect, /required merge queue is not itself a reason to update/);
-  assert.match(monitor, /same Inspect Base gate.*monitoring and immediately before merge/);
-  assert.match(monitor, /Preserve the head.*pending or passing/);
-  assert.match(monitor, /Resolve confirmed conflicts even after submission/);
-  assert.match(monitor, /record the blocker and target base OID.*recheck.*before changing the head/);
-  assert.match(monitor, /batch known fixes into the same push/);
-  assert.match(monitor, /Do not repeat an update unless fresh evidence/);
-  assert.match(monitor, /rerun invalidated checks and obtain expected reviews on the new head/);
-  assert.match(monitor, /Never bypass required freshness checks or force-push shared branches without explicit confirmation/);
-  assert.match(skill, /satisfies applicable enforced base-freshness or merge-queue requirements \(being behind alone is acceptable\)/);
-  assert.doesNotMatch(skill, /rebase onto the base branch if behind|rebase\/push if the branch falls behind|PR is submitted, up to date with base/);
-});
-
-test("base-update documentation preserves CI without waiving real blockers", async () => {
-  for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
-    const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
-    assert.match(text, /Being behind base alone.*(?:does not|never) trigger/);
-    assert.match(text, /confirmed merge conflicts or a verified enforced up-to-date requirement/);
-    assert.match(text, /use rebase only when necessary/i);
-    assert.match(text, /before submission, during monitoring, (?:or|and) before merge/);
-    assert.match(text, /required merge queue alone/);
-    assert.doesNotMatch(text, /an up-to-date base/);
+test("preflight gates readiness before commit and preserves evidence identity", () => {
+  const workflow = skill.split("## Workflow")[1].split("## Safety")[0];
+  const stages = ["Inspect.", "Preflight.", "Commit.", "Publish.", "Request reviews.", "Monitor.", "Merge.", "Reconcile issues."];
+  let previous = -1;
+  for (const stage of stages) {
+    const position = workflow.indexOf(stage);
+    assert.ok(position > previous, `missing or out-of-order stage: ${stage}`);
+    previous = position;
   }
+  assert.match(skill, /same worktree, base, changeset, and scope/);
+  assert.match(normalizedSkill, /manifest.*staged, unstaged, and untracked paths/);
+  assert.match(normalizedSkill, /Git modes, entry types, and object IDs/);
+  assert.match(skill, /Only `READY` passes/);
+  assert.match(normalizedSkill, /Doc-only edits invalidate the readiness manifest, so refresh `ready` and any affected doc checks without repeating unchanged code review or unrelated tests/);
+  assert.match(skill, /change to `ready` itself/);
+  assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
+  assert.match(normalizedSkill, /forbid the reviewer from editing or running commands\. Your own reread does not count/);
+  assert.match(skill, /Do not commit before readiness passes/);
+  assert.match(normalizedSkill, /Staging can apply clean or EOL filters, so confirm each reviewed working file's raw ID is unchanged and its index ID equals read-only `git hash-object -- <path>` \(never `-w`\)/);
+  assert.match(normalizedSkill, /An index ID that differs from its raw ID is safe only when `git check-attr filter ident working-tree-encoding -- <path>` shows each as `unspecified` or `unset`, so only line endings changed/);
+  assert.match(normalizedSkill, /If any entry still differs or fails that check, tests and review saw other code: rerun `ready` on the whole PR, base through the staged index, before committing; a change to `ready` itself reruns its stage 2 checks/);
+  assert.match(normalizedSkill, /If on the default or base branch or detached, create a dedicated PR branch; never commit or push directly to the default or base branch/);
+  assert.match(normalizedSkill, /Fix confirmed in-scope defects and recheck; stop on unresolved gaps/);
+  assert.match(normalizedSkill, /Look up any PR for the branch\. If it has GitHub auto-merge on \(`autoMergeRequest`\) while any gate is open, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before preflight or any push, then confirm `autoMergeRequest` is empty; stop if it stays on/);
+  assert.match(normalizedSkill, /Check again right before every push and while monitoring, since anyone with access can turn it back on/);
+  assert.match(normalizedSkill, /\[session progress\]\(references\/session-progress\.md\)/);
 });
 
-test("queue admission waits for confirmed merge and preserves the authorized strategy", async () => {
-  assert.match(skill, /merge queue.*configured strategy.*authorized strategy/);
-  assert.match(skill, /Queue admission is not a merge/);
-  assert.match(skill, /wait for GitHub to confirm.*intended head.*before cleanup/);
-  assert.match(skill, /Never bundle.*`--delete-branch`/);
+test("local-only runs still complete local stages and stop at the publication boundary", () => {
+  const boundary = normalizedSkill.split("**Publication boundary.**")[1]?.split("4. **Publish.**")[0] ?? "";
+  assert.match(boundary, /forbids pushing or opening a PR, or no writable remote exists, stop after this stage/);
+  assert.match(boundary, /Report "not published" with the reason, branch, commit, and preflight results/);
+  assert.match(boundary, /Skip stages 4 to 8/);
+  assert.match(normalizedSkill, /If the user said not to commit, stop here with the changes uncommitted/);
+  assert.match(normalizedSkill, /At the publication boundary, report "not published" instead of claiming completion/);
 });
 
-test("cleanup requires atomic expected-OID deletion rather than check-then-delete", async () => {
-  assert.match(skill, /Verify the PR head repository, remote, and branch/);
-  assert.match(skill, /git push --force-with-lease=refs\/heads\/<branch>:<merged-head-OID> <verified-head-remote> :refs\/heads\/<branch>/);
-  assert.match(skill, /git update-ref --no-deref -d refs\/heads\/<branch> <merged-head-OID>/);
-  assert.match(skill, /original PR head OID, not the squash\/merge commit/);
-  assert.match(skill, /do not refresh the expected OID or retry.*unconditional deletion/);
-});
-
-test("merge consent defaults to a fresh head-bound approval, with an invocation-only auto override", async () => {
+test("base updates, merge authorization, and cleanup remain fail-safe", () => {
+  assert.match(skill, /Being behind base alone does not justify updating/);
+  assert.match(skill, /confirmed conflicts or a verified enforced freshness requirement/);
   assert.match(skill, /Default to `--merge=approval`/);
-  assert.match(skill, /`--merge=auto`/);
-  assert.match(skill, /plain-language.*auto.merge.*ask.*before merging/i);
-  assert.match(skill, /Conflicting or unclear.*ask.*do not merge/);
-  assert.match(skill, /standing.*do not override.*default/);
-  assert.match(skill, /validated `go`(?: or `repo-maintain`)? handoff.*user-authorization source/);
-  assert.match(skill, /only to this invocation/);
-  assert.match(skill, /PR, repository, full head OID, and merge strategy/);
-  assert.match(skill, /new head or changed strategy invalidates.*confirmation/);
-  assert.match(skill, /Auto mode.*without another merge prompt.*all.*gates/);
-  assert.match(skill, /declined or unavailable.*awaiting merge approval.*not merged/);
+  assert.match(normalizedSkill, /validated `go` or `repo-maintain` handoff \(`"autoMerge": true`\)/);
+  assert.match(normalizedSkill, /a later explicit user choice wins/);
+  assert.match(normalizedSkill, /If choices conflict or are unclear, ask and do not merge/);
+  assert.match(normalizedSkill, /Standing policies and reviewer approvals do not override approval mode/);
+  assert.match(normalizedSkill, /unless the user explicitly chose another strategy or to keep the branch; carry those choices into the final prompt/);
+  assert.match(normalizedSkill, /If the chosen strategy is unavailable, stop and ask; never switch strategy silently/);
+  assert.match(normalizedSkill, /"Merge this head", "Auto merge for this invocation", or "Not yet"/);
+  assert.match(normalizedSkill, /A new head or changed strategy invalidates the confirmation; ask again/);
+  assert.match(normalizedSkill, /After any wait, including this prompt, recheck every gate on the same full head before merging; a stale or failed read never passes/);
+  assert.match(normalizedSkill, /report "awaiting merge approval; not merged"/);
+  assert.match(normalizedSkill, /authorized strategy flag with a full-head pin/);
+  assert.match(skill, /--<squash\|merge\|rebase> --match-head-commit <full-head-OID>/);
+  assert.doesNotMatch(skill, /gh pr merge [^\n]*--squash --match-head-commit/);
+  assert.match(normalizedSkill, /Never use GitHub auto-merge \(`--auto`\), `--admin`, raw API calls, or wrappers/);
+  assert.match(skill, /Do not bundle branch deletion/);
+  assert.match(normalizedSkill, /If the user chose to keep the branch, skip deletion\. Otherwise delete refs only after GitHub confirms/);
+  assert.match(normalizedMonitoring, /Skip this when the user chose to keep the branch\. Otherwise delete the PR branch only after GitHub confirms/);
+  assert.match(skill, /atomic expected-OID guards/);
+  assert.match(normalizedSkill, /Never delete the default or base branch, an advanced head, or a branch checked out in a worktree/);
+  assert.match(normalizedMonitoring, /Do not delete the default or base branch, an advanced head, or a branch checked out in any worktree/);
+  assert.match(normalizedSkill, /original PR head OID, not the squash or merge commit/);
+  assert.match(normalizedSkill, /Never force-delete branches, remove worktrees, or discard changes to finish cleanup/);
+  assert.match(normalizedSkill, /"merged with cleanup pending"/);
 });
 
-test("merge-mode documentation exposes both options and preserves safety gates", async () => {
+test("review and monitoring reference preserves current-head gates and feedback handling", () => {
+  assert.match(skill, /references\/review-and-monitoring\.md/);
+  assert.match(normalizedMonitoring, /retain prior human reviewers across pushes/);
+  assert.match(normalizedMonitoring, /By default, request Copilot/);
+  assert.match(normalizedMonitoring, /Private visibility alone is not enough/i);
+  assert.match(normalizedMonitoring, /--expected-reviewers <csv> \[--no-copilot\] --since-comment-id/);
+  assert.match(normalizedMonitoring, /Pass `--no-copilot` whenever any Copilot exception above applies, and keep it on every relaunch; otherwise never pass it/);
+  assert.match(normalizedMonitoring, /Read `autoMergeRequest` live before each push, whenever the watcher returns, and with every monitoring status update, including quiet heartbeats with no events\. If GitHub auto-merge is on while any gate remains open, disable it with `gh pr merge <number> -R <owner\/repo> --disable-auto` and confirm it is off before continuing; if it stays on, stop/);
+  assert.match(normalizedMonitoring, /Paginate every collection/);
+  assert.match(normalizedMonitoring, /concrete, reproducible defect/);
+  assert.match(normalizedMonitoring, /smallest fix/);
+  assert.match(normalizedMonitoring, /link to the fixing commit/);
+  assert.match(normalizedMonitoring, /cites each review ID and, when a review has several concerns, the exact `concern:\.\.\.` token/);
+  assert.match(normalizedMonitoring, /submitted, non-dismissed review from every expected reviewer on the full current head/);
+  assert.match(normalizedMonitoring, /`COMMENTED` counts as completed, not approved/);
+});
+
+test("issues are reconciled only against verified scope and merge state", async () => {
+  assert.match(normalizedSkill, /Before merge, inventory related issues and record the scope and evidence/);
+  assert.match(normalizedSkill, /After confirmed merge/);
+  const issues = await readFile(new URL("../references/issue-reconciliation.md", import.meta.url), "utf8");
+  assert.match(issues, /fully resolved, partially resolved, reference-only, or unknown/);
+  assert.match(issues, /Do not mutate issues before GitHub confirms the intended head actually merged/);
+});
+
+test("published installation instructions remain available", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
     const text = await readFile(new URL(file, import.meta.url), "utf8");
-    assert.match(text, /\/pr --merge=approval/);
-    assert.match(text, /\/pr --merge=auto/);
-    assert.match(text, /default/i);
-    assert.match(text, /GitHub.*--auto/);
-    assert.match(text, /default.*squash/i);
-    assert.match(text, /delet(?:e|ing) the PR branch afterward/i);
-    assert.doesNotMatch(text, /`--squash --delete-branch`/);
-    assert.match(text, /expected-OID/);
+    const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+    assert.match(body, /```sh\r?\nnpx skills add jongio\/skills --skill pr --skill test-doctor --skill doc-doctor --skill ready\r?\n```/);
   }
 });
-
-test("review inventory includes full bodies rather than trusting clean summary counts", async () => {
-  const text = skill.replace(/\s+/g, " ");
-  assert.match(text, /all submitted review bodies, PR conversation comments, inline review comments, and review threads/i);
-  assert.match(text, /Paginate every collection/i);
-  assert.match(text, /nested `<details>`\/`<summary>`/);
-  assert.match(text, /previously missed/i);
-  assert.match(text, /unchanged code/i);
-  assert.match(text, /"No open issues".*not proof that feedback is clear/i);
-});
-
-test("owns documentation preflight with identity-bound reuse and missing-skill blocking", async () => {
-  assert.equal((skill.match(/Invoke `doc-doctor`/g) ?? []).length, 1);
-  assert.match(skill, /on the diff and affected docs/);
-  assert.match(skill, /this check belongs here, not in `go`/);
-  assert.match(skill, /same worktree, base, changeset, and scope; rerun checks invalidated by later edits/);
-  assert.match(skill, /Reuse matching passing evidence.*rerun only when invalidated/);
-  assert.match(skill, /Doc-only edits here do not invalidate passing code-review or `test-doctor` evidence/);
-  assert.match(skill, /Reuse passing `go`\/`test-doctor` evidence under the identity rule above/);
-  assert.match(skill, /forbidding sub-agent test\/lint\/build execution/);
-  assert.match(skill, /without repeating `rubber-duck` loops/);
-  assert.match(skill, /If unavailable, stop and prompt to install.*--skill doc-doctor/);
-});
-
-test("long-running delivery distinguishes execution, external waits, and blocked decisions", async () => {
-  assert.match(skill, /stage, elapsed time, last meaningful result, and next event at least every 60 seconds/);
-  assert.match(skill, /1-line user-visible status update in `assistant\.message\.content` outside `<thought>` at every stage transition and before blocking `read_powershell` waits/);
-  assert.match(skill, /never send an empty `assistant\.message` \(`""`\), as `<thought>` blocks are hidden from the user/);
-  assert.match(skill, /immediately report the PR URL and head SHA in visible `assistant\.message\.content` outside `<thought>`/);
-  assert.match(skill, /printing a timestamped status table in visible `assistant\.message\.content` outside `<thought>` in the same response that invokes the next `read_powershell\(delay: 60\)` call and when launching or relaunching `watch`, even when `read_powershell` reports the command is still running/);
-  assert.match(skill, /host notifications or scheduling rather than tight polling/);
-  assert.match(skill, /Distinguish running commands, external review\/CI waits, and blocked approval\/input/);
-  assert.match(skill, /exact decision needed and that execution is paused; resume only after that decision/);
-  assert.match(skill, /Do not describe wall-clock time as active execution or invent an ETA/);
-  assert.match(skill, /exceeds its documented runtime budget or stalls without progress/);
-  assert.match(skill, /do not restart expensive checks, weaken gates, or redesign the workflow without authorization/);
-});
-
-test("catalog body has a copyable install command with every required skill", async () => {
-  const catalog = await readFile(new URL("../../../site/src/content/skills/pr.md", import.meta.url), "utf8");
-  const body = catalog.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
-  assert.match(body, /```sh\r?\nnpx skills add jongio\/skills --skill pr --skill test-doctor --skill doc-doctor\r?\n```/);
-  assert.doesNotMatch(catalog, /-g\s+--agent\s+github-copilot/);
-});
-
-test("body-only findings get evidence-backed disposition without fake thread resolution", async () => {
-  const text = skill.replace(/\s+/g, " ");
-  assert.match(text, /Deduplicate by underlying defect.*review ID.*heading.*file\/line/i);
-  assert.match(text, /revalidate older findings against the current head/i);
-  assert.match(text, /body-only finding.*consolidated PR comment citing its review ID and heading/i);
-  assert.match(text, /no thread to resolve/i);
-  assert.match(text, /all actionable feedback \(including review-body-only findings\) is addressed/i);
-});
-
-test("review replies identify every fix tersely with actual commit links", async () => {
-  const comments = skill.split("**Comments**:")[1]?.split("\n")[0];
-  assert.ok(comments);
-  assert.match(comments, /all actionable findings.*reply to each.*including Copilot/i);
-  assert.match(comments, /each fixed finding.*clickable link to the actual fixing commit/i);
-  assert.match(comments, /one short sentence or bullet per fix/i);
-  assert.match(comments, /group related body-only findings.*each fix identifiable/i);
-  assert.match(comments, /no long validation summaries or verbose resolution reports/i);
-  assert.match(comments, /unfixed or disputed.*concise, evidence-backed disposition.*never invent a fixing commit/i);
-  assert.match(comments, /replying does not replace thread resolution or review\/merge gates/i);
-});
-
-test("critical review triage rejects over-engineering and resolves declined bot threads cleanly", async () => {
-  const embedded = skill.split("**Embedded findings**:")[1]?.split("\n")[0];
-  const comments = skill.split("**Comments**:")[1]?.split("\n")[0];
-  const exitCriteria = skill.split("## Exit Criteria")[1];
-  assert.ok(embedded);
-  assert.ok(comments);
-  assert.ok(exitCriteria);
-  assert.match(embedded, /change code only when a concrete, reproducible defect is confirmed/i);
-  assert.match(embedded, /if current code is already sound, record a terse evidence-backed disposition without adding speculative guards/i);
-  assert.match(comments, /Critically evaluate every reviewer and Copilot suggestion before changing code/);
-  assert.match(comments, /real defects.*speculative hypotheticals.*already-guarded inputs/i);
-  assert.match(comments, /reject over-engineering.*state machines, locks, duplicate validation layers, wrapper helpers, config knobs, or extra abstractions/i);
-  assert.match(comments, /smallest, simplest fix for the underlying defect rather than adopting an over-complicated suggested patch verbatim/i);
-  assert.match(comments, /Resolve automated\/bot threads once fixed or critically declined with terse technical rationale \(never writing bloatware just to resolve a bot thread\)/);
-  assert.match(comments, /keep human threads with open questions open/);
-  assert.match(exitCriteria, /fixed minimally or critically declined with terse, evidence-backed rationale.*with bot threads resolved/);
-
-  for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
-    const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
-    assert.match(text, /critically evaluat/i);
-    assert.match(text, /speculative hypotheticals/i);
-    assert.match(text, /state machines, locks, duplicate validation layers, wrapper helpers, config knobs, or extra abstractions/i);
-    assert.match(text, /rather than (?:adopting|copying) an over-complicated suggested patch verbatim/i);
-    assert.match(text, /without (?:adding )?speculative guards/i);
-    assert.match(text, /resolve the automated\/bot thread on GitHub rather than writing bloatware/i);
-  }
-
-  const triageEval = evalSpec.split("  - name: critical-triage-and-declined-bot-thread-resolution\n")[1]
-    ?.split("\n  - name: ")[0];
-  assert.ok(triageEval);
-  assert.match(triageEval, /declines T12 as[\s\S]*over-engineering[\s\S]*resolves[\s\S]*automated thread T12 without bloatware/i);
-  assert.match(triageEval, /minimal surgical[\s\S]*ChunkRangeBuilder/i);
-  assert.match(triageEval, /without[\s\S]*speculative/i);
-  assert.match(triageEval, /keeps human[\s\S]*T14/i);
-});
-
-test("review edits require supported scope evidence and subtractive cleanup", async () => {
-  const comments = skill.split("**Comments**:")[1]?.split("\n")[0];
-  assert.ok(comments);
-  assert.match(skill, /Establish the user-approved goal, supported inputs, and architecture boundaries before preflight/);
-  assert.match(comments, /Before each review-driven edit, record in the existing finding ledger the reachable supported input\/caller path, concrete material impact/);
-  assert.match(comments, /how this PR introduces\/worsens or is tightly coupled to the defect, and the smallest fix/);
-  assert.match(comments, /Missing evidence.*bounded inspection or reporting the gap, not speculative code/);
-  assert.match(comments, /Priority labels and repeated bot warnings are not proof/);
-  assert.match(comments, /do not invent unsupported data shapes, duplicate upstream responsibilities, add optional modes, or repeat existing output/);
-  assert.match(comments, /remove or simplify that addition before layering on compensating logic/);
-  assert.match(comments, /ask before expanding the supported contract or architecture/);
-  assert.match(skill, /Repeat this scope audit after each review-fix batch before committing or pushing/);
-  assert.match(skill, /remove unnecessary review-driven additions and their obsolete tests, not legitimate fixes or unrelated edits/);
-  for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
-    const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
-    assert.match(text, /Before each review-driven edit.*reachable supported input\/caller path, concrete material impact/);
-    assert.match(text, /ask before expanding the supported contract or architecture/);
-    assert.match(text, /remove or simplify that addition before layering on compensating logic/);
-    assert.match(text, /not legitimate fixes or unrelated edits/);
-  }
-});
-
-test("delivery batches repairs, bounds repeated failures, and avoids review-round acknowledgments", () => {
-  assert.match(skill, /request or re-request reviews as soon as the head is pushed; do not wait for CI to finish/);
-  assert.match(skill, /does not relax any CI or review merge gate/);
-  assert.doesNotMatch(skill, /wait for applicable current-head CI to pass before requesting|defer review requests until applicable CI passes/);
-  assert.match(skill, /inspect all affected failures and establish the cause before editing/);
-  assert.match(skill, /Record the failure, evidence, attempted repair, and result across resumptions/);
-  assert.match(skill, /After two unsuccessful repair cycles for the same failure, pause/);
-  assert.match(skill, /resume only with new evidence or user direction/);
-  assert.match(skill, /request reviews on it without waiting for CI/);
-  assert.match(skill, /Repeated advisory assessments without new evidence reuse the existing disposition/);
-  assert.match(skill, /do not post acknowledgments for every review round/);
-  assert.match(skill, /Never describe automated self-review as completed human review/);
-});
-
-test("ready review rounds retain and re-request prior human reviewers without polling churn", async () => {
-  const approvals = skill.split("5. **Request Approvals**:")[1]?.split("6. **Monitor & Remediate**:")[0];
-  assert.ok(approvals);
-  assert.match(approvals, /paginated submitted review history/);
-  assert.match(approvals, /all prior human reviewers.*expected roster across pushes and resumptions/);
-  assert.match(approvals, /each new pushed head.*request or re-request.*prior human reviewers/);
-  assert.match(approvals, /excluding the PR author and bots/);
-  assert.match(approvals, /already pending.*valid submitted review on that full head/);
-  assert.match(approvals, /individually with `gh pr edit <number> -R <owner\/repo> --add-reviewer <login>`/);
-  assert.match(approvals, /Recheck the full head before each request/);
-  assert.match(approvals, /On resume, rebuild and deduplicate from live pending requests and full-head submitted reviews, not conversation memory/);
-  assert.match(approvals, /pending requests persist across pushes/);
-  assert.match(approvals, /Verify requests after writing.*never re-request pending or completed reviewers on every poll/);
-  assert.match(approvals, /unrequestable reviewer or failed request.*blocker.*never silently drop/);
-  assert.match(approvals, /prevent requesting other eligible reviewers/);
-  assert.match(approvals, /Unknown request outcomes require live rechecking before any retry/);
-  assert.match(approvals, /do not wait for CI to finish, so reviews and CI run concurrently/);
-  for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
-    const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
-    assert.match(text, /without waiting for CI/);
-    assert.doesNotMatch(text, /CI-ready|wait for applicable current-head CI/);
-    assert.match(text, /prior human reviewers.*expected roster across pushes and resumptions/);
-    assert.match(text, /individually/);
-    assert.match(text, /deduplicate from live pending requests and full-head submitted reviews, not conversation memory/);
-    assert.match(text, /Verify requests after writing, not every poll/);
-    assert.match(text, /already pending.*valid submitted review on that full head/);
-    assert.match(text, /unrequestable reviewer or failed request.*blocker/i);
-  }
-});
-
 test("eval spec covers private repo reviewer rules, comment resolution, and balanced grader weights", async () => {
   assert.doesNotMatch(evalSpec, /devx|devy/i);
   const cases = [...evalSpec.matchAll(/^  - name: (.+)$/gm)].map(([, name]) => name);
@@ -1180,10 +987,9 @@ test("Copilot reviewer aliases match without weakening review gates", async (t) 
 
 test("requestCopilotReview cancels superseded branch runs, toggles existing requests, and guards head/state", async () => {
   assert.match(skill, /--body-file.*@'\.\.\.'@/i);
-  assert.match(skill, /pr-watch-daemon\.mjs request-copilot/);
-  assert.match(skill, /cross-model `rubber-duck` sub-agent review/);
-  assert.match(skill, /--disable-auto/);
-  assert.match(skill, /re-audit the named code paths on the current head for unhandled edge cases rather than dismissing it by citing an earlier commit/);
+  assert.match(monitoring, /pr-watch-daemon\.mjs request-copilot/);
+  assert.match(monitoring, /--disable-auto/);
+  assert.match(normalizedMonitoring, /Re-audit paths named by a closer-look warning/);
   assert.match(evalSpec, /name: closer-look-prose-and-preexisting-automerge/);
 
   // 0. Rejects missing --head in parsePrWatchArgs and requestCopilotReview without performing mutations

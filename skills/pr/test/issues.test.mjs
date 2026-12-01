@@ -11,15 +11,20 @@ const contract = (await read("../references/issue-reconciliation.md").catch((err
 const evalSpec = await read("../evals/pr/eval.yaml");
 
 test("direct PR delivery and go handoffs share pre-merge discovery and post-merge reconciliation", () => {
-  assert.match(skill, /\*\*Related issues\*\*:[^\n]*\[.*\]\(references\/issue-reconciliation\.md\)/);
-  const discover = skill.indexOf("**Related issues**:");
-  const merge = skill.indexOf("7. **Merge**:");
-  const reconcile = skill.indexOf("**Issue reconciliation**:");
-  const cleanup = skill.indexOf("**Cleanup**:");
-  assert.ok(discover > 0 && discover < merge, "discover issues before merging");
-  assert.ok(reconcile > merge && reconcile < cleanup, "reconcile after confirmed merge, before cleanup");
-  assert.match(skill, /\*\*Issue reconciliation\*\*:[^\n]*GitHub confirms[^\n]*intended head[^\n]*already-merged/);
-  assert.match(skill, /Related issues[^\n]*verified closed[^\n]*remaining work[^\n]*issue reconciliation pending/);
+  const flat = skill.replace(/\s+/g, " ");
+  const merge = flat.indexOf("7. **Merge.**");
+  const reconcile = flat.indexOf("8. **Reconcile issues.**");
+  const inventory = flat.indexOf("Before merge, inventory related issues and record the scope and evidence");
+  assert.ok(merge > 0 && reconcile > merge, "reconcile issues after the merge stage");
+  assert.ok(inventory > flat.indexOf("4. **Publish.**") && inventory < merge, "inventory issues before the merge stage");
+  assert.match(flat, /approvals, the related-issue inventory \(stage 4\), and merge authorization/);
+  assert.match(flat, /Before merge, inventory related issues and record the scope and evidence/);
+  assert.match(flat, /After confirmed merge, follow \[issue reconciliation\]\(references\/issue-reconciliation\.md\)/);
+  assert.match(flat, /If the PR already merged and this run has no unpublished changes, verify its merged head on GitHub, run only stage 7's guarded branch cleanup, then go to stage 8/);
+  assert.match(flat, /With unpublished changes, stop and report that the PR merged before they were published/);
+  assert.match(flat, /For an already-merged PR without one, rebuild it from GitHub evidence first/);
+  assert.match(flat, /A missing or incomplete inventory blocks merge/);
+  assert.match(flat, /"merged with issue reconciliation pending"/);
   assert.match(contract, /direct `pr`, a `go` handoff, and resuming an already-merged PR/);
 });
 

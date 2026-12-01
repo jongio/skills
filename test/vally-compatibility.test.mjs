@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(new URL("../.github/tools/vally/package.json", import.meta.url));
+const yaml = require("yaml");
 const {
   computeMetrics,
   EvalJsonlReporter,
@@ -14,6 +15,15 @@ const {
   normalizeScore,
   resolveGradePass,
 } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
+
+test("go, pr, and ready evals parse when YAML alias resolution is disabled", async () => {
+  for (const skill of ["go", "pr", "ready"]) {
+    const source = await readFile(new URL(`../skills/${skill}/evals/${skill}/eval.yaml`, import.meta.url), "utf8");
+    const document = yaml.parseDocument(source, { maxAliasCount: 0 });
+    assert.deepEqual(document.errors, [], skill);
+    assert.ok(document.toJS({ maxAliasCount: 0 }).stimuli.length > 0, skill);
+  }
+});
 
 test("migrated agent environments still stage every fixture block", async () => {
   for (const [skill, count] of [["create-gh-pages-site", 5], ["deps-doctor", 11]]) {

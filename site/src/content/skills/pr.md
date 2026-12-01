@@ -6,25 +6,28 @@ repoPath: skills/pr
 thumb: images/thumb-pr.png
 install:
   - label: Install for GitHub Copilot
-    cmd: "npx skills add jongio/skills --skill pr --skill test-doctor --skill doc-doctor"
+    cmd: "npx skills add jongio/skills --skill pr --skill test-doctor --skill doc-doctor --skill ready"
 ---
 
 ## What it does
 
 A concise checklist workflow for taking changes from local commit and preflight checks through PR submission, review resolution, CI monitoring, and merge.
 
-Requires `test-doctor` and `doc-doctor`. Before committing, `pr` audits modified
-and untracked files against the final chosen approach to strip superseded
-scaffolding, dead flags/helpers, and stray debug or secret files so only the
-minimal complete change is committed. PR preflight owns the documentation pass,
-including when called by `go`, and reuses matching passing evidence (including
-`go`/`test-doctor` test evidence and `go` Step 4's diff + repository-local
-`code-review` skill in local/branch mode or bounded, read-only
-cross-model `rubber-duck` sub-agent review covering scope minimality,
-cross-file CLI/function call contracts, lifecycle/state-machine symmetry, and
-fail-closed mutations, or running them when invoked directly
-without `go`; documentation-only `doc-doctor` edits do not invalidate passing
-code-review or `test-doctor` evidence).
+Requires `test-doctor`, `doc-doctor`, and `ready`. `pr` owns the documentation
+pass and reuses matching test evidence. Before committing or submitting, it
+reuses a current `READY` report from `go` or calls `ready` on the whole proposed
+PR. A missing required check blocks delivery. Documentation edits refresh the
+readiness report; a base update requires a new readiness check. After other
+edits, only affected checks need to run again. The report never replaces CI,
+required reviews or merge approval.
+
+If a PR adds or materially changes `ready` itself, use focused contract tests
+and the normal review, security, lint, and build evidence instead of asking the
+new skill to assess itself. Document this bootstrap exception.
+
+When the user forbids pushing or opening a PR, or no writable remote exists,
+`pr` still runs its local stages (inspect, preflight, and commit unless told
+not to commit), then stops and reports "not published" with the reason.
 
 Preserves the PR template and records exact validation commands and results.
 Expects Copilot review unless `--no-copilot` (`"copilotReview": false` in `.github/repo-maintain.json` / `repo-maintain` or explicit user instruction, which also cancels auto-triggered `Copilot Code Review` workflow runs so zero Actions minutes are billed) or an explicitly authorized, verified private-owner
@@ -112,7 +115,7 @@ The single-skill options above do not install dependencies. Use this command
 to install `pr` and every required skill, or choose the full collection.
 
 ```sh
-npx skills add jongio/skills --skill pr --skill test-doctor --skill doc-doctor
+npx skills add jongio/skills --skill pr --skill test-doctor --skill doc-doctor --skill ready
 ```
 
 ## Use it
