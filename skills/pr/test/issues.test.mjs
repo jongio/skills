@@ -20,6 +20,8 @@ test("direct PR delivery and go handoffs share pre-merge discovery and post-merg
   assert.match(flat, /approvals, the related-issue inventory \(stage 4\), and merge authorization/);
   assert.match(flat, /Before merge, inventory related issues and record the scope and evidence/);
   assert.match(flat, /After confirmed merge, follow \[issue reconciliation\]\(references\/issue-reconciliation\.md\)/);
+  assert.match(flat, /If the PR already merged, verify its merged head on GitHub and go to stage 8/);
+  assert.match(flat, /For an already-merged PR without one, rebuild it from GitHub evidence first/);
   assert.match(flat, /A missing or incomplete inventory blocks merge/);
   assert.match(flat, /"merged with issue reconciliation pending"/);
   assert.match(contract, /direct `pr`, a `go` handoff, and resuming an already-merged PR/);
