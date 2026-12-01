@@ -32,9 +32,9 @@ repository's own targeted checks, and looks for:
 - missing docs, versions or other surfaces the repository keeps in sync
 - an incomplete or mixed commit set
 
-A fresh-context, read-only reviewer gives a second look when a caller asks for one, or
-when a change with no blocker is large or risky and the host supports sub-agents. Every
-reported finding is confirmed against the code first.
+A fresh-context, read-only reviewer gives a second look on every check unless a known
+blocker already fails it and the host supports sub-agents; matching passing review
+evidence is reused. Every reported finding is confirmed against the code first.
 
 The report leads with one verdict:
 
@@ -91,8 +91,10 @@ checks that ready is invoked, stays read-only and reaches the right verdict for 
 complete change, a missing requirement, leftover debug and unrelated edits, and
 a failing test.
 
-These are behavioral smoke checks for the verdict, not evidence that the skill
-finds more defects than an agent without a checklist.
+These are behavioral smoke checks for the verdict, covering complete and
+incomplete work, unrelated changes, failing tests, a clean tree, read-only and
+untrusted-input boundaries, and unnecessary implementation complexity. They do
+not show that the skill finds more defects than an agent without a checklist.
 
 ## Development
 

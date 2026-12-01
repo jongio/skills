@@ -19,6 +19,9 @@ Any failed or unverified required check blocks either handoff. The bootstrap
 exception and evidence pass to `pr`, which reuses matching evidence and owns Git,
 CI, reviews, and merge.
 Only `pr` invokes `doc-doctor`, so calling `go` does not run it twice.
+`go` runs every workflow step on every run, including an independent review, and
+always calls `pr`. When publishing is not allowed or possible, `pr` stops after
+its local stages and reports "not published".
 At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`,
 `ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck`
 sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user

@@ -19,6 +19,13 @@ test("skill includes workflow, safety, and exit criteria", () => {
   assert.match(skill, /^## Exit Criteria$/m);
 });
 
+test("design review distinguishes incomplete work from unnecessary complexity", () => {
+  assert.match(skill, /smallest complete solution to confirmed requirements/);
+  assert.match(skill, /too little with a specific unmet requirement or integration/);
+  assert.match(skill, /too much only when you can identify unnecessary behavior or complexity, why requirements do not need it, and its material cost/);
+  assert.match(skill, /Style preference or fewer lines alone is not a finding/);
+});
+
 test("unverified evidence cannot pass the gate, including tests of a different staged tree", () => {
   assert.match(skill, /working tree is not proof about a different staged tree/);
   assert.match(skill, /READY WITH GAPS/);
@@ -27,16 +34,23 @@ test("unverified evidence cannot pass the gate, including tests of a different s
 });
 
 test("handoff identity has enough metadata to compare a reviewed change with a PR", async () => {
-  const pr = await readFile(new URL("../../pr/SKILL.md", import.meta.url), "utf8");
+  const pr = (await readFile(new URL("../../pr/SKILL.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(skill, /goal and criteria, worktree, full base and HEAD IDs/);
   assert.match(skill, /Git mode, entry type and object ID/);
   assert.match(skill, /100644.*100755.*120000.*160000/);
   assert.match(skill, /symlinks.*link-target blobs.*submodules.*gitlinks/i);
   assert.match(skill, /mode\/type cannot be confirmed.*report a gap and do not reuse/i);
-  assert.match(pr, /same goal, worktree, base, scope and exact proposed PR contents/);
-  assert.match(pr, /content manifest.*staged and unstaged layers and untracked paths.*Git mode, entry type and object ID/);
-  assert.match(pr, /symlink.*submodule/i);
-  assert.match(pr, /A base update or rebase invalidates the report/);
+  assert.match(pr, /same worktree, base, changeset, and scope/);
+  assert.match(pr, /Reuse `ready` only for the same goal and exact proposed content/);
+  assert.match(pr, /manifest against all staged, unstaged, and untracked paths, including Git modes, entry types, and object IDs/);
+  assert.match(pr, /A base change invalidates the readiness report/);
+});
+
+test("second look runs by default and READY requires it", () => {
+  assert.match(skill, /\*\*Second look\.\*\* Unless a known blocker already fails the gate/);
+  assert.match(skill, /\*\*READY\*\*: every applicable requirement passed with current evidence, including the second look/);
+  assert.match(skill, /unrequested changes to shared behavior that existing callers rely on/);
+  assert.match(skill, /Without a reviewer, reread the diff, disclose the fallback and give at most `READY WITH GAPS`/);
 });
 
 test("shared review covers scope, contracts and bounded independent review", () => {

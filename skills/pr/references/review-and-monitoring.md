@@ -1,0 +1,129 @@
+# Review and monitoring
+
+Read this guide when reviewing, requesting reviews, watching a PR, repairing
+CI, or handling feedback.
+
+## Code review
+
+Review the changed behavior and affected callers, including CLI/function
+contracts, lifecycle symmetry, and fail-closed mutations. For external effects
+or single-use reservations, keep unknown outcomes unknown. When called directly
+without a matching `go` review, use `code-review` or one bounded read-only
+cross-model review. Critically assess suggestions and verify confirmed fixes.
+
+## Reviewer requests
+
+Read paginated submitted review history and retain prior human reviewers across
+pushes and resumptions. Exclude the PR author and bots. Copilot follows its
+separate request and opt-out policy.
+
+After each push, request eligible reviewers without waiting for CI. Skip
+reviewers already pending or with a valid review on the full current head.
+Recheck the head before each request and verify each request afterward. On
+resume, rebuild the roster from live requests and reviews, not conversation
+history. A failed or unknown request needs a live check before retrying.
+Unrequestable expected reviewers are blockers; do not silently drop them.
+
+By default, request Copilot. Skip it only when `--no-copilot`,
+`copilotReview: false`, explicit user direction, or a verified authorized
+private-owner exception applies. Verify owner and visibility; private
+visibility alone is not enough. An exception never waives posted feedback or
+required human reviews. When exempt, cancel an auto-triggered review run to
+avoid billing.
+
+Request or re-request Copilot through
+`node <skill-dir>/scripts/pr-watch-daemon.mjs request-copilot --repo <owner/repo> --pr <number> --head <full-head-OID>`.
+It cancels superseded branch runs and toggles existing requests. If GitHub
+auto-merge is enabled while any gate remains open, disable it before continuing:
+`gh pr merge <number> -R <owner/repo> --disable-auto`.
+
+## Watch and status
+
+Run the watcher in a bounded async shell:
+
+```text
+node <skill-dir>/scripts/pr-watch-daemon.mjs watch --repo <owner/repo> --pr <number> --head <full-head-OID> --expected-reviewers <csv> --since-comment-id <latestCommentId>
+```
+
+For multi-PR watches, retain the per-PR comment cursor. Preserve `--no-copilot`
+only when the verified policy or user request allows it. On chunk timeout or a
+material event, handle it and relaunch with `--last-phase` and the latest
+`--since-comment-id` cursor. For multi-PR watches, retain the cursor per PR.
+Do not use a recurring prompt schedule or tight polling.
+
+During long work, report stage, elapsed time, last result, and next event at
+least every 60 seconds. Use a one-line visible status update at stage changes,
+before blocking waits, and whenever launching or relaunching the watcher.
+Distinguish active checks, external CI/review waits, and approval blockers.
+Wall-clock wait is not active execution; never invent an ETA.
+
+## Base and CI changes
+
+Recheck base policy while monitoring and before merge. Do not chase base
+movement. Preserve the PR head and valid evidence while checks are pending or
+passing. Resolve confirmed conflicts. Before a necessary update, record the
+blocker and target base OID and verify it still applies. Batch known fixes.
+Rerun invalidated checks and obtain reviews on the new head. Never force-push
+or bypass freshness requirements without explicit approval.
+
+On CI failure, diagnose all affected failures before editing. Record evidence,
+repair, and result. Do not guess at timeouts or fixture changes. After two
+failed repair cycles for the same issue, pause until new evidence or user
+direction. Missing local prerequisites are hosted-verification gaps, not
+passing results.
+
+## Review inventory and feedback
+
+Read all submitted review bodies, PR conversation comments, inline comments,
+and review threads, including outdated ones. Paginate every collection. An
+unavailable or truncated collection blocks verification. Reviews API bodies
+may contain feedback absent from inline comments.
+
+Read complete raw bodies, including nested details and resolved findings.
+Headlines, zero inline comments, or zero unresolved threads do not prove
+feedback is clear. Re-audit paths named by a closer-look warning. Change code
+only for a concrete, reproducible defect; otherwise give an evidence-based
+disposition.
+
+Before each review-driven edit, record the supported caller path, concrete
+impact, how this change introduced or worsened the defect, and the smallest
+fix. Missing evidence calls for inspection or a blocker, not speculative code.
+Reject over-engineering and preserve the approved scope. Remove unnecessary
+earlier additions before adding compensating logic. Ask before changing
+supported behavior or architecture.
+
+Deduplicate findings by defect and evidence, retaining review IDs, links,
+headings, and locations. Revalidate old findings against the current head.
+Reuse dispositions when there is no new evidence; cite renewed review IDs.
+Address each actionable concern, including Copilot feedback. For fixed findings,
+reply with a short description and a link to the fixing commit. Group related
+body-only findings in one comment. For disputed findings, state the invariant
+and file/line evidence without inventing a fix.
+
+Resolve automated threads once fixed or declined with concise technical
+rationale. Keep human threads open when they have questions. Replies do not
+replace resolution or merge gates. Any unsettled actionable concern blocks
+merge.
+
+## Current-head gates
+
+Every new push invalidates head-specific checks and reviews. Verify an actual
+submitted, non-dismissed review from every expected reviewer on the full current
+head. `COMMENTED` counts as completed, not approved. Keep approval and
+`CHANGES_REQUESTED` gates separate. Green CI, mergeability, empty review
+requests, or a favorable summary do not prove review completion.
+
+## Safe branch cleanup
+
+Delete the PR branch only after GitHub confirms the merged head. Verify the head
+repository, remote, branch, and expected OID. `<merged-head-OID>` is the
+original PR head OID, never the squash or merge commit. Do not delete the base
+branch, an advanced head, or a branch checked out in any worktree.
+
+```text
+git push --force-with-lease=refs/heads/<branch>:<merged-head-OID> <verified-head-remote> :refs/heads/<branch>
+git update-ref --no-deref -d refs/heads/<branch> <merged-head-OID>
+```
+
+The local ref must be non-symbolic. Verify remote and local deletion separately.
+If a guard fails, do not refresh its OID or retry unconditionally.

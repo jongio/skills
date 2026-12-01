@@ -21,13 +21,13 @@ Answer "is this change ready?" against the original request. Review only; do not
 | --- | --- |
 | Goal | Does the delivered behavior meet the original goal and each acceptance criterion? Point to code and an independent test or observation. |
 | Correctness and integration | Trace affected callers and equivalent entry points. Check required flags, options and preconditions, errors, boundary inputs, lifecycle pairs and rollback. Required mutations must fail closed; tool resolution must be pinned where required. |
-| Design and scope | Is the change coherent and minimal? Flag material duplication, unnecessary state, superseded scaffolding, dead flags/helpers, debug output and unrelated edits. Use the [construction questions](references/quality.md) when relevant. |
+| Design and scope | Is this the smallest complete solution to confirmed requirements? Flag too little with a specific unmet requirement or integration; flag too much only when you can identify unnecessary behavior or complexity, why requirements do not need it, and its material cost. Style preference or fewer lines alone is not a finding. Also check material duplication, superseded scaffolding, dead flags/helpers, debug output, unrelated edits and unrequested changes to shared behavior that existing callers rely on. Use the [construction questions](references/quality.md) when relevant. |
 | Tests and checks | Did the applicable tests, lint, typecheck and build pass for this content? Do the tests exercise the changed behavior, including failures, without skipping it or weakening expectations? |
 | Safety | Inspect touched trust boundaries, permissions, unsafe inputs and data-loss risks. Flag secrets or private data by location and kind, never value. |
 | Documentation and packaging | Are user-facing behavior, examples, versions, manifests, dependencies and generated copies consistent where required? |
 | Final diff | Does the intended commit or PR contain everything needed and nothing else? Distinguish work deliberately left out from a missing file or accidental inclusion. |
 
-5. **Second look.** When requested (including by `go` or `pr`), or for a large or risky change with no known blocker, reuse an independent review only when it passed and its goal, worktree/base, exact scope and content manifest match. Otherwise, use the repository's local `code-review` skill in local/branch mode when available; otherwise use one bounded, read-only `rubber-duck` reviewer, preferably from a different model family when supported, only for uncovered or invalidated scope. Supply the diff, criteria and check results; forbid reviewer edits and command execution. Without a reviewer, reread the diff and disclose the fallback. Confirm material findings against the code. After localized fixes, recheck affected evidence without repeating an independent review of unchanged code.
+5. **Second look.** Unless a known blocker already fails the gate, reuse an independent review only when it passed and its goal, worktree/base, exact scope and content manifest match. Otherwise, use the repository's local `code-review` skill in local/branch mode when available; otherwise use one bounded, read-only `rubber-duck` reviewer, preferably from a different model family when supported, only for uncovered or invalidated scope. Supply the diff, criteria and check results; forbid reviewer edits and command execution. Without a reviewer, reread the diff, disclose the fallback and give at most `READY WITH GAPS`; a self-reread is not independent. Confirm material findings against the code. After localized fixes, recheck affected evidence without repeating an independent review of unchanged code.
 
 ## Verdict
 
@@ -35,7 +35,7 @@ Lead with the verdict and exact scope, then the goal, base and HEAD IDs, content
 
 - **NOT READY**: a required item failed or an acceptance criterion is unmet.
 - **READY WITH GAPS**: no known failure, but required evidence is missing, stale or unconfirmed. This blocks handoff; it is not a passing verdict.
-- **READY**: every applicable requirement passed with current evidence. Justify `N/A`; never use it for a check that could not run.
+- **READY**: every applicable requirement passed with current evidence, including the second look. Justify `N/A`; never use it for a check that could not run.
 
 ## Safety
 

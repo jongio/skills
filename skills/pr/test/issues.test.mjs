@@ -11,15 +11,15 @@ const contract = (await read("../references/issue-reconciliation.md").catch((err
 const evalSpec = await read("../evals/pr/eval.yaml");
 
 test("direct PR delivery and go handoffs share pre-merge discovery and post-merge reconciliation", () => {
-  assert.match(skill, /\*\*Related issues\*\*:[^\n]*\[.*\]\(references\/issue-reconciliation\.md\)/);
-  const discover = skill.indexOf("**Related issues**:");
-  const merge = skill.indexOf("7. **Merge**:");
-  const reconcile = skill.indexOf("**Issue reconciliation**:");
-  const cleanup = skill.indexOf("**Cleanup**:");
-  assert.ok(discover > 0 && discover < merge, "discover issues before merging");
-  assert.ok(reconcile > merge && reconcile < cleanup, "reconcile after confirmed merge, before cleanup");
-  assert.match(skill, /\*\*Issue reconciliation\*\*:[^\n]*GitHub confirms[^\n]*intended head[^\n]*already-merged/);
-  assert.match(skill, /Related issues[^\n]*verified closed[^\n]*remaining work[^\n]*issue reconciliation pending/);
+  const flat = skill.replace(/\s+/g, " ");
+  const merge = flat.indexOf("7. **Merge.**");
+  const reconcile = flat.indexOf("8. **Reconcile issues.**");
+  assert.ok(merge > 0 && reconcile > merge, "reconcile issues after the merge stage");
+  assert.match(flat, /approvals, the related-issue inventory \(stage 8\), and merge authorization/);
+  assert.match(flat, /Before merge, inventory related issues and record the scope and evidence/);
+  assert.match(flat, /After confirmed merge, follow \[issue reconciliation\]\(references\/issue-reconciliation\.md\)/);
+  assert.match(flat, /A missing or incomplete inventory blocks merge/);
+  assert.match(flat, /"merged with issue reconciliation pending"/);
   assert.match(contract, /direct `pr`, a `go` handoff, and resuming an already-merged PR/);
 });
 

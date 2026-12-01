@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 const skill = readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
+const cleanupReference = readFileSync(new URL("../references/review-and-monitoring.md", import.meta.url), "utf8");
 
 function git(cwd, args, expectSuccess = true) {
   const result = spawnSync("git", args, {
@@ -43,10 +44,11 @@ function fixture(t) {
 }
 
 function cleanupCommand(kind, mergedHead) {
+  assert.match(skill, /\(references\/review-and-monitoring\.md#safe-branch-cleanup\)/);
   const pattern = kind === "remote"
-    ? /Remote deletion: `git ([^`]+)`/
-    : /Local deletion,[^`]+`git ([^`]+)`/;
-  const command = skill.match(pattern)?.[1];
+    ? /^git (push --force-with-lease=\S+ \S+ \S+)$/m
+    : /^git (update-ref --no-deref -d \S+ \S+)$/m;
+  const command = cleanupReference.match(pattern)?.[1];
   assert.ok(command, `missing guarded ${kind} deletion command`);
   return command
     .replaceAll("<branch>", "topic")

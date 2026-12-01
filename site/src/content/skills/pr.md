@@ -25,6 +25,10 @@ If a PR adds or materially changes `ready` itself, use focused contract tests
 and the normal review, security, lint, and build evidence instead of asking the
 new skill to assess itself. Document this bootstrap exception.
 
+When the user forbids pushing or opening a PR, or no writable remote exists,
+`pr` still runs its local stages (inspect, preflight, and commit unless told
+not to commit), then stops and reports "not published" with the reason.
+
 Preserves the PR template and records exact validation commands and results.
 Expects Copilot review unless `--no-copilot` (`"copilotReview": false` in `.github/repo-maintain.json` / `repo-maintain` or explicit user instruction, which also cancels auto-triggered `Copilot Code Review` workflow runs so zero Actions minutes are billed) or an explicitly authorized, verified private-owner
 exception applies; posted feedback remains in scope. Every expected review must
