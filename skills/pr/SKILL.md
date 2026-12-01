@@ -21,10 +21,14 @@ support never blocks delivery.
 1. **Inspect.** Identify the base, branch diff, staged and unstaged edits, and
    untracked files. Preserve unrelated work. If on the default or base branch
    or detached, create a dedicated PR branch; never commit or push directly to
-   the default or base branch. Do not commit before readiness passes. If an
-   existing PR has GitHub auto-merge on while any gate is open, run
+   the default or base branch. Do not commit before readiness passes. Look up
+   any PR for the branch. If it has GitHub auto-merge on (`autoMergeRequest`)
+   while any gate is open, run
    `gh pr merge <number> -R <owner/repo> --disable-auto` before preflight or
-   any push. If the PR already merged and this run has no unpublished changes,
+   any push, then confirm `autoMergeRequest` is empty; stop if it stays on.
+   Check again right before every push and while monitoring, since anyone with
+   access can turn it back on. If the PR already merged and this run has no
+   unpublished changes,
    verify its merged head on GitHub, run only stage 7's guarded branch cleanup,
    then go to stage 8. With unpublished changes, stop and report that the PR
    merged before they were published.

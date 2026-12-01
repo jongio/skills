@@ -58,7 +58,8 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(normalizedSkill, /If any entry still differs or fails that check, tests and review saw other code: rerun `ready` on the whole PR, base through the staged index, before committing; a change to `ready` itself reruns its stage 2 checks/);
   assert.match(normalizedSkill, /If on the default or base branch or detached, create a dedicated PR branch; never commit or push directly to the default or base branch/);
   assert.match(normalizedSkill, /Fix confirmed in-scope defects and recheck; stop on unresolved gaps/);
-  assert.match(normalizedSkill, /auto-merge on while any gate is open, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before preflight or any push/);
+  assert.match(normalizedSkill, /Look up any PR for the branch\. If it has GitHub auto-merge on \(`autoMergeRequest`\) while any gate is open, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before preflight or any push, then confirm `autoMergeRequest` is empty; stop if it stays on/);
+  assert.match(normalizedSkill, /Check again right before every push and while monitoring, since anyone with access can turn it back on/);
   assert.match(normalizedSkill, /\[session progress\]\(references\/session-progress\.md\)/);
 });
 
@@ -107,6 +108,7 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /Private visibility alone is not enough/i);
   assert.match(normalizedMonitoring, /--expected-reviewers <csv> \[--no-copilot\] --since-comment-id/);
   assert.match(normalizedMonitoring, /Pass `--no-copilot` whenever any Copilot exception above applies, and keep it on every relaunch; otherwise never pass it/);
+  assert.match(normalizedMonitoring, /Before each push and after each watcher event, read `autoMergeRequest`\. If GitHub auto-merge is on while any gate remains open, disable it with `gh pr merge <number> -R <owner\/repo> --disable-auto` and confirm it is off before continuing; if it stays on, stop/);
   assert.match(normalizedMonitoring, /Paginate every collection/);
   assert.match(normalizedMonitoring, /concrete, reproducible defect/);
   assert.match(normalizedMonitoring, /smallest fix/);

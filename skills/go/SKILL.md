@@ -47,8 +47,10 @@ stop and say which step and why.
 1. **Understand the change.** Read repository instructions and current work.
    Map affected journeys, equivalent entry points, their shared behavior owner,
    trust boundaries, and host-specific test needs. Do not expand scope. If the
-   work continues an existing PR with GitHub auto-merge on, run
-   `gh pr merge <number> -R <owner/repo> --disable-auto` before tests or edits.
+   work's branch already has an open PR with GitHub auto-merge on
+   (`autoMergeRequest`), run
+   `gh pr merge <number> -R <owner/repo> --disable-auto` before tests or edits
+   and confirm it is off; stop if it stays on.
 2. **Plan and test.** Before Test Doctor, state a short plan and acceptance
    criteria in visible `assistant.message.content`. Run `test-doctor fix` on
    the affected scope. Establish a baseline, add focused regression tests, and
