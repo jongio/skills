@@ -50,6 +50,7 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(normalizedSkill, /manifest.*staged, unstaged, and untracked paths/);
   assert.match(normalizedSkill, /Git modes, entry types, and object IDs/);
   assert.match(skill, /Only `READY` passes/);
+  assert.match(normalizedSkill, /Doc-only edits invalidate the readiness manifest, so refresh `ready` and any affected doc checks without repeating unchanged code review or unrelated tests/);
   assert.match(skill, /change to `ready` itself/);
   assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
   assert.match(normalizedSkill, /forbid the reviewer from editing or running commands\. Your own reread does not count/);
