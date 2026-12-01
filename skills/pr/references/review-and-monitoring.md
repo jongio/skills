@@ -33,9 +33,10 @@ avoid billing.
 
 Request or re-request Copilot through
 `node <skill-dir>/scripts/pr-watch-daemon.mjs request-copilot --repo <owner/repo> --pr <number> --head <full-head-OID>`.
-It cancels superseded branch runs and toggles existing requests. Before each
-push and after each watcher event, read `autoMergeRequest`. If GitHub
-auto-merge is on while any gate remains open, disable it with
+It cancels superseded branch runs and toggles existing requests. Read
+`autoMergeRequest` live before each push, whenever the watcher returns, and
+with every monitoring status update, including quiet heartbeats with no
+events. If GitHub auto-merge is on while any gate remains open, disable it with
 `gh pr merge <number> -R <owner/repo> --disable-auto` and confirm it is off
 before continuing; if it stays on, stop.
 

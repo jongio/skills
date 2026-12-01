@@ -108,7 +108,7 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /Private visibility alone is not enough/i);
   assert.match(normalizedMonitoring, /--expected-reviewers <csv> \[--no-copilot\] --since-comment-id/);
   assert.match(normalizedMonitoring, /Pass `--no-copilot` whenever any Copilot exception above applies, and keep it on every relaunch; otherwise never pass it/);
-  assert.match(normalizedMonitoring, /Before each push and after each watcher event, read `autoMergeRequest`\. If GitHub auto-merge is on while any gate remains open, disable it with `gh pr merge <number> -R <owner\/repo> --disable-auto` and confirm it is off before continuing; if it stays on, stop/);
+  assert.match(normalizedMonitoring, /Read `autoMergeRequest` live before each push, whenever the watcher returns, and with every monitoring status update, including quiet heartbeats with no events\. If GitHub auto-merge is on while any gate remains open, disable it with `gh pr merge <number> -R <owner\/repo> --disable-auto` and confirm it is off before continuing; if it stays on, stop/);
   assert.match(normalizedMonitoring, /Paginate every collection/);
   assert.match(normalizedMonitoring, /concrete, reproducible defect/);
   assert.match(normalizedMonitoring, /smallest fix/);
