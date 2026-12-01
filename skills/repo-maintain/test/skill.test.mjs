@@ -77,6 +77,8 @@ test("repo-maintain skill defines dynamic maintainer resolution, phases 0-6, ste
   assert.match(skill, /Before any push, PR create or update, or merge, invoke `ready` on the whole proposed PR/);
   assert.match(skill, /Only `READY` passes/);
   assert.match(skill, /stop before pushing/);
+  assert.match(skill, /introduces or materially updates `ready` itself, do not use it to assess itself/);
+  assert.match(skill, /focused `ready` contract tests plus scoped review, security, lint, and build checks/);
   assert.match(skill, /Before any phase work on a reused PR, read its `autoMergeRequest`/);
   assert.match(skill, /in `--dry-run` \(or read-only\) mode, report it without changing remote settings/);
   assert.match(skill, /In write-enabled runs, if GitHub auto-merge is on/);
@@ -84,7 +86,7 @@ test("repo-maintain skill defines dynamic maintainer resolution, phases 0-6, ste
   assert.match(skill, /Check it again right before the push/);
   assert.match(skill, /Before pushing a companion sync or rebase, disable GitHub auto-merge on that dependency PR/);
   assert.ok(
-    skill.indexOf("invoke `ready` on the whole proposed PR") < skill.indexOf("After `READY`, push `repo-maintain/automated`"),
+    skill.indexOf("invoke `ready` on the whole proposed PR") < skill.indexOf("After `READY` (or passing bootstrap checks when `ready` itself changed), push `repo-maintain/automated`"),
     "readiness must run before the maintenance branch is pushed",
   );
   assert.match(skill, /--match-head-commit <full-head-OID>/);
