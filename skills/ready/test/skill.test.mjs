@@ -34,15 +34,18 @@ test("unverified evidence cannot pass the gate, including tests of a different s
 });
 
 test("handoff identity has enough metadata to compare a reviewed change with a PR", async () => {
+  const manifest = await readFile(new URL("../references/content-manifest.md", import.meta.url), "utf8");
   const pr = (await readFile(new URL("../../pr/SKILL.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(skill, /goal and criteria, worktree, full base and HEAD IDs/);
-  assert.match(skill, /Git mode, entry type and object ID/);
-  assert.match(skill, /100644.*100755.*120000.*160000/);
-  assert.match(skill, /read-only `git hash-object --no-filters` \(never `-w`/);
-  assert.doesNotMatch(skill, /`git hash-object` \(never/);
-  assert.match(skill, /link-target text without opening its target/);
-  assert.match(skill, /symlinks.*link-target blobs.*submodules.*gitlinks/i);
-  assert.match(skill, /mode\/type cannot be confirmed.*report a gap and do not reuse/i);
+  assert.match(skill, /Git mode, entry type, and object ID/);
+  assert.match(skill, /references\/content-manifest\.md/);
+  assert.match(manifest, /100644.*100755/s);
+  assert.match(manifest, /120000.*160000/s);
+  assert.match(manifest, /read-only\s+`git hash-object --no-filters` \(never `-w`/);
+  assert.doesNotMatch(manifest, /`git hash-object` \(never/);
+  assert.match(manifest, /link-target text without opening its target/);
+  assert.match(manifest, /symlinks as mode `120000` link-target blobs and submodules as mode `160000`\s+gitlinks/i);
+  assert.match(manifest, /mode or entry type cannot be confirmed, report a gap and do not reuse/i);
   assert.match(pr, /same worktree, base, changeset, and scope/);
   assert.match(pr, /Reuse `ready` only for the same goal and exact proposed content/);
   assert.match(pr, /manifest against all staged, unstaged, and untracked paths, including Git modes, entry types, and object IDs/);

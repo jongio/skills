@@ -53,7 +53,7 @@ test("workflow orders planning, scoped tests, implementation, review, readiness,
   assert.match(workflow, /introduces or materially updates `ready`/);
   assert.match(workflow, /`pr` owns/);
   assert.match(workflow, /unverified required check blocks handoff/);
-  assert.match(workflow.replace(/\s+/g, " "), /work's branch already has an open PR with GitHub auto-merge on \(`autoMergeRequest`\), run `gh pr merge <number> -R <owner\/repo> --disable-auto` before tests or edits and confirm it is off; stop if it stays on/);
+  assert.match(workflow.replace(/\s+/g, " "), /branch already has an open PR with GitHub auto-merge on \(`autoMergeRequest`\), disable it \(`gh pr merge <number> -R <owner\/repo> --disable-auto`\) and confirm it is off before tests or edits; stop if it stays on/);
 });
 
 test("review covers scope, lifecycle, fail-closed effects, and targeted follow-up", () => {
@@ -115,9 +115,10 @@ test("published usage preserves the install command and workflow boundaries", as
   }
 });
 
-test("evals retain merge-mode coverage", () => {
+test("evals retain merge-mode and publication-boundary coverage", () => {
   for (const name of ["default-merge-approval", "auto-merge-handoff",
-    "explicit-approval-override", "conflicting-merge-modes"]) {
+    "explicit-approval-override", "conflicting-merge-modes",
+    "publication-boundary-runs-full-flow"]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`));
   }
   assert.match(pr, /Default to `--merge=approval`/);

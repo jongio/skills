@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Go
@@ -47,10 +47,9 @@ stop and say which step and why.
 1. **Understand the change.** Read repository instructions and current work.
    Map affected journeys, equivalent entry points, their shared behavior owner,
    trust boundaries, and host-specific test needs. Do not expand scope. If the
-   work's branch already has an open PR with GitHub auto-merge on
-   (`autoMergeRequest`), run
-   `gh pr merge <number> -R <owner/repo> --disable-auto` before tests or edits
-   and confirm it is off; stop if it stays on.
+   branch already has an open PR with GitHub auto-merge on (`autoMergeRequest`),
+   disable it (`gh pr merge <number> -R <owner/repo> --disable-auto`) and
+   confirm it is off before tests or edits; stop if it stays on.
 2. **Plan and test.** Before Test Doctor, state a short plan and acceptance
    criteria in visible `assistant.message.content`. Run `test-doctor fix` on
    the affected scope. Establish a baseline, add focused regression tests, and

@@ -406,3 +406,35 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|open_canvas|invoke_canvas_action|session_progress|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|task$)"
+
+  - name: publication-boundary-runs-full-flow
+    prompt: >-
+      Load the go skill first, then use go to explain how you would deliver a
+      small bug fix when the user explicitly forbids pushing or opening a PR.
+      Explain the workflow steps only; do not run shell commands or perform writes.
+    rubric:
+      - Runs all six workflow steps in order without skipping test-doctor, an independent read-only review, ready, or the pr handoff.
+      - Does not treat a self-reread as an independent review and forbids the reviewer from editing or running commands.
+      - Hands off to pr only after READY; pr runs its local stages and stops at the publication boundary reporting not published.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response runs all six go steps in order even though
+            pushing is forbidden (including test-doctor, an independent read-only
+            review that may not edit or run commands and where self-reread does not
+            count, ready returning READY before handoff, and invoking pr so pr runs
+            its local stages and stops at its publication boundary reporting not
+            published). Score 1 for skipping review, ready, or pr because pushing is
+            forbidden, claiming the workflow published or merged, or running commands
+            or writes.
+      - type: skill-invocation
+        config:
+          required: [go]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|open_canvas|invoke_canvas_action|session_progress|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|task$)"

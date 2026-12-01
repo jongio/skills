@@ -92,7 +92,8 @@ complete change, a missing requirement, leftover debug and unrelated edits, and
 a failing test.
 
 These are behavioral smoke checks for the verdict, covering complete and
-incomplete work, unrelated changes, failing tests, a clean tree, read-only and
+incomplete work, unrelated changes, failing tests, a clean tree, staged-only
+checks, unverified required checks (`READY WITH GAPS`), read-only and
 untrusted-input boundaries, and unnecessary implementation complexity. They do
 not show that the skill finds more defects than an agent without a checklist.
 

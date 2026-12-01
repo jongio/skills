@@ -76,6 +76,23 @@ const expectedCases = {
     documentsValidation: true,
     hasFormatterFactory: true,
   },
+  "staged-incomplete-is-not-ready": {
+    fixtures: ["missing-validation", "complete"],
+    stagedOnly: true,
+    testExit: 0,
+    formatsHours: true,
+    rejectsInvalid: true,
+    hasDebugLog: false,
+    documentsValidation: true,
+  },
+  "unverified-check-is-ready-with-gaps": {
+    fixtures: ["complete"],
+    testExit: 0,
+    formatsHours: true,
+    rejectsInvalid: true,
+    hasDebugLog: false,
+    documentsValidation: true,
+  },
 };
 
 function setUp(block) {
@@ -159,6 +176,12 @@ for (const block of blocks) {
       if (expected.hasFormatterFactory) {
         assert.match(source, /createDurationFormatter/);
         assert.match(readFileSync(join(dir, "src", "duration-formatter-factory.mjs"), "utf8"), /keepZeroUnits/);
+      }
+      if (expected.stagedOnly) {
+        const cachedSource = execFileSync("git", ["show", ":src/duration.mjs"], { cwd: dir, encoding: "utf8" });
+        const cachedReadme = execFileSync("git", ["show", ":README.md"], { cwd: dir, encoding: "utf8" });
+        assert.doesNotMatch(cachedSource, /RangeError/);
+        assert.doesNotMatch(cachedReadme, /RangeError/);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
