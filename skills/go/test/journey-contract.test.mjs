@@ -32,7 +32,7 @@ test("a narrow audit reports an unverified sibling gap without authorizing edits
 
 test("direct PR invocation checks applicable evidence without requiring a go handoff", () => {
   assert.match(pr, /including direct `pr` use/);
-  assert.match(pr, /Reuse matching `go` or Test Doctor evidence; otherwise run scoped tests and code review/);
+  assert.match(pr, /Reuse matching `go` or Test Doctor evidence; otherwise invoke `test-doctor` on the touched scope, fix material test gaps, and run code review/);
   assert.match(pr, /same worktree, base, changeset, and scope/);
   assert.match(pr, /pinned to the full PR head/);
 });

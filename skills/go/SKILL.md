@@ -32,7 +32,8 @@ unclear, ask the user before work and do not merge until they answer. Standing
 policies and reviewer approvals do not override approval mode. Do not save the
 choice. Auto mode skips only the final merge prompt.
 
-Default to squash merge and delete the PR branch after merge. Pass the selected
+Default to squash merge and delete the PR branch after merge unless the user
+explicitly asks for another strategy or to keep the branch. Pass the selected
 mode, user authorization, merge strategy, and cleanup choice to `pr`. Do not
 merge without its required checks and explicit authorization.
 

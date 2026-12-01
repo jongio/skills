@@ -88,7 +88,7 @@ test("merge choices default to approval and forward the user's authorization", (
   assert.match(merge, /`--merge=auto`/);
   assert.match(merge, /If choices conflict or are unclear, ask the user before work and do not merge until they answer/);
   assert.match(merge, /Standing policies and reviewer approvals do not override approval mode/);
-  assert.match(merge, /squash merge and delete the PR branch/);
+  assert.match(merge, /squash merge and delete the PR branch after merge unless the user explicitly asks for another strategy or to keep the branch/);
   assert.match(merge, /explicit authorization/);
 });
 

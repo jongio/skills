@@ -29,11 +29,11 @@ support never blocks delivery.
    for confirmed conflicts or a verified enforced freshness requirement. Rebase
    only when needed to clear that blocker.
 2. **Preflight.** Check equivalent user journeys, including direct `pr` use.
-   Reuse matching `go` or Test Doctor evidence; otherwise run scoped tests and
-   code review. Use `code-review` or one bounded read-only cross-model review
-   when no matching review evidence exists. Invoke `doc-doctor` for the
-   documentation review. Stop if a required skill is missing; tell the user how
-   to install it.
+   Reuse matching `go` or Test Doctor evidence; otherwise invoke `test-doctor`
+   on the touched scope, fix material test gaps, and run code review. Use
+   `code-review` or one bounded read-only cross-model review when no matching
+   review evidence exists. Invoke `doc-doctor` for the documentation review.
+   Stop if a required skill is missing; tell the user how to install it.
 
    Reuse `ready` only for the same goal and exact proposed content. Verify its
    manifest against all staged, unstaged, and untracked paths, including Git
@@ -69,8 +69,10 @@ support never blocks delivery.
    choice wins. If choices conflict or are unclear, ask and do not merge.
    Standing policies and reviewer approvals do not override approval mode. The
    choice applies to this invocation only; never save it. Default to squash
-   and branch deletion after merge. If squash is unavailable, stop and ask;
-   never switch strategy silently.
+   and branch deletion after merge unless the user explicitly chose another
+   strategy or to keep the branch; carry those choices into the final prompt.
+   If the chosen strategy is unavailable, stop and ask; never switch strategy
+   silently.
 
    Recheck the full head, base policy, CI, feedback, expected reviews,
    approvals, the related-issue inventory (stage 8), and merge authorization.
@@ -82,16 +84,17 @@ support never blocks delivery.
    final prompt.
 
    Never use GitHub auto-merge (`--auto`), `--admin`, raw API calls, or
-   wrappers to bypass gates. Use a full-head pin, then verify the merged state
-   on GitHub:
+   wrappers to bypass gates. Use the authorized strategy flag with a full-head
+   pin, then verify the merged state on GitHub:
 
    ```text
-   gh pr merge <number> -R <owner/repo> --squash --match-head-commit <full-head-OID>
+   gh pr merge <number> -R <owner/repo> --<squash|merge|rebase> --match-head-commit <full-head-OID>
    ```
 
    Do not bundle branch deletion. For a required merge queue, verify its
-   strategy first; admission is not proof of merge. Delete refs only after
-   GitHub confirms the merge, using atomic expected-OID guards from
+   strategy first; admission is not proof of merge. If the user chose to keep
+   the branch, skip deletion. Otherwise delete refs only after GitHub confirms
+   the merge, using atomic expected-OID guards from
    [safe branch cleanup](references/review-and-monitoring.md#safe-branch-cleanup).
    Never delete the base branch, an advanced head, or a branch checked out in a
    worktree. Guard cleanup with the original PR head OID, not the squash or
