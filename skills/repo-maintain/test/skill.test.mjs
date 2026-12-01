@@ -77,6 +77,9 @@ test("repo-maintain skill defines dynamic maintainer resolution, phases 0-6, ste
   assert.match(skill, /Before any push, PR create or update, or merge, invoke `ready` on the whole proposed PR/);
   assert.match(skill, /Only `READY` passes/);
   assert.match(skill, /stop before pushing/);
+  assert.match(skill, /Before any phase work on a reused PR, read its `autoMergeRequest`/);
+  assert.match(skill, /--disable-auto` and confirm it is off/);
+  assert.match(skill, /Check it again right before the push/);
   assert.ok(
     skill.indexOf("invoke `ready` on the whole proposed PR") < skill.indexOf("After `READY`, push `repo-maintain/automated`"),
     "readiness must run before the maintenance branch is pushed",
