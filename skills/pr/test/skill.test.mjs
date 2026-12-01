@@ -53,6 +53,7 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(skill, /change to `ready` itself/);
   assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
   assert.match(skill, /Do not commit before readiness passes/);
+  assert.match(normalizedSkill, /If on the default or base branch or detached, create a dedicated PR branch; never commit or push directly to the default or base branch/);
   assert.match(normalizedSkill, /Fix confirmed in-scope defects and recheck; stop on unresolved gaps/);
   assert.match(normalizedSkill, /auto-merge on while any gate is open, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before preflight or any push/);
   assert.match(normalizedSkill, /\[session progress\]\(references\/session-progress\.md\)/);
@@ -79,6 +80,7 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /If the chosen strategy is unavailable, stop and ask; never switch strategy silently/);
   assert.match(normalizedSkill, /"Merge this head", "Auto merge for this invocation", or "Not yet"/);
   assert.match(normalizedSkill, /A new head or changed strategy invalidates the confirmation; ask again/);
+  assert.match(normalizedSkill, /After any wait, including this prompt, recheck every gate on the same full head before merging; a stale or failed read never passes/);
   assert.match(normalizedSkill, /report "awaiting merge approval; not merged"/);
   assert.match(normalizedSkill, /authorized strategy flag with a full-head pin/);
   assert.match(skill, /--<squash\|merge\|rebase> --match-head-commit <full-head-OID>/);
@@ -88,7 +90,8 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /If the user chose to keep the branch, skip deletion\. Otherwise delete refs only after GitHub confirms/);
   assert.match(normalizedMonitoring, /Skip this when the user chose to keep the branch\. Otherwise delete the PR branch only after GitHub confirms/);
   assert.match(skill, /atomic expected-OID guards/);
-  assert.match(normalizedSkill, /Never delete the base branch, an advanced head, or a branch checked out in a worktree/);
+  assert.match(normalizedSkill, /Never delete the default or base branch, an advanced head, or a branch checked out in a worktree/);
+  assert.match(normalizedMonitoring, /Do not delete the default or base branch, an advanced head, or a branch checked out in any worktree/);
   assert.match(normalizedSkill, /original PR head OID, not the squash or merge commit/);
   assert.match(normalizedSkill, /Never force-delete branches, remove worktrees, or discard changes to finish cleanup/);
   assert.match(normalizedSkill, /"merged with cleanup pending"/);

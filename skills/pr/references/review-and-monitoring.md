@@ -122,8 +122,9 @@ requests, or a favorable summary do not prove review completion.
 Skip this when the user chose to keep the branch. Otherwise delete the PR
 branch only after GitHub confirms the merged head. Verify the head
 repository, remote, branch, and expected OID. `<merged-head-OID>` is the
-original PR head OID, never the squash or merge commit. Do not delete the base
-branch, an advanced head, or a branch checked out in any worktree.
+original PR head OID, never the squash or merge commit. Do not delete the
+default or base branch, an advanced head, or a branch checked out in any
+worktree.
 
 ```text
 git push --force-with-lease=refs/heads/<branch>:<merged-head-OID> <verified-head-remote> :refs/heads/<branch>

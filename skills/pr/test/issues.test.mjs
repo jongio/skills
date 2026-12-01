@@ -14,8 +14,10 @@ test("direct PR delivery and go handoffs share pre-merge discovery and post-merg
   const flat = skill.replace(/\s+/g, " ");
   const merge = flat.indexOf("7. **Merge.**");
   const reconcile = flat.indexOf("8. **Reconcile issues.**");
+  const inventory = flat.indexOf("Before merge, inventory related issues and record the scope and evidence");
   assert.ok(merge > 0 && reconcile > merge, "reconcile issues after the merge stage");
-  assert.match(flat, /approvals, the related-issue inventory \(stage 8\), and merge authorization/);
+  assert.ok(inventory > flat.indexOf("4. **Publish.**") && inventory < merge, "inventory issues before the merge stage");
+  assert.match(flat, /approvals, the related-issue inventory \(stage 4\), and merge authorization/);
   assert.match(flat, /Before merge, inventory related issues and record the scope and evidence/);
   assert.match(flat, /After confirmed merge, follow \[issue reconciliation\]\(references\/issue-reconciliation\.md\)/);
   assert.match(flat, /A missing or incomplete inventory blocks merge/);

@@ -19,8 +19,9 @@ support never blocks delivery.
 ## Workflow
 
 1. **Inspect.** Identify the base, branch diff, staged and unstaged edits, and
-   untracked files. Preserve unrelated work. If on the base branch or detached,
-   create a dedicated PR branch. Do not commit before readiness passes. If an
+   untracked files. Preserve unrelated work. If on the default or base branch
+   or detached, create a dedicated PR branch; never commit or push directly to
+   the default or base branch. Do not commit before readiness passes. If an
    existing PR has GitHub auto-merge on while any gate is open, run
    `gh pr merge <number> -R <owner/repo> --disable-auto` before preflight or
    any push.
@@ -54,6 +55,10 @@ support never blocks delivery.
    update the PR with accurate scope and exact validation results. Pass Markdown
    with `--body-file` or a safe single-quoted `@'...'@` here-string. Report its
    URL and full head SHA immediately.
+
+   Before merge, inventory related issues and record the scope and evidence
+   using [issue reconciliation](references/issue-reconciliation.md), including
+   misleading closing keywords. A missing or incomplete inventory blocks merge.
 5. **Request reviews.** Verify repository owner and visibility. Expect Copilot
    and required human reviewers unless an explicit opt-out applies. Keep prior
    human reviewers in the roster across pushes. Request eligible reviews after
@@ -75,13 +80,14 @@ support never blocks delivery.
    silently.
 
    Recheck the full head, base policy, CI, feedback, expected reviews,
-   approvals, the related-issue inventory (stage 8), and merge authorization.
+   approvals, the related-issue inventory (stage 4), and merge authorization.
    If any gate is missing, stop. In approval mode, show the PR, repository,
    full head OID, strategy, and cleanup choice, then offer "Merge this head",
    "Auto merge for this invocation", or "Not yet". If declined or unanswered,
    report "awaiting merge approval; not merged". A new head or changed
    strategy invalidates the confirmation; ask again. Auto mode skips only this
-   final prompt.
+   final prompt. After any wait, including this prompt, recheck every gate on
+   the same full head before merging; a stale or failed read never passes.
 
    Never use GitHub auto-merge (`--auto`), `--admin`, raw API calls, or
    wrappers to bypass gates. Use the authorized strategy flag with a full-head
@@ -96,16 +102,14 @@ support never blocks delivery.
    the branch, skip deletion. Otherwise delete refs only after GitHub confirms
    the merge, using atomic expected-OID guards from
    [safe branch cleanup](references/review-and-monitoring.md#safe-branch-cleanup).
-   Never delete the base branch, an advanced head, or a branch checked out in a
-   worktree. Guard cleanup with the original PR head OID, not the squash or
-   merge commit. Never force-delete branches, remove worktrees, or discard
-   changes to finish cleanup; report "merged with cleanup pending" instead and
-   suggest `git-tidy`.
-8. **Reconcile issues.** Before merge, inventory related issues and record the
-   scope and evidence. After confirmed merge, follow
-   [issue reconciliation](references/issue-reconciliation.md). A missing or
-   incomplete inventory blocks merge; unresolved post-merge reconciliation
-   must be reported.
+   Never delete the default or base branch, an advanced head, or a branch
+   checked out in a worktree. Guard cleanup with the original PR head OID, not
+   the squash or merge commit. Never force-delete branches, remove worktrees,
+   or discard changes to finish cleanup; report "merged with cleanup pending"
+   instead and suggest `git-tidy`.
+8. **Reconcile issues.** After confirmed merge, follow
+   [issue reconciliation](references/issue-reconciliation.md) using the stage 4
+   inventory. Unresolved post-merge reconciliation must be reported.
 
 ## Safety
 
