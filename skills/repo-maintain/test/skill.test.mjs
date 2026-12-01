@@ -78,6 +78,8 @@ test("repo-maintain skill defines dynamic maintainer resolution, phases 0-6, ste
   assert.match(skill, /Only `READY` passes/);
   assert.match(skill, /stop before pushing/);
   assert.match(skill, /Before any phase work on a reused PR, read its `autoMergeRequest`/);
+  assert.match(skill, /in `--dry-run` \(or read-only\) mode, report it without changing remote settings/);
+  assert.match(skill, /In write-enabled runs, if GitHub auto-merge is on/);
   assert.match(skill, /--disable-auto` and confirm it is off/);
   assert.match(skill, /Check it again right before the push/);
   assert.match(skill, /Before pushing a companion sync or rebase, disable GitHub auto-merge on that dependency PR/);
