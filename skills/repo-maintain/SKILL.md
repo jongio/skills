@@ -3,7 +3,7 @@ name: repo-maintain
 description: >-
   **WORKFLOW SKILL** - Run an end-to-end repository maintenance pass across governance, dependencies, security, refactoring, coverage, docs, skills, and evals on a single rolling branch. USE FOR: repo-maintain, maintain repo, repo maintenance pass, automated repository maintenance, health score, repo-maintain/automated. DO NOT USE FOR: implementing product features (use go), standalone PR watch (use pr), creating new skills (use create-skill).
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Repo Maintain
