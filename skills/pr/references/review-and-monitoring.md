@@ -42,11 +42,11 @@ auto-merge is enabled while any gate remains open, disable it before continuing:
 Run the watcher in a bounded async shell:
 
 ```text
-node <skill-dir>/scripts/pr-watch-daemon.mjs watch --repo <owner/repo> --pr <number> --head <full-head-OID> --expected-reviewers <csv> --since-comment-id <latestCommentId>
+node <skill-dir>/scripts/pr-watch-daemon.mjs watch --repo <owner/repo> --pr <number> --head <full-head-OID> --expected-reviewers <csv> [--no-copilot] --since-comment-id <latestCommentId>
 ```
 
-For multi-PR watches, retain the per-PR comment cursor. Preserve `--no-copilot`
-only when the verified policy or user request allows it. On chunk timeout or a
+Pass `--no-copilot` whenever any Copilot exception above applies, and keep it
+on every relaunch; otherwise never pass it. On chunk timeout or a
 material event, handle it and relaunch with `--last-phase` and the latest
 `--since-comment-id` cursor. For multi-PR watches, retain the cursor per PR.
 Do not use a recurring prompt schedule or tight polling.

@@ -48,9 +48,10 @@ support never blocks delivery.
    reviewed working file's raw ID is unchanged and its index ID equals
    read-only `git hash-object -- <path>` (never `-w`). If any entry still
    differs, rerun `ready` on the whole PR, base through the staged index,
-   before committing. Commit only after readiness passes; rerun the gate after
-   each review-fix batch. A base change invalidates the readiness report. If
-   the user said not to commit, stop here with the changes uncommitted.
+   before committing; a change to `ready` itself reruns its stage 2 checks.
+   Commit only after readiness passes; rerun the gate after each review-fix
+   batch. A base change invalidates the readiness report. If the user said not
+   to commit, stop here with the changes uncommitted.
 
    **Publication boundary.** If the user forbids pushing or opening a PR, or no
    writable remote exists, stop after this stage. Report "not published" with

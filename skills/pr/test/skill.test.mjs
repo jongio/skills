@@ -54,7 +54,7 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
   assert.match(skill, /Do not commit before readiness passes/);
   assert.match(normalizedSkill, /Staging can apply clean or EOL filters, so confirm each reviewed working file's raw ID is unchanged and its index ID equals read-only `git hash-object -- <path>` \(never `-w`\)/);
-  assert.match(normalizedSkill, /If any entry still differs, rerun `ready` on the whole PR, base through the staged index, before committing/);
+  assert.match(normalizedSkill, /If any entry still differs, rerun `ready` on the whole PR, base through the staged index, before committing; a change to `ready` itself reruns its stage 2 checks/);
   assert.match(normalizedSkill, /If on the default or base branch or detached, create a dedicated PR branch; never commit or push directly to the default or base branch/);
   assert.match(normalizedSkill, /Fix confirmed in-scope defects and recheck; stop on unresolved gaps/);
   assert.match(normalizedSkill, /auto-merge on while any gate is open, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before preflight or any push/);
@@ -104,6 +104,8 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /retain prior human reviewers across pushes/);
   assert.match(normalizedMonitoring, /By default, request Copilot/);
   assert.match(normalizedMonitoring, /Private visibility alone is not enough/i);
+  assert.match(normalizedMonitoring, /--expected-reviewers <csv> \[--no-copilot\] --since-comment-id/);
+  assert.match(normalizedMonitoring, /Pass `--no-copilot` whenever any Copilot exception above applies, and keep it on every relaunch; otherwise never pass it/);
   assert.match(normalizedMonitoring, /Paginate every collection/);
   assert.match(normalizedMonitoring, /concrete, reproducible defect/);
   assert.match(normalizedMonitoring, /smallest fix/);
