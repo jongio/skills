@@ -5,23 +5,18 @@ Plan, test, and implement the current context, then hand verified changes to pr 
 ## Install
 
 ```sh
-npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill create-session-board-canvas
+npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
 ```
 
 Invoke `/go <context>` with an issue, conversation, code, or error.
 `go` plans, runs targeted regression tests with Test Doctor before implementation,
-implements, and audits/reviews the final diff for scope minimality (stripping
-superseded scaffolding and dead flags/helpers from abandoned approaches),
-cross-file CLI/function call contracts, lifecycle/state-machine symmetry, and
-fail-closed mutations (invoking the repository's local `code-review` skill in
-local/branch mode when present or one bounded, read-only cross-model
-`rubber-duck` sub-agent review using a different model family than the active
-model when sub-agent model selection is available, supplying the diff/test
-summary and contract checklist and forbidding sub-agent test/lint/build execution); `pr` reuses
-valid preflight evidence and owns Git, remaining checks, CI, reviews, and merge.
+implements, and calls [`ready`](../ready/SKILL.md) on the whole proposed PR
+with the original goal, current evidence, and a request for a second look.
+`go` fixes confirmed defects. Only `READY` permits handoff; a missing required
+check blocks it. `pr` reuses matching evidence and owns Git, CI, reviews, and merge.
 Only `pr` invokes `doc-doctor`, so calling `go` does not run it twice.
 At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`,
-`rubber-duck`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck`
+`ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck`
 sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user
 messages, `go` requires a 1-line user-visible status update
 in `assistant.message.content` outside `<thought>` alongside the tool call (and

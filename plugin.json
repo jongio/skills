@@ -67,7 +67,8 @@
     "eval-doctor",
     "secops-doctor",
     "release-doctor",
-    "diff"
+    "diff",
+    "ready"
   ],
   "repository": "https://github.com/jongio/skills"
 }

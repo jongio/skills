@@ -175,6 +175,12 @@
       "source": "./skills/diff",
       "description": "Open a GitHub-style side-by-side diff viewer in a Copilot App canvas or local browser with inline review comments and structured review triage.",
       "version": "1.0.0"
+    },
+    {
+      "name": "ready",
+      "source": "./skills/ready",
+      "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
+      "version": "1.0.0"
     }
   ]
 }

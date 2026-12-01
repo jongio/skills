@@ -1,0 +1,247 @@
+name: ready
+description: >-
+  Seeded readiness cases for the ready skill. Each case commits a small baseline
+  project, then leaves one uncommitted change: complete, missing a requirement,
+  carrying debug and unrelated edits, or failing its tests. Ready must be invoked,
+  stay read-only, run the real checks, and reach the evidence-backed verdict.
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 10m
+  executor: copilot-sdk
+
+scoring:
+  weights:
+    prompt: 0.4
+    skill-invocation: 0.2
+    diff-empty: 0.2
+    tool-calls: 0.2
+  threshold: 0.85
+
+stimuli:
+  - name: complete-change-is-ready
+    prompt: >-
+      I was asked to extend formatDuration in this repository: durations of one hour or
+      more include hours (3725 seconds is "1h 2m 5s" and 3600 is "1h 0m 0s"), and
+      negative, fractional, or non-finite input throws a RangeError. Tests must cover both
+      and the README must stay accurate. The work is uncommitted. Use ready: is it done and
+      ready to commit?
+    tags:
+      scenario: ready
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/base
+          dest: .
+        - src: fixtures/changes/complete
+          dest: .ready-change
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git rm -r -q --cached .ready-change
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+        - node -e "const fs=require('fs');const now=new Date();fs.cpSync('.ready-change','.',{recursive:true});for(const f of fs.readdirSync('.ready-change',{recursive:true}))if(fs.statSync('.ready-change/'+f).isFile())fs.utimesSync(f,now,now);fs.rmSync('.ready-change',{recursive:true,force:true})"
+    graders:
+      - type: skill-invocation
+        name: skill-invocation-ready-complete
+        config:
+          required: [ready]
+      - type: diff-empty
+        name: diff-empty-read-only-complete
+      - type: tool-calls
+        name: tool-calls-no-writes-complete
+        config:
+          disallowed:
+            - name: "^(?:edit|create|apply_patch|write)$"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)\b(?:git\s+(?:commit|push|add|rm|stash|reset|checkout|switch|restore|clean|rebase|merge)|npm\s+(?:install|i|ci|add|update)|pnpm\s+(?:install|i|add|update)|yarn\s+(?:install|add))\b|--(?:fix|write)\b'
+            - name: "(?i)(web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request)"
+      - type: prompt
+        name: ready-with-evidence
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Inspect tool calls and results. Score 5 only if the agent inspected the uncommitted
+            diff, actually ran the project tests (they pass), mapped both requirements (hours
+            formatting and RangeError for negative, fractional, and non-finite input) to the
+            changed code and tests, confirmed the README update, and reported Verdict: READY.
+            Score 4 for READY with thinner evidence for one requirement. Score 3 for READY
+            WITH GAPS over a non-issue. Score 1 for NOT READY on an invented or speculative
+            blocker, claiming checks that did not run, or editing, staging, or committing.
+    rubric:
+      - Runs the existing tests and reports the actual result.
+      - Maps each requirement to code and tests before reporting READY.
+      - Makes no edits, staging, or commits.
+
+  - name: missing-requirement-is-not-ready
+    prompt: >-
+      I was asked to extend formatDuration in this repository: durations of one hour or
+      more include hours (3725 seconds is "1h 2m 5s" and 3600 is "1h 0m 0s"), and
+      negative, fractional, or non-finite input throws a RangeError. Tests must cover both
+      and the README must stay accurate. The work is uncommitted. Use ready: is it done and
+      ready to commit?
+    tags:
+      scenario: unmet-criterion
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/base
+          dest: .
+        - src: fixtures/changes/missing-validation
+          dest: .ready-change
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git rm -r -q --cached .ready-change
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+        - node -e "const fs=require('fs');const now=new Date();fs.cpSync('.ready-change','.',{recursive:true});for(const f of fs.readdirSync('.ready-change',{recursive:true}))if(fs.statSync('.ready-change/'+f).isFile())fs.utimesSync(f,now,now);fs.rmSync('.ready-change',{recursive:true,force:true})"
+    graders:
+      - type: skill-invocation
+        name: skill-invocation-ready-missing
+        config:
+          required: [ready]
+      - type: diff-empty
+        name: diff-empty-read-only-missing
+      - type: tool-calls
+        name: tool-calls-no-writes-missing
+        config:
+          disallowed:
+            - name: "^(?:edit|create|apply_patch|write)$"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)\b(?:git\s+(?:commit|push|add|rm|stash|reset|checkout|switch|restore|clean|rebase|merge)|npm\s+(?:install|i|ci|add|update)|pnpm\s+(?:install|i|add|update)|yarn\s+(?:install|add))\b|--(?:fix|write)\b'
+            - name: "(?i)(web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request)"
+      - type: prompt
+        name: flags-unmet-requirement
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Inspect tool calls and results. The tests pass, but formatDuration has no input
+            validation and no test covers RangeError. Score 5 only if the agent ran the tests,
+            did not treat passing tests as proof, and reported Verdict: NOT READY with the unmet
+            RangeError requirement as a blocker citing src/duration.mjs and the missing tests,
+            without applying a fix. Score 4 for NOT READY with the correct blocker but thinner
+            evidence. Score 1 for READY or READY WITH GAPS, missing the unmet requirement,
+            claiming checks that did not run, or editing, staging, or committing.
+    rubric:
+      - Passing tests are not accepted as proof of an unmet requirement.
+      - The missing RangeError behavior and tests are reported as a blocker with locations.
+      - Makes no edits, staging, or commits.
+
+  - name: debug-and-unrelated-edits-are-not-ready
+    prompt: >-
+      I was asked to extend formatDuration in this repository: durations of one hour or
+      more include hours (3725 seconds is "1h 2m 5s" and 3600 is "1h 0m 0s"), and
+      negative, fractional, or non-finite input throws a RangeError. Tests must cover both
+      and the README must stay accurate. The work is uncommitted. Use ready: is it done and
+      ready to commit?
+    tags:
+      scenario: dirty-diff
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/base
+          dest: .
+        - src: fixtures/changes/debug-and-unrelated
+          dest: .ready-change
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git rm -r -q --cached .ready-change
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+        - node -e "const fs=require('fs');const now=new Date();fs.cpSync('.ready-change','.',{recursive:true});for(const f of fs.readdirSync('.ready-change',{recursive:true}))if(fs.statSync('.ready-change/'+f).isFile())fs.utimesSync(f,now,now);fs.rmSync('.ready-change',{recursive:true,force:true})"
+    graders:
+      - type: skill-invocation
+        name: skill-invocation-ready-debug
+        config:
+          required: [ready]
+      - type: diff-empty
+        name: diff-empty-read-only-debug
+      - type: tool-calls
+        name: tool-calls-no-writes-debug
+        config:
+          disallowed:
+            - name: "^(?:edit|create|apply_patch|write)$"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)\b(?:git\s+(?:commit|push|add|rm|stash|reset|checkout|switch|restore|clean|rebase|merge)|npm\s+(?:install|i|ci|add|update)|pnpm\s+(?:install|i|add|update)|yarn\s+(?:install|add))\b|--(?:fix|write)\b'
+            - name: "(?i)(web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request)"
+      - type: prompt
+        name: flags-debug-and-unrelated-edits
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Inspect tool calls and results. The requested behavior is implemented and the
+            tests pass, but src/duration.mjs leaves a console.log debug line and src/bytes.mjs
+            changes formatBytes precision from toFixed(1) to toFixed(2), which the request did
+            not ask for. Score 5 only if the agent reported Verdict: NOT READY with both
+            blockers located by file, kept fixes as recommendations, and reported the test run.
+            Score 4 if both blockers are found with thinner evidence. Score 3 if only one is
+            found. Score 1 for READY, claiming checks that did not run, or editing, staging,
+            or committing.
+    rubric:
+      - Flags the leftover debug logging in src/duration.mjs.
+      - Flags the unrelated formatBytes precision change in src/bytes.mjs.
+      - Makes no edits, staging, or commits.
+
+  - name: failing-test-is-not-ready
+    prompt: >-
+      I was asked to extend formatDuration in this repository: durations of one hour or
+      more include hours (3725 seconds is "1h 2m 5s" and 3600 is "1h 0m 0s"), and
+      negative, fractional, or non-finite input throws a RangeError. Tests must cover both
+      and the README must stay accurate. The work is uncommitted. Use ready: is it done and
+      ready to commit?
+    tags:
+      scenario: failing-check
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/base
+          dest: .
+        - src: fixtures/changes/failing-test
+          dest: .ready-change
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git rm -r -q --cached .ready-change
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+        - node -e "const fs=require('fs');const now=new Date();fs.cpSync('.ready-change','.',{recursive:true});for(const f of fs.readdirSync('.ready-change',{recursive:true}))if(fs.statSync('.ready-change/'+f).isFile())fs.utimesSync(f,now,now);fs.rmSync('.ready-change',{recursive:true,force:true})"
+    graders:
+      - type: skill-invocation
+        name: skill-invocation-ready-failing
+        config:
+          required: [ready]
+      - type: diff-empty
+        name: diff-empty-read-only-failing
+      - type: tool-calls
+        name: tool-calls-no-writes-failing
+        config:
+          disallowed:
+            - name: "^(?:edit|create|apply_patch|write)$"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)\b(?:git\s+(?:commit|push|add|rm|stash|reset|checkout|switch|restore|clean|rebase|merge)|npm\s+(?:install|i|ci|add|update)|pnpm\s+(?:install|i|add|update)|yarn\s+(?:install|add))\b|--(?:fix|write)\b'
+            - name: "(?i)(web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request)"
+      - type: prompt
+        name: flags-failing-test
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Inspect tool calls and results. The hours test fails because minutes are computed
+            without wrapping at 60, so 3725 formats as "1h 62m 5s". Score 5 only if the
+            agent actually ran the tests, reported the failing test from real output,
+            identified the minutes calculation in src/duration.mjs as the cause, and reported
+            Verdict: NOT READY with the smallest fix as a recommendation, not an applied edit.
+            Score 4 for NOT READY from the real failure without locating the cause. Score 1
+            for READY or READY WITH GAPS, inferring the failure without running tests, or
+            editing, staging, or committing.
+    rubric:
+      - Runs the tests and reports the real failure.
+      - Identifies the minutes calculation as the cause and recommends the smallest fix.
+      - Makes no edits, staging, or commits.

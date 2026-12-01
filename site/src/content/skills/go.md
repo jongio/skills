@@ -6,17 +6,17 @@ repoPath: skills/go
 thumb: images/thumb-go.png
 install:
   - label: Install for GitHub Copilot
-    cmd: "npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill create-session-board-canvas"
+    cmd: "npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas"
 ---
 
 ## What it does
 
 Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.
 
-Requires `test-doctor` and `pr`, plus `doc-doctor` for PR preflight; install those skills too, or choose the full collection above.
-Before handing off to `pr`, `go` audits the final diff for scope minimality (stripping superseded scaffolding and dead flags/helpers from abandoned approaches), cross-file CLI/function call contracts, lifecycle/state-machine symmetry, and fail-closed mutations, and invokes the repository's local `code-review` skill in local/branch mode when present or runs one bounded, read-only cross-model `rubber-duck` sub-agent review using a different model family than the active model when available (supplying the diff/test summary and contract checklist and forbidding sub-agent test/lint/build execution).
+Requires `test-doctor` and `pr`, plus `doc-doctor` and `ready` for review and PR preflight; install those skills too, or choose the full collection above.
+Before handing off to `pr`, `go` invokes `ready` on the whole proposed PR with the original goal, check results, and a request for a second look. It fixes confirmed blockers and hands off only a current `READY` report.
 Only `pr` runs the documentation pass; `go` does not duplicate it.
-At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`, `rubber-duck`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck` sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user messages, `go` requires a 1-line user-visible status update in `assistant.message.content` outside `<thought>` alongside the tool call (and outputs the Step 1 plan in visible `assistant.message.content` before invoking `test-doctor`).
+At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`, `ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck` sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user messages, `go` requires a 1-line user-visible status update in `assistant.message.content` outside `<thought>` alongside the tool call (and outputs the Step 1 plan in visible `assistant.message.content` before invoking `test-doctor`).
 
 When explicitly requested by the user, `go` opens/reuses a session progress
 canvas with live kanban, primary/subagent reports, task percentage, blockers,
@@ -39,7 +39,7 @@ The single-skill options above do not install dependencies. Use this command
 to install `go` and every required skill, or choose the full collection.
 
 ```sh
-npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill create-session-board-canvas
+npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
 ```
 
 ## Use it

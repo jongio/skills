@@ -41,10 +41,12 @@ test("workflow remains concise and covers preflight, review routing, monitoring,
   assert.ok(skill.split("\n").length <= 60, "keep SKILL.md short and sweet");
   assert.doesNotMatch(skill, /devx|devy/i);
   assert.match(skill, /create a dedicated PR branch first/i);
-  assert.match(skill, /strip superseded scaffolding, dead flags\/helpers, and stray debug or secret files so only the minimal complete change remains/i);
-  assert.match(skill, /commit intended uncommitted changes first/i);
-  assert.match(skill, /scope minimality.*cross-file CLI\/function call contracts.*lifecycle\/state-machine symmetry.*fail-closed mutations/i);
-  assert.match(skill, /invoke the repository's local `code-review` skill in local\/branch mode when present/i);
+  assert.match(skill, /do not commit until the readiness gate passes/);
+  assert.match(skill, /Reuse a `go` Step 4 `READY` report only for the same goal, worktree, base, scope and exact proposed PR contents/);
+  assert.match(skill, /Otherwise invoke `ready` on the whole proposed PR.*Only `READY` passes.*Verify the staged contents match what was reviewed, then commit/);
+  assert.match(skill, /Doc-only edits.*invalidate `ready`'s exact-content report/);
+  assert.match(skill, /A base update or rebase invalidates the report; rerun `ready`/);
+  assert.match(skill, /same reviewed staged bytes does not invalidate it if the resulting PR tree is verified against the manifest/);
   assert.match(skill, /npx skills add jongio\/skills --skill test-doctor/);
   assert.match(skill, /light security review/i);
   assert.match(skill, /linter and build/i);
@@ -177,10 +179,9 @@ test("owns documentation preflight with identity-bound reuse and missing-skill b
   assert.match(skill, /this check belongs here, not in `go`/);
   assert.match(skill, /same worktree, base, changeset, and scope; rerun checks invalidated by later edits/);
   assert.match(skill, /Reuse matching passing evidence.*rerun only when invalidated/);
-  assert.match(skill, /Doc-only edits here do not invalidate passing code-review or `test-doctor` evidence/);
+  assert.match(skill, /Doc-only edits can leave unrelated code-review and `test-doctor` evidence valid, but they invalidate `ready`'s exact-content report/);
   assert.match(skill, /Reuse passing `go`\/`test-doctor` evidence under the identity rule above/);
-  assert.match(skill, /forbidding sub-agent test\/lint\/build execution/);
-  assert.match(skill, /without repeating `rubber-duck` loops/);
+  assert.match(skill, /specialist evidence and a request for its second look/);
   assert.match(skill, /If unavailable, stop and prompt to install.*--skill doc-doctor/);
 });
 
@@ -201,7 +202,7 @@ test("long-running delivery distinguishes execution, external waits, and blocked
 test("catalog body has a copyable install command with every required skill", async () => {
   const catalog = await readFile(new URL("../../../site/src/content/skills/pr.md", import.meta.url), "utf8");
   const body = catalog.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
-  assert.match(body, /```sh\r?\nnpx skills add jongio\/skills --skill pr --skill test-doctor --skill doc-doctor\r?\n```/);
+  assert.match(body, /```sh\r?\nnpx skills add jongio\/skills --skill pr --skill test-doctor --skill doc-doctor --skill ready\r?\n```/);
   assert.doesNotMatch(catalog, /-g\s+--agent\s+github-copilot/);
 });
 
@@ -273,7 +274,7 @@ test("review edits require supported scope evidence and subtractive cleanup", as
   assert.match(comments, /do not invent unsupported data shapes, duplicate upstream responsibilities, add optional modes, or repeat existing output/);
   assert.match(comments, /remove or simplify that addition before layering on compensating logic/);
   assert.match(comments, /ask before expanding the supported contract or architecture/);
-  assert.match(skill, /Repeat this scope audit after each review-fix batch before committing or pushing/);
+  assert.match(skill, /Repeat this gate after each review-fix batch before committing or pushing/);
   assert.match(skill, /remove unnecessary review-driven additions and their obsolete tests, not legitimate fixes or unrelated edits/);
   for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
@@ -1178,7 +1179,6 @@ test("Copilot reviewer aliases match without weakening review gates", async (t) 
 test("requestCopilotReview cancels superseded branch runs, toggles existing requests, and guards head/state", async () => {
   assert.match(skill, /--body-file.*@'\.\.\.'@/i);
   assert.match(skill, /pr-watch-daemon\.mjs request-copilot/);
-  assert.match(skill, /cross-model `rubber-duck` sub-agent review/);
   assert.match(skill, /--disable-auto/);
   assert.match(skill, /re-audit the named code paths on the current head for unhandled edge cases rather than dismissing it by citing an earlier commit/);
   assert.match(evalSpec, /name: closer-look-prose-and-preexisting-automerge/);
