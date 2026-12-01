@@ -18,6 +18,10 @@ edits invalidate the exact-content readiness report, even when unrelated
 code-review or test evidence remains reusable. A base update requires a fresh
 readiness check before submission.
 
+If a PR adds or materially changes `ready` itself, use its focused contract
+tests and the normal review, security, lint, and build evidence instead of
+asking the new skill to assess itself. Document this bootstrap exception.
+
 ## Base updates
 
 Being behind base alone does not trigger a rebase, merge from base, or
@@ -161,18 +165,19 @@ implementation that must be blocked using concrete defects and failing tests.
 Deferring valid feedback is distinct from dismissing it as incorrect; keeping
 scope tight is never a reason to approve bad code within that scope.
 
-At each new CI-ready review round, inventory paginated submitted review history,
+At each new pushed-head review round, inventory paginated submitted review history,
 not only pending requests or required approvers. Retain all prior human reviewers
 in the expected roster across pushes and resumptions, including those who
 approved, commented, requested changes, or had a review dismissed. Exclude the
 PR author and bots; Copilot uses its separate request path and exception policy.
-Batch known fixes and wait for applicable current-head CI before requesting
-reviews, unless the user explicitly requests early review.
+Batch known fixes into one push, then request reviews right away without
+waiting for CI, so reviews and CI run concurrently. CI and review merge gates
+are unchanged.
 
 Request or re-request eligible prior reviewers individually with
 `gh pr edit <number> -R <owner/repo> --add-reviewer <login>`, except those already
 pending or with a valid submitted review on that full head. Recheck the full head
-and CI before each request. On resume, rebuild
+before each request. On resume, rebuild
 and deduplicate from live pending requests and full-head submitted reviews, not
 conversation memory; pending requests persist across pushes. Verify requests
 after writing, not every poll; never re-request pending or completed reviewers.
@@ -228,8 +233,8 @@ the automated/bot thread on GitHub rather than writing bloatware just to resolve
 it; keep human threads with open questions open. Replies never replace thread
 resolution, final-head review, required approvals, or merge consent.
 
-Batch related repairs and wait for applicable current-head CI to pass before
-requesting reviews, unless the user requests early review. Every changed head
+Batch related repairs into one push and request reviews on the new head without
+waiting for CI; CI still must pass before merge. Every changed head
 still needs final-head reviews before merge. Diagnose failures before increasing
 timeouts or relocating fixtures; local smoke tests do not establish hosted success.
 After two unsuccessful repair cycles for the same failure, pause with evidence

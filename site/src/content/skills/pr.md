@@ -21,6 +21,10 @@ readiness report; a base update requires a new readiness check. After other
 edits, only affected checks need to run again. The report never replaces CI,
 required reviews or merge approval.
 
+If a PR adds or materially changes `ready` itself, use focused contract tests
+and the normal review, security, lint, and build evidence instead of asking the
+new skill to assess itself. Document this bootstrap exception.
+
 Preserves the PR template and records exact validation commands and results.
 Expects Copilot review unless `--no-copilot` (`"copilotReview": false` in `.github/repo-maintain.json` / `repo-maintain` or explicit user instruction, which also cancels auto-triggered `Copilot Code Review` workflow runs so zero Actions minutes are billed) or an explicitly authorized, verified private-owner
 exception applies; posted feedback remains in scope. Every expected review must
@@ -37,16 +41,17 @@ rechecking, not speculative updates; a required merge queue alone is not a reaso
 to update. Necessary updates require fresh blocker evidence and new-head checks
 and reviews, without bypassing freshness requirements or shared-branch safeguards.
 
-Batch related repairs before requesting reviews; normally wait for applicable
-current-head CI to pass. Final-head review and approval gates remain unchanged.
+Batch related repairs into one push, then request reviews without waiting for
+CI so both run concurrently. CI, final-head review, and approval gates remain
+unchanged.
 After two unsuccessful repair cycles for the same failure, pause with diagnostic
 evidence rather than continuing speculative pushes.
 
-For each new CI-ready review round, inventory paginated submitted review history
+For each new pushed-head review round, inventory paginated submitted review history
 and retain all prior human reviewers in the expected roster across pushes and
 resumptions, not only pending or required reviewers. Request or re-request them
 individually, except those already pending or with a valid submitted review on
-that full head. Recheck the full head and CI before each request. On resume,
+that full head. Recheck the full head before each request. On resume,
 rebuild and deduplicate from live pending requests
 and full-head submitted reviews, not conversation memory; pending requests
 persist across pushes. Verify requests after writing, not every poll, and never

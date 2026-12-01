@@ -44,6 +44,7 @@ test("workflow remains concise and covers preflight, review routing, monitoring,
   assert.match(skill, /do not commit until the readiness gate passes/);
   assert.match(skill, /Reuse a `go` Step 4 `READY` report only for the same goal, worktree, base, scope and exact proposed PR contents/);
   assert.match(skill, /Otherwise invoke `ready` on the whole proposed PR.*Only `READY` passes.*Verify the staged contents match what was reviewed, then commit/);
+  assert.match(skill, /If the proposed PR creates or materially updates `ready` itself, do not invoke the skill to gate its own introduction/);
   assert.match(skill, /Doc-only edits.*invalidate `ready`'s exact-content report/);
   assert.match(skill, /A base update or rebase invalidates the report; rerun `ready`/);
   assert.match(skill, /same reviewed staged bytes does not invalidate it if the resulting PR tree is verified against the manifest/);
@@ -286,13 +287,14 @@ test("review edits require supported scope evidence and subtractive cleanup", as
 });
 
 test("delivery batches repairs, bounds repeated failures, and avoids review-round acknowledgments", () => {
-  assert.match(skill, /wait for applicable current-head CI to pass before requesting or re-requesting reviews/);
-  assert.match(skill, /unless the user requests early review/);
+  assert.match(skill, /request or re-request reviews as soon as the head is pushed; do not wait for CI to finish/);
+  assert.match(skill, /does not relax any CI or review merge gate/);
+  assert.doesNotMatch(skill, /wait for applicable current-head CI to pass before requesting|defer review requests until applicable CI passes/);
   assert.match(skill, /inspect all affected failures and establish the cause before editing/);
   assert.match(skill, /Record the failure, evidence, attempted repair, and result across resumptions/);
   assert.match(skill, /After two unsuccessful repair cycles for the same failure, pause/);
   assert.match(skill, /resume only with new evidence or user direction/);
-  assert.match(skill, /defer review requests until applicable CI passes/);
+  assert.match(skill, /request reviews on it without waiting for CI/);
   assert.match(skill, /Repeated advisory assessments without new evidence reuse the existing disposition/);
   assert.match(skill, /do not post acknowledgments for every review round/);
   assert.match(skill, /Never describe automated self-review as completed human review/);
@@ -303,20 +305,22 @@ test("ready review rounds retain and re-request prior human reviewers without po
   assert.ok(approvals);
   assert.match(approvals, /paginated submitted review history/);
   assert.match(approvals, /all prior human reviewers.*expected roster across pushes and resumptions/);
-  assert.match(approvals, /each new CI-ready head.*request or re-request.*prior human reviewers/);
+  assert.match(approvals, /each new pushed head.*request or re-request.*prior human reviewers/);
   assert.match(approvals, /excluding the PR author and bots/);
   assert.match(approvals, /already pending.*valid submitted review on that full head/);
   assert.match(approvals, /individually with `gh pr edit <number> -R <owner\/repo> --add-reviewer <login>`/);
-  assert.match(approvals, /Recheck the full head and CI before each request/);
+  assert.match(approvals, /Recheck the full head before each request/);
   assert.match(approvals, /On resume, rebuild and deduplicate from live pending requests and full-head submitted reviews, not conversation memory/);
   assert.match(approvals, /pending requests persist across pushes/);
   assert.match(approvals, /Verify requests after writing.*never re-request pending or completed reviewers on every poll/);
   assert.match(approvals, /unrequestable reviewer or failed request.*blocker.*never silently drop/);
   assert.match(approvals, /prevent requesting other eligible reviewers/);
   assert.match(approvals, /Unknown request outcomes require live rechecking before any retry/);
-  assert.match(approvals, /wait for applicable current-head CI to pass/);
+  assert.match(approvals, /do not wait for CI to finish, so reviews and CI run concurrently/);
   for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
+    assert.match(text, /without waiting for CI/);
+    assert.doesNotMatch(text, /CI-ready|wait for applicable current-head CI/);
     assert.match(text, /prior human reviewers.*expected roster across pushes and resumptions/);
     assert.match(text, /individually/);
     assert.match(text, /deduplicate from live pending requests and full-head submitted reviews, not conversation memory/);
