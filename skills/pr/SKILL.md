@@ -24,8 +24,8 @@ support never blocks delivery.
    the default or base branch. Do not commit before readiness passes. If an
    existing PR has GitHub auto-merge on while any gate is open, run
    `gh pr merge <number> -R <owner/repo> --disable-auto` before preflight or
-   any push. If the PR already merged, verify its merged head on GitHub and go
-   to stage 8.
+   any push. If the PR already merged, verify its merged head on GitHub, run
+   only stage 7's guarded branch cleanup, then go to stage 8.
 
    Being behind base alone does not justify updating the branch. Update only
    for confirmed conflicts or a verified enforced freshness requirement. Rebase
@@ -47,8 +47,8 @@ support never blocks delivery.
    reviewed manifest. Staging can apply clean or EOL filters, so confirm each
    reviewed working file's raw ID is unchanged and its index ID equals
    read-only `git hash-object -- <path>` (never `-w`). If any entry still
-   differs, run `ready staged` before committing.
-   Commit only after readiness passes; rerun the gate after
+   differs, rerun `ready` on the whole PR, base through the staged index,
+   before committing. Commit only after readiness passes; rerun the gate after
    each review-fix batch. A base change invalidates the readiness report. If
    the user said not to commit, stop here with the changes uncommitted.
 
