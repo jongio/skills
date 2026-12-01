@@ -462,6 +462,13 @@ skills; Git Tidy spec edits select Git Tidy, and shared canvas kit or
 Ubuntu and Windows on pull requests. New commits cancel superseded Skill Lint
 runs for the same PR, but not running push or manual jobs.
 
+The pinned `github/evals-action` also lints all eval specs on pushes, manual
+runs, and same-repository PRs in non-forks. Fork PRs still receive the existing
+locked Vally checks. The action retains a redacted report for three days and
+does not upload transcripts. It acquires its own Vally dependencies, cannot pass
+`--skill-dir`, and does not support scheduled runs, so live evals continue to use
+the repository's locked runner.
+
 1. `skills/<name>/` with `SKILL.md` (500-line ceiling; overflow goes to
    `references/`), `README.md`, `.npmrc` (`min-release-age=7`), `package.json`,
    `package-lock.json`, `test/`, and `evals/<name>/eval.yaml` (discovered

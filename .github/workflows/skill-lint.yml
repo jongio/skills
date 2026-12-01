@@ -161,6 +161,34 @@ jobs:
             echo "Will lint: $DIRS"
           fi
 
+  evals-action:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.fork == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: evals-action-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Lint evals with Evals Action
+        uses: github/evals-action@e4a5719fdf5308e7e7e91c5998fb9c7ef000cd19 # v0.2.2
+        env:
+          VALLY_TELEMETRY_OPTOUT: "1"
+        with:
+          command: lint
+          github-token: ""
+          working-directory: .
+          vally-version: "0.20.0"
+          upload-transcripts: "false"
+          artifact-retention-days: "3"
+
   lint:
     needs: detect
     if: ${{ !cancelled() }}

@@ -1044,6 +1044,38 @@ test("workflow inspection recognizes alternate secure YAML forms", () => {
   );
 });
 
+test("evals action lints trusted revisions without model access or transcripts", async () => {
+  const job = getJobBlocks(workflows["skill-lint.yml"])["evals-action"];
+  assert.ok(job, "skill lint must include the evals action job");
+  assert.match(
+    job,
+    /^    if: github\.event_name != 'pull_request' \|\| \(github\.event\.pull_request\.head\.repo\.full_name == github\.repository && github\.event\.pull_request\.head\.repo\.fork == false\)$/m,
+  );
+  assert.match(job, /^    timeout-minutes: 10$/m);
+  assert.match(
+    job,
+    /^      cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m,
+  );
+  assert.deepEqual(getWritePermissions(job), []);
+  assert.doesNotMatch(job, /secrets\.|copilot-requests|COPILOT_GITHUB_TOKEN/);
+
+  const actionSteps = getActionSteps(job).filter(({ uses }) =>
+    /github\/evals-action@/.test(uses),
+  );
+  assert.equal(actionSteps.length, 1);
+  const step = actionSteps[0].lines.join("\n");
+  assert.match(step, /^\s+command: lint$/m);
+  assert.match(step, /^\s+github-token: ""$/m);
+  assert.match(step, /^\s+working-directory: \.$/m);
+  assert.match(step, /^\s+upload-transcripts: "false"$/m);
+  assert.match(step, /^\s+artifact-retention-days: "3"$/m);
+  assert.match(step, /^\s+VALLY_TELEMETRY_OPTOUT: "1"$/m);
+  const version = step.match(/^\s+vally-version: "(\d+\.\d+\.\d+)"$/m)?.[1];
+  const locked = await parse(".github", "tools", "vally", "package.json");
+  assert.equal(version, locked.devDependencies["@microsoft/vally-cli"]);
+  assert.equal(version, locked.devDependencies["@microsoft/vally"]);
+});
+
 test("skill eval is trusted, discovered, bounded, and token scoped", () => {
   const workflow = workflows["skill-eval.yml"];
   assert.equal(
