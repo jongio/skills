@@ -53,6 +53,7 @@ test("workflow orders planning, scoped tests, implementation, review, readiness,
   assert.match(workflow, /introduces or materially updates `ready`/);
   assert.match(workflow, /`pr` owns/);
   assert.match(workflow, /unverified required check blocks handoff/);
+  assert.match(workflow.replace(/\s+/g, " "), /continues an existing PR with GitHub auto-merge on, run `gh pr merge <number> -R <owner\/repo> --disable-auto` before tests or edits/);
 });
 
 test("review covers scope, lifecycle, fail-closed effects, and targeted follow-up", () => {

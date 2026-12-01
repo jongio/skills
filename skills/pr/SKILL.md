@@ -24,8 +24,10 @@ support never blocks delivery.
    the default or base branch. Do not commit before readiness passes. If an
    existing PR has GitHub auto-merge on while any gate is open, run
    `gh pr merge <number> -R <owner/repo> --disable-auto` before preflight or
-   any push. If the PR already merged, verify its merged head on GitHub, run
-   only stage 7's guarded branch cleanup, then go to stage 8.
+   any push. If the PR already merged and this run has no unpublished changes,
+   verify its merged head on GitHub, run only stage 7's guarded branch cleanup,
+   then go to stage 8. With unpublished changes, stop and report that the PR
+   merged before they were published.
 
    Being behind base alone does not justify updating the branch. Update only
    for confirmed conflicts or a verified enforced freshness requirement. Rebase
