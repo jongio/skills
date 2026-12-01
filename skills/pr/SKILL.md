@@ -48,9 +48,13 @@ support never blocks delivery.
 3. **Commit.** Stage only intended files. Verify the staged tree matches the
    reviewed manifest. Staging can apply clean or EOL filters, so confirm each
    reviewed working file's raw ID is unchanged and its index ID equals
-   read-only `git hash-object -- <path>` (never `-w`). If any entry still
-   differs, rerun `ready` on the whole PR, base through the staged index,
-   before committing; a change to `ready` itself reruns its stage 2 checks.
+   read-only `git hash-object -- <path>` (never `-w`). An index ID that differs
+   from its raw ID is safe only when
+   `git check-attr filter ident working-tree-encoding -- <path>` shows each as
+   `unspecified` or `unset`, so only line endings changed. If any entry still
+   differs or fails that check, tests and review saw other code: rerun `ready`
+   on the whole PR, base through the staged index, before committing; a change
+   to `ready` itself reruns its stage 2 checks.
    Commit only after readiness passes; rerun the gate after each review-fix
    batch. A base change invalidates the readiness report. If the user said not
    to commit, stop here with the changes uncommitted.
