@@ -14,7 +14,7 @@ install:
 Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.
 
 Requires `test-doctor` and `pr`, plus `doc-doctor` and `ready` for review and PR preflight; install those skills too, or choose the full collection above.
-Before handing off to `pr`, `go` invokes `ready` on the whole proposed PR with the original goal, check results, and a request for a second look. It fixes confirmed blockers and hands off only a current `READY` report.
+Before handing off to `pr`, `go` normally invokes `ready` on the whole proposed PR with the original goal, check results, and a request for a second look. When the task introduces or materially updates `ready`, `go` does not invoke the new skill on itself; it uses focused contract tests and scoped review, security, lint, and build evidence instead, then passes the bootstrap exception and evidence to `pr`. Any failed or unverified required check blocks either handoff.
 Only `pr` runs the documentation pass; `go` does not duplicate it.
 At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`, `ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck` sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user messages, `go` requires a 1-line user-visible status update in `assistant.message.content` outside `<thought>` alongside the tool call (and outputs the Step 1 plan in visible `assistant.message.content` before invoking `test-doctor`).
 

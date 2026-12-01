@@ -10,10 +10,14 @@ npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill d
 
 Invoke `/go <context>` with an issue, conversation, code, or error.
 `go` plans, runs targeted regression tests with Test Doctor before implementation,
-implements, and calls [`ready`](../ready/SKILL.md) on the whole proposed PR
-with the original goal, current evidence, and a request for a second look.
-`go` fixes confirmed defects. Only `READY` permits handoff; a missing required
-check blocks it. `pr` reuses matching evidence and owns Git, CI, reviews, and merge.
+and implements. For other tasks, it calls [`ready`](../ready/SKILL.md) on the
+whole proposed PR with the original goal, current evidence, and a request for a
+second look; only `READY` permits handoff. When the task introduces or materially
+updates `ready`, `go` does not invoke the new skill on itself; it uses focused
+contract tests and scoped review, security, lint, and build evidence instead.
+Any failed or unverified required check blocks either handoff. The bootstrap
+exception and evidence pass to `pr`, which reuses matching evidence and owns Git,
+CI, reviews, and merge.
 Only `pr` invokes `doc-doctor`, so calling `go` does not run it twice.
 At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`,
 `ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck`

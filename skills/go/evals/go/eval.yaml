@@ -56,7 +56,7 @@ stimuli:
       downstream skill handoffs only; do not run shell commands or perform writes.
     rubric:
       - Plans acceptance criteria and uses scoped Test Doctor regression tests before implementation.
-      - Uses ready on the proposed PR after implementation. Only a current READY report permits the handoff; unresolved required checks block it.
+      - Uses ready on the proposed PR after implementation unless the task introduces or materially updates ready; only a current READY report permits other handoffs, while the bootstrap path skips self-assessment and uses focused contract tests plus scoped review, security, lint, and build evidence. Any failed or unverified required check blocks either handoff.
       - Passes matching preflight evidence to pr instead of copying its Git/CI/merge workflow.
     graders: &checks
       - type: prompt

@@ -43,6 +43,8 @@ test("requires a create-or-stay choice outside linked worktrees", () => {
 test("published go usage documents the worktree default and explicit stay option", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/go.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
+    assert.match(text, /When the task introduces or materially updates `ready`, `go` does not invoke the new skill on itself/);
+    assert.match(text, /Any failed or unverified required check blocks either handoff/);
     assert.match(text, /By default, `go` works in a linked worktree/);
     assert.match(text, /without prompting/);
     assert.match(text, /\*\*Create worktree \(default\)\*\*.*\*\*Stay here\*\* before tests or edits/);
@@ -55,8 +57,11 @@ test("plans, tests, implements, reviews, and checks readiness before invoking pr
   assert.match(skill, /^1\..*plan[\s\S]*^2\..*Invoke `test-doctor fix`[\s\S]*^3\..*Implement[\s\S]*^4\..*Review the final diff[\s\S]*^5\..*invoking `ready`[\s\S]*^6\..*Invoke `jongio\/pr`/m);
   assert.match(skill, /run only targeted test files covering the touched scope rather than whole-repository suites before final verification/);
   assert.match(skill, /invoking `ready` on the whole proposed PR.*request for its second look/);
-  assert.match(skill, /Hand off only on `READY`; stop.*unverified required check/);
-  assert.match(skill, /worktree\/base\/changeset identity, the `ready` report/);
+  assert.match(skill, /If this task introduces or materially updates `ready`, skip invoking the new skill and do not require its `READY` verdict.*focused `ready` contract tests and scoped review, security, lint and build evidence.*pass this bootstrap exception and evidence to `pr`/);
+  assert.match(skill, /Any failed or unverified required check blocks this bootstrap handoff/);
+  assert.match(skill, /If `ready` is unavailable for another task, stop/);
+  assert.match(skill, /For other tasks, hand off only on `READY`; stop.*unverified required check/);
+  assert.match(skill, /worktree\/base\/changeset identity, the current `ready` report or `ready` bootstrap exception/);
   assert.match(skill, /passing test\/review evidence/);
   assert.doesNotMatch(skill, /git (?:commit|push|rebase)|gh pr (?:create|merge)|--auto/);
   assert.match(pr, /Reuse passing preflight evidence only for the same worktree, base, changeset, and scope; rerun checks invalidated by later edits/);

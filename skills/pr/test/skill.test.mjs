@@ -43,6 +43,9 @@ test("workflow remains concise and covers preflight, review routing, monitoring,
   assert.match(skill, /create a dedicated PR branch first/i);
   assert.match(skill, /do not commit until the readiness gate passes/);
   assert.match(skill, /Reuse a `go` Step 4 `READY` report only for the same goal, worktree, base, scope and exact proposed PR contents/);
+  assert.match(skill, /Git mode, entry type and object ID/);
+  assert.match(skill, /symlink.*submodule.*gitlinks/i);
+  assert.match(skill, /mode\/type cannot be confirmed.*report a gap and do not reuse/i);
   assert.match(skill, /Otherwise invoke `ready` on the whole proposed PR.*Only `READY` passes.*Verify the staged contents match what was reviewed, then commit/);
   assert.match(skill, /If the proposed PR creates or materially updates `ready` itself, do not invoke the skill to gate its own introduction/);
   assert.match(skill, /Doc-only edits.*invalidate `ready`'s exact-content report/);
