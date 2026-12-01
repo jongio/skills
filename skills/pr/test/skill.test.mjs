@@ -99,6 +99,7 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /concrete, reproducible defect/);
   assert.match(normalizedMonitoring, /smallest fix/);
   assert.match(normalizedMonitoring, /link to the fixing commit/);
+  assert.match(normalizedMonitoring, /cites each review ID and, when a review has several concerns, the exact `concern:\.\.\.` token/);
   assert.match(normalizedMonitoring, /submitted, non-dismissed review from every expected reviewer on the full current head/);
   assert.match(normalizedMonitoring, /`COMMENTED` counts as completed, not approved/);
 });

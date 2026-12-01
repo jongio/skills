@@ -38,6 +38,9 @@ test("handoff identity has enough metadata to compare a reviewed change with a P
   assert.match(skill, /goal and criteria, worktree, full base and HEAD IDs/);
   assert.match(skill, /Git mode, entry type and object ID/);
   assert.match(skill, /100644.*100755.*120000.*160000/);
+  assert.match(skill, /read-only `git hash-object --no-filters` \(never `-w`/);
+  assert.doesNotMatch(skill, /`git hash-object` \(never/);
+  assert.match(skill, /link-target text without opening its target/);
   assert.match(skill, /symlinks.*link-target blobs.*submodules.*gitlinks/i);
   assert.match(skill, /mode\/type cannot be confirmed.*report a gap and do not reuse/i);
   assert.match(pr, /same worktree, base, changeset, and scope/);

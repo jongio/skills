@@ -97,8 +97,12 @@ headings, and locations. Revalidate old findings against the current head.
 Reuse dispositions when there is no new evidence; cite renewed review IDs.
 Address each actionable concern, including Copilot feedback. For fixed findings,
 reply with a short description and a link to the fixing commit. Group related
-body-only findings in one comment. For disputed findings, state the invariant
-and file/line evidence without inventing a fix.
+body-only findings in one comment that cites each review ID and, when a review
+has several concerns, the exact `concern:...` token from
+`unsettledConcernDetails` or the unique heading. The watcher settles a
+body-only finding only from those identifiers; keep them when declining too.
+For disputed findings, state the invariant and file/line evidence without
+inventing a fix.
 
 Resolve automated threads once fixed or declined with concise technical
 rationale. Keep human threads open when they have questions. Replies do not
