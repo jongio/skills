@@ -60,6 +60,9 @@ export function summarizeComparison(records) {
     if (!byTask.has(task)) byTask.set(task, { default: [], dev: [] });
     byTask.get(task)[arm].push(extractSubagentInfo(trial));
   }
+  if (byTask.size === 0) {
+    throw new Error("Expected at least one paired comparison trial (-default / -dev) in the JSONL export.");
+  }
 
   const tasks = [];
   let devWins = 0;

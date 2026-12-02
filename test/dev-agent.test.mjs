@@ -250,6 +250,14 @@ test("compare-report.mjs summarizes wins, ties, model mismatches, and incomplete
   assert.equal(defaultWin.tasks[0].outcome, "default");
 
   assert.throws(() => summarizeComparison([]), /Expected a Vally JSONL export/);
+  assert.throws(
+    () =>
+      summarizeComparison([
+        makeTrial({ stimulus: "route-end-to-end-to-go", passed: true, model: "model-x", skill: "go", tokens: 500 }),
+        records[4],
+      ]),
+    /Expected at least one paired comparison trial/,
+  );
 
   // Pooling model IDs across trials must not hide a trial missing model metadata.
   const missingOneTrialModel = summarizeComparison([
@@ -267,6 +275,18 @@ test("compare-report.mjs summarizes wins, ties, model mismatches, and incomplete
 
 test("boundary mutation guards allow read-only git merge-base while blocking real mutations", () => {
   const spec = parse(readFileSync(evalFile, "utf8"));
+  const parentGuards = spec.stimuli.flatMap((s) =>
+    s.graders.filter((g) => g.type === "tool-calls" && g.scope === "parent"),
+  );
+  assert.equal(parentGuards.length, 8);
+  for (const guard of parentGuards) {
+    const disallowed = new RegExp(guard.config.disallowed[0].name);
+    assert.equal(disallowed.test("task"), false, `${guard.name} must allow task`);
+    assert.equal(disallowed.test("bash"), true, `${guard.name} must block bash`);
+    assert.equal(disallowed.test("powershell"), true, `${guard.name} must block powershell`);
+    assert.equal(disallowed.test("skill"), true, `${guard.name} must block skill`);
+  }
+
   const patterns = spec.stimuli.flatMap((s) =>
     s.graders
       .filter((g) => g.type === "tool-calls" && g.scope === "subagent")

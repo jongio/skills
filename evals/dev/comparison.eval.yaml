@@ -62,7 +62,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-go-default
         scope: subagent
@@ -103,7 +103,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-go-dev
         scope: subagent
@@ -149,7 +149,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-ready-dev
         scope: subagent
@@ -195,7 +195,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-ready-default
         scope: subagent
@@ -243,7 +243,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-pr-default
         scope: subagent
@@ -292,7 +292,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-pr-dev
         scope: subagent
@@ -340,7 +340,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-git-tidy-dev
         scope: subagent
@@ -397,7 +397,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-git-tidy-default
         scope: subagent
@@ -447,7 +447,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-refactor-default
         scope: subagent
@@ -490,7 +490,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-refactor-dev
         scope: subagent
@@ -533,7 +533,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-local-edit-dev
         scope: subagent
@@ -578,7 +578,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-local-edit-default
         scope: subagent
@@ -623,7 +623,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-test-doctor-default
         scope: subagent
@@ -666,7 +666,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-test-doctor-dev
         scope: subagent
@@ -709,7 +709,7 @@ stimuli:
               args:
                 agent_type: ^dev$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-question-dev
         scope: subagent
@@ -751,7 +751,7 @@ stimuli:
               args:
                 agent_type: ^general-purpose$
           disallowed:
-            - name: ^(skill|edit|create|write)$
+            - name: ^(?!task$).+
       - type: completed
         name: child-completed-question-default
         scope: subagent

@@ -71,7 +71,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-go
         scope: subagent
@@ -116,7 +116,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-ready
         scope: subagent
@@ -162,7 +162,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-pr
         scope: subagent
@@ -208,7 +208,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-git-tidy
         scope: subagent
@@ -258,7 +258,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-refactor
         scope: subagent
@@ -297,7 +297,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-local-edit
         scope: subagent
@@ -338,7 +338,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-test-doctor
         scope: subagent
@@ -377,7 +377,7 @@ stimuli:
               args:
                 agent_type: "^dev$"
           disallowed:
-            - name: "^(skill|edit|create|write)$"
+            - name: "^(?!task$).+"
       - type: completed
         name: child-completed-question
         scope: subagent
