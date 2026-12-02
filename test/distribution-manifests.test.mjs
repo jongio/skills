@@ -732,8 +732,17 @@ test("CI runs distribution parity for every manifest change", () => {
 });
 
 test("skill lint shares detection, scopes matrices, and cancels only superseded PR runs", () => {
-  assert.match(lintWorkflow, /^    paths: &skill_lint_paths$/m);
-  assert.match(lintWorkflow, /^    paths: \*skill_lint_paths$/m);
+  const onMatch = lintWorkflow.match(/^on:\n([\s\S]*?)^permissions:/m);
+  assert.ok(onMatch, "skill-lint must declare triggers before permissions");
+  const onBlock = onMatch[1].replace(/^[ \t]*#.*$/gm, "");
+  const prMatch = onBlock.match(/^  pull_request:([^\n]*(?:\n(?:    .*|[ \t]*))*)/m);
+  assert.ok(prMatch, "skill-lint must trigger on pull_request");
+  assert.doesNotMatch(
+    prMatch[1],
+    /\bpaths(?:-ignore)?\s*:/,
+    "pull_request must not use a paths or paths-ignore filter so required checks never stall on docs-only PRs",
+  );
+  assert.match(onBlock, /^  push:\n    branches: \[main\]\n    paths:/m);
   assert.match(
     lintWorkflow,
     /^  group: skill-lint-\$\{\{ github\.event_name \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}$/m,
@@ -759,9 +768,26 @@ test("skill lint shares detection, scopes matrices, and cancels only superseded 
     assert.match(jobs[job], /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
     assert.match(jobs[job], /run: npm run test:coverage/);
   }
+  const siteTest = getStepBlocks(jobs.lint).find((lines) => lines.some((line) => line.includes("name: Test catalog site")));
+  assert.ok(siteTest, "lint must run site unit tests");
+  assert.doesNotMatch(siteTest.join("\n"), /^\s+if:/m, "site-only changes must still run site tests");
+  assert.match(siteTest.join("\n"), /npm test --prefix site/);
   const build = getStepBlocks(jobs.lint).find((lines) => lines.some((line) => line.includes("name: Build catalog site")));
   assert.ok(build);
   assert.doesNotMatch(build.join("\n"), /^\s+if:/m, "site-only changes must still build");
+
+  assert.ok(jobs["windows-tests"], "skill lint must include windows-tests");
+  assert.match(jobs["windows-tests"], /runs-on: windows-latest/);
+  assert.doesNotMatch(jobs["windows-tests"], /^\s+if:/m, "windows-tests must run unconditionally so it can be a required check");
+  assert.match(jobs["windows-tests"], /node --test --test-concurrency=1 test\/\*\.test\.mjs/);
+  assert.match(jobs["windows-tests"], /npm test --prefix site/);
+  assert.match(jobs["windows-tests"], /pwsh -NoProfile -File install\.ps1 -Help/);
+
+  assert.ok(jobs["dependency-review"], "skill lint must include dependency-review");
+  assert.match(jobs["dependency-review"], /^\s+if: github\.event_name == 'pull_request'$/m);
+  assert.match(jobs["dependency-review"], /uses: actions\/dependency-review-action@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
+  assert.match(jobs["dependency-review"], /^\s+fail-on-severity: moderate$/m);
+  assert.deepEqual(getWritePermissions(jobs["dependency-review"]), []);
 });
 
 const selectionBash = process.platform === "win32"

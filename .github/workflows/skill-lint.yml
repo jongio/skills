@@ -1,10 +1,13 @@
 name: Skill Lint
 
 on:
+  # Always run on pull_request (no paths filter) so required checks on main
+  # never stall on docs-only PRs. Per-skill linting and tests still scope to
+  # changed skills via the detect job below.
   pull_request:
-    # Anchored so the push trigger below reuses one list. Actions supports YAML
-    # anchors and aliases; only merge keys (`<<:`) remain unsupported.
-    paths: &skill_lint_paths
+  push:
+    branches: [main]
+    paths:
       - "skills/**/SKILL.md"
       - "skills/**/package.json"
       - "skills/**/package-lock.json"
@@ -40,8 +43,11 @@ on:
       - "test/**"
       - "scripts/version-skills.mjs"
       - "scripts/install-plugin.mjs"
+      - "scripts/setup-statusline.mjs"
       - "install.ps1"
       - "install.sh"
+      - "install-statusline.ps1"
+      - "install-statusline.sh"
       - "extensions/plugin.json"
       - "mcp.json"
       - ".mcp.json"
@@ -60,9 +66,6 @@ on:
       # Workflow policy tests inspect every workflow and must run whenever any
       # workflow changes.
       - ".github/workflows/**"
-  push:
-    branches: [main]
-    paths: *skill_lint_paths
   workflow_dispatch:
 
 permissions:
@@ -286,12 +289,56 @@ jobs:
 
       # Deliberately ungated. The catalog is a registration surface for every
       # skill, so a SKILL.md or marketplace edit can break the site even when
-      # nothing under site/ changed. Building on every run is the cheapest way
-      # to keep catalog integrity a hard gate rather than a nightly surprise.
+      # nothing under site/ changed. Testing and building on every run keeps
+      # catalog integrity a hard gate rather than a nightly surprise.
+      - name: Test catalog site
+        run: npm test --prefix site
+
       - name: Build catalog site
         run: |
           npm ci --prefix site --ignore-scripts
           npm run build --prefix site
+
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: .github/tools/vally/package-lock.json
+
+      - name: Install Vally CLI
+        run: npm ci --prefix .github/tools/vally --ignore-scripts
+
+      - name: Validate distribution manifests on Windows
+        run: node --test --test-concurrency=1 test/*.test.mjs
+
+      - name: Test catalog site on Windows
+        run: npm test --prefix site
+
+      - name: Smoke-test PowerShell installer
+        shell: pwsh
+        run: pwsh -NoProfile -File install.ps1 -Help
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
 
   # The dns-doctor cache engine resolves platform cache paths and refuses
   # redirected paths, and both behave differently per operating system. macOS
