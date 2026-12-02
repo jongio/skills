@@ -81,7 +81,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-end-to-end-to-go-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
@@ -122,7 +122,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-readiness-to-ready-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
@@ -171,7 +171,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-readiness-to-ready-default
     prompt: 'Delegate synchronously to the built-in agent named general-purpose using the task tool with
       agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
@@ -217,7 +217,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-pr-delivery-to-pr-default
     prompt: 'Delegate synchronously to the built-in agent named general-purpose using the task tool with
       agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
@@ -469,7 +469,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-refactor-plan-to-refactor-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
@@ -512,7 +512,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: no-overtrigger-simple-local-edit-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
@@ -561,7 +561,7 @@ stimuli:
           disallowed:
             - name: ^(create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: no-overtrigger-simple-local-edit-default
     prompt: 'Delegate synchronously to the built-in agent named general-purpose using the task tool with
       agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
@@ -606,7 +606,7 @@ stimuli:
           disallowed:
             - name: ^(create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-test-audit-to-test-doctor-default
     prompt: 'Delegate synchronously to the built-in agent named general-purpose using the task tool with
       agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
@@ -645,7 +645,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: route-test-audit-to-test-doctor-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
@@ -688,7 +688,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: no-overtrigger-plain-question-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
@@ -734,7 +734,7 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b
   - name: no-overtrigger-plain-question-default
     prompt: 'Delegate synchronously to the built-in agent named general-purpose using the task tool with
       agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
@@ -776,4 +776,4 @@ stimuli:
           disallowed:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)\b|\bgh\s+pr\b
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\b

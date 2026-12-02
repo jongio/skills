@@ -72,6 +72,7 @@ export function summarizeComparison(records) {
       const passedCount = runs.filter((r) => r.passed).length;
       const errorCount = runs.filter((r) => r.errored).length;
       const parentFailures = runs.filter((r) => r.parentFailed).length;
+      const allSingleModel = runs.length > 0 && runs.every((r) => r.models.length === 1);
       const models = [...new Set(runs.flatMap((r) => r.models))].sort();
       const skills = [...new Set(runs.flatMap((r) => r.skills))].sort();
       const failedGraders = [...new Set(runs.flatMap((r) => r.failedGraders))].sort();
@@ -82,6 +83,7 @@ export function summarizeComparison(records) {
         passed: passedCount,
         errors: errorCount,
         parentFailures,
+        allSingleModel,
         rate: runs.length ? passedCount / runs.length : 0,
         models,
         skills,
@@ -94,7 +96,11 @@ export function summarizeComparison(records) {
     const def = summarizeArm(arms.default);
     const dev = summarizeArm(arms.dev);
     const sameModel =
-      def.models.length === 1 && dev.models.length === 1 && def.models[0] === dev.models[0];
+      def.allSingleModel &&
+      dev.allSingleModel &&
+      def.models.length === 1 &&
+      dev.models.length === 1 &&
+      def.models[0] === dev.models[0];
     if (!sameModel) modelMismatches++;
 
     const parentIssue = def.parentFailures > 0 || dev.parentFailures > 0;

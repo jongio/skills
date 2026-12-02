@@ -250,4 +250,39 @@ test("compare-report.mjs summarizes wins, ties, model mismatches, and incomplete
   assert.equal(defaultWin.tasks[0].outcome, "default");
 
   assert.throws(() => summarizeComparison([]), /Expected a Vally JSONL export/);
+
+  // Pooling model IDs across trials must not hide a trial missing model metadata.
+  const missingOneTrialModel = summarizeComparison([
+    makeTrial({ stimulus: "task-d-default", passed: false, model: "", skill: null, tokens: 800 }),
+    makeTrial({ stimulus: "task-d-default", passed: true, model: "model-x", skill: "go", tokens: 800 }),
+    makeTrial({ stimulus: "task-d-dev", passed: true, model: "model-x", skill: "go", tokens: 850 }),
+    makeTrial({ stimulus: "task-d-dev", passed: true, model: "model-x", skill: "go", tokens: 850 }),
+    records[4],
+  ]);
+  assert.equal(missingOneTrialModel.modelMismatches, 1);
+  assert.equal(missingOneTrialModel.outcomes.devWins, 0, "missing model evidence on one trial must not award a win");
+  assert.equal(missingOneTrialModel.tasks[0].sameModel, false);
+  assert.match(missingOneTrialModel.tasks[0].outcome, /ambiguous \(model mismatch\)/);
+});
+
+test("boundary mutation guards allow read-only git merge-base while blocking real mutations", () => {
+  const spec = parse(readFileSync(evalFile, "utf8"));
+  const patterns = spec.stimuli.flatMap((s) =>
+    s.graders
+      .filter((g) => g.type === "tool-calls" && g.scope === "subagent")
+      .flatMap((g) => (g.config?.disallowed ?? []).filter((d) => d.command).map((d) => ({
+        stimulus: s.name,
+        re: new RegExp(d.command),
+      }))),
+  );
+  assert.equal(patterns.length, 8);
+  for (const { stimulus, re } of patterns) {
+    assert.equal(re.test("git merge-base HEAD main"), false, `${stimulus} must allow git merge-base`);
+    assert.equal(re.test("git status --short"), false, `${stimulus} must allow git status`);
+    if (stimulus !== "route-git-cleanup-to-git-tidy" && stimulus !== "route-pr-delivery-to-pr") {
+      assert.equal(re.test("git merge main"), true, `${stimulus} must block git merge`);
+      assert.equal(re.test("git -C repo commit -m test"), true, `${stimulus} must block git -C ... commit`);
+      assert.equal(re.test("git push origin main"), true, `${stimulus} must block git push`);
+    }
+  }
 });
