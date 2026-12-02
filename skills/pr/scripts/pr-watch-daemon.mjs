@@ -277,10 +277,15 @@ export function isErroredCopilotReview(review) {
 
 function extractBodyConcerns(body, resolvedCommentIds = new Set()) {
   const concerns = [];
-  const source = body.replace(
-    /<summary>\s*<strong>\s*\d+\s+(?:open issues?|resolved since last review)\s*<\/strong>\s*<\/summary>/gi,
-    ""
-  );
+  const source = body
+    .replace(
+      /<details>\s*<summary>\s*<strong>\s*What changed in this PR\s*<\/strong>\s*<\/summary>(?:(?!#discussion_r\d+)[\s\S])*?<\/details>/gi,
+      ""
+    )
+    .replace(
+      /<summary>\s*<strong>\s*\d+\s+(?:open issues?|resolved since last review)\s*<\/strong>\s*<\/summary>/gi,
+      ""
+    );
   const cards = [];
   const parents = [];
   const residual = [];
@@ -353,6 +358,7 @@ function extractBodyConcerns(body, resolvedCommentIds = new Set()) {
     const residualProse = bodyWithoutStatusSummaries
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<\/?details[^>]*>/gi, "")
+      .replace(/^[ \t]*[-*][ \t]*(?:<picture>[\s\S]*?<\/picture>[ \t]*)?\[[^\[\]\r\n]+\]\(https:\/\/github\.com\/[^)\s]+#discussion_r\d+\)(?:[ \t]*·[ \t]*(?:New|Existing|Resolved))?[ \t]*$/gm, "")
       .replace(/^[ \t]*[-*][ \t]*(?:<picture>[\s\S]*?<\/picture>[ \t]*)?\[[^\[\]\r\n]+\]\(https:\/\/github\.com\/[^)\s]+#discussion_r\d+\)[ \t]*/gm, "")
       .replace(/^#{1,6}\s+.+$/gm, "")
       .replace(/\*\*No open issues\*\*\s*(?:🎉)?/gi, "")
@@ -1040,6 +1046,28 @@ export async function requestCopilotReview(args, execFn = defaultRequest) {
           break;
         }
         if (pageRuns.length === 0) {
+          if (page === 1 && statusRuns.length === 0 && pr.headRefName) {
+            const branchEndpoint = `repos/${args.repo}/actions/runs?branch=${encodeURIComponent(pr.headRefName)}&status=${runStatus}&per_page=100`;
+            const branchRes = await scopedRequest({ endpoint: branchEndpoint });
+            const branchRuns = Array.isArray(branchRes?.data?.workflow_runs)
+              ? branchRes.data.workflow_runs
+              : null;
+            const branchTotal =
+              typeof branchRes?.data?.total_count === "number"
+                ? branchRes.data.total_count
+                : branchRuns?.length ?? 0;
+            if (branchRes?.ok && branchRuns && branchRuns.length >= branchTotal) {
+              statusRuns.push(...branchRuns);
+              for (const run of branchRuns) {
+                const key = run?.id ?? Symbol("run");
+                if (!seenPassRunIds.has(key)) {
+                  seenPassRunIds.add(key);
+                  passRuns.push(run);
+                }
+              }
+              break;
+            }
+          }
           passTruncated = true;
           lastTruncationError = `Workflow runs inventory for status=${runStatus} truncated at ${statusRuns.length}/${totalCount}`;
           break;
@@ -1581,25 +1609,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   const failedChecks = [];
   const pendingChecks = [];
 
-  for (const ctx of contexts) {
-    if (ctx.__typename === "CheckRun") {
-      if (ctx.status !== "COMPLETED") {
-        pendingChecks.push(ctx.name);
-      } else if (
-        ctx.conclusion &&
-        !["SUCCESS", "SKIPPED", "NEUTRAL"].includes(ctx.conclusion)
-      ) {
-        failedChecks.push({ name: ctx.name, conclusion: ctx.conclusion, url: ctx.detailsUrl });
-      }
-    } else if (ctx.__typename === "StatusContext") {
-      if (ctx.state === "PENDING" || ctx.state === "EXPECTED") {
-        pendingChecks.push(ctx.context);
-      } else if (ctx.state === "FAILURE" || ctx.state === "ERROR") {
-        failedChecks.push({ name: ctx.context, conclusion: ctx.state, url: ctx.targetUrl });
-      }
-    }
-  }
-
   // Check Actions workflow runs on headOid for both active Copilot reviews and latest workflow-level state
   let copilotWorkflowActive = false;
   const activeWorkflowRuns = [];
@@ -1739,6 +1748,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
 
   const cancelledCopilotRunIds = [];
   const latestByWorkflowKey = new Map();
+  const supersededRunIds = new Set();
   for (const run of runsData.workflow_runs) {
     if (/Copilot Code Review/i.test(run.name || "")) {
       if (run.status !== "completed") {
@@ -1765,7 +1775,49 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     const wfKey = `${run.workflow_id ?? run.path ?? run.name ?? "wf"}::${run.event ?? ""}::${run.head_branch ?? ""}`;
     const prev = latestByWorkflowKey.get(wfKey);
     if (!prev || (run.id ?? 0) > (prev.id ?? 0)) {
+      if (prev?.id) supersededRunIds.add(String(prev.id));
       latestByWorkflowKey.set(wfKey, run);
+    } else if (run.id) {
+      supersededRunIds.add(String(run.id));
+    }
+  }
+
+  const activeOrPassingCheckNames = new Set();
+  for (const ctx of contexts) {
+    if (ctx.__typename !== "CheckRun") continue;
+    const runIdMatch = typeof ctx.detailsUrl === "string" ? ctx.detailsUrl.match(/\/actions\/runs\/(\d+)/) : null;
+    if (runIdMatch && supersededRunIds.has(runIdMatch[1])) continue;
+    if (
+      ctx.status !== "COMPLETED" ||
+      (ctx.conclusion && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(ctx.conclusion))
+    ) {
+      activeOrPassingCheckNames.add(ctx.name);
+    }
+  }
+
+  for (const ctx of contexts) {
+    if (ctx.__typename === "CheckRun") {
+      const runIdMatch = typeof ctx.detailsUrl === "string" ? ctx.detailsUrl.match(/\/actions\/runs\/(\d+)/) : null;
+      if (runIdMatch && supersededRunIds.has(runIdMatch[1])) {
+        continue;
+      }
+      if (ctx.status !== "COMPLETED") {
+        pendingChecks.push(ctx.name);
+      } else if (
+        ctx.conclusion &&
+        !["SUCCESS", "SKIPPED", "NEUTRAL"].includes(ctx.conclusion)
+      ) {
+        if (ctx.conclusion === "CANCELLED" && activeOrPassingCheckNames.has(ctx.name)) {
+          continue;
+        }
+        failedChecks.push({ name: ctx.name, conclusion: ctx.conclusion, url: ctx.detailsUrl });
+      }
+    } else if (ctx.__typename === "StatusContext") {
+      if (ctx.state === "PENDING" || ctx.state === "EXPECTED") {
+        pendingChecks.push(ctx.context);
+      } else if (ctx.state === "FAILURE" || ctx.state === "ERROR") {
+        failedChecks.push({ name: ctx.context, conclusion: ctx.state, url: ctx.targetUrl });
+      }
     }
   }
 

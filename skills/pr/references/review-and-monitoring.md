@@ -126,7 +126,12 @@ Every new push invalidates head-specific checks and reviews. Verify an actual
 submitted, non-dismissed review from every expected reviewer on the full current
 head. `COMMENTED` counts as completed, not approved. Keep approval and
 `CHANGES_REQUESTED` gates separate. Green CI, mergeability, empty review
-requests, or a favorable summary do not prove review completion.
+requests, or a favorable summary do not prove review completion. GitHub removes
+a requested reviewer from `reviewRequests` the moment they submit a `COMMENTED`
+or `CHANGES_REQUESTED` review, so always re-fetch live `reviews` and
+`reviewThreads` immediately before prompting for merge approval or pausing. If
+the watcher exits early, never fall back to partial polling that omits
+`reviews`, `reviewThreads`, or `--expected-reviewers`.
 
 ## Safe branch cleanup
 

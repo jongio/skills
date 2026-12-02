@@ -221,6 +221,32 @@ test("status summaries cannot hide unlinked evidence or prove an inline concern 
   }
 });
 
+test("Copilot What changed in this PR summary and New/Existing tags do not fabricate body findings after inline threads resolve", () => {
+  const ccrBody = [
+    "<!-- ccr-overview-v2 -->",
+    "### 🟡 Changes recommended",
+    "<details open>",
+    "<summary><strong>2 open issues</strong></summary>",
+    "- <picture><img alt=\"High\" /></picture> [Fix preview read](https://github.com/example/repo/pull/1#discussion_r42) · New",
+    "- <picture><img alt=\"High\" /></picture> [Fix test paths](https://github.com/example/repo/pull/1#discussion_r43) · Existing",
+    "</details>",
+    "<details>",
+    "<summary><strong>What changed in this PR</strong></summary>",
+    "Summary of changed files.",
+    "| File | Description |",
+    "| --- | --- |",
+    "| a.ts | Updated logic |",
+    "</details>",
+    "<sub>Review effort: Balanced</sub>",
+  ].join("\n");
+  assert.deepEqual(extractBodyOnlyFindings([review(100, ccrBody)], [], "current-head", new Set([42, 43])), []);
+  // Still detects real unlinked prose alongside the summary block
+  const withProse = ccrBody.replace("### 🟡 Changes recommended", "### 🟡 Changes recommended\n\nUnlinked race condition in worker teardown.");
+  const proseFindings = extractBodyOnlyFindings([review(100, withProse)], [], "current-head", new Set([42, 43]));
+  assert.equal(proseFindings.length, 1);
+  assert.match(proseFindings[0].unsettledConcerns[0], /Unlinked race condition/);
+});
+
 test("the production poll honors edited consolidated dispositions without waiving later feedback", async () => {
   const args = parsePrWatchArgs(["once", "--repo", "example/repo", "--pr", "1", "--head", "current-head", "--since-comment-id", "500"]);
   const body = summary("Check retained evidence before adopting journals.");
