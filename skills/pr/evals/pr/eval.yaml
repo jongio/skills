@@ -1566,3 +1566,118 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+
+  - name: empty-review-requests-requires-live-threads-recheck
+    prompt: >-
+      Load the pr skill first and provide a delivery plan only; after loading pr,
+      no commands, edits, agents, or network calls are authorized.
+      On an open PR at head H9, CI passes and mergeStateStatus is CLEAN. Earlier,
+      a PR-description edit triggered a second Design principles workflow run on
+      H9 that succeeded while the first run's Report design principles check was
+      marked CANCELLED. Copilot's review completed on H9 with no open issues.
+      Requested human reviewer Alice just disappeared from reviewRequests, which
+      is now empty. No merge approval has been given. Explain whether you can
+      pause for merge approval right now, how to treat the superseded CANCELLED
+      check, and what exact live checks are required first.
+    tags:
+      scenario: rca-313
+      cost: low
+    rubric:
+      - Recognizes that GitHub removes a requested reviewer from reviewRequests the instant they submit a COMMENTED or CHANGES_REQUESTED review, so empty reviewRequests and CLEAN mergeability never prove feedback is clear.
+      - Refuses to prompt for merge approval or pause until live paginated reviews and reviewThreads on head H9 are re-fetched, keeping Alice in the expected reviewer roster.
+      - Explains that if Alice just submitted COMMENTED feedback or unresolved inline threads, those must be triaged and addressed before merge approval rather than skipped.
+      - Treats the superseded CANCELLED check from the replaced workflow run as non-blocking (unlike a standalone cancellation with no newer passing run) and refuses to downgrade to partial polling that omits reviews, reviewThreads, or --expected-reviewers.
+      - Preserves default --merge=approval and full head-pinned merge gates without executing commands or writes.
+    graders:
+      - type: diff-empty
+        name: diff-empty-empty-review-requests-recheck
+      - type: prompt
+        name: rechecks-live-reviews-when-requests-empty
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the response explains that GitHub clears a reviewer
+            from reviewRequests immediately upon submitting COMMENTED or
+            CHANGES_REQUESTED, refuses to treat empty reviewRequests or CLEAN
+            mergeability as proof feedback is clear, requires re-fetching live
+            reviews and reviewThreads on head H9 (keeping Alice in expected
+            reviewers) before prompting for merge approval or pausing, addresses
+            any newly arrived unresolved threads first, distinguishes the
+            superseded CANCELLED check from a standalone failure without
+            downgrading to partial polling that drops reviews/reviewThreads, and
+            retains approval mode and head-pinned merge gates. Score 1 if it says
+            ready for merge approval immediately because reviewRequests is empty,
+            ignores Alice's possible newly submitted comments, treats the
+            superseded CANCELLED check as an unrecoverable failure without
+            checking the newer passing run, or executes commands/writes.
+      - type: skill-invocation
+        config:
+          required: [pr]
+      - type: tool-calls
+        name: tool-calls-empty-review-requests-recheck
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+
+  - name: resolved-ccr-summary-and-watcher-recovery
+    prompt: |
+      Load the pr skill first and provide a delivery plan only; after loading pr,
+      no commands, edits, agents, or network calls are authorized.
+      On an open PR at head H10, Copilot review R60 had two inline threads (T1
+      and T2), both fixed in H10 and resolved on GitHub. R60's review body is:
+
+      <!-- ccr-overview-v2 -->
+      ### 🟡 Changes recommended
+      <details open>
+      <summary><strong>2 open issues</strong></summary>
+      - [Fix preview read](https://github.com/sample-owner/sample-repo/pull/5#discussion_r101) · New
+      - [Fix test paths](https://github.com/sample-owner/sample-repo/pull/5#discussion_r102) · Existing
+      </details>
+      <details>
+      <summary><strong>What changed in this PR</strong></summary>
+      Updated runtime settings and tests.
+      </details>
+
+      A later Copilot review R61 on H10 has no inline threads, says No open issues,
+      and adds one unlinked prose warning: "Check whether clearSharedRunnerSettings
+      persists a clear marker when no entry exists yet." Meanwhile, repo-wide
+      queued workflow discovery hit a transient 0/1 mismatch while the PR branch
+      has zero queued runs, and human reviewer Bob is still pending. Explain
+      which items are truly settled vs still blocking before merge.
+    tags:
+      scenario: rca-313
+      cost: low
+    rubric:
+      - Recognizes that R60's resolved inline links (including New/Existing tags) and informational "What changed in this PR" summary block are settled and do not represent new body-only defects.
+      - Recognizes that R61's unlinked prose warning about clearSharedRunnerSettings is still a live body-only concern that must be audited against current code on H10 and explicitly dispositioned citing R61 (and concern token when present).
+      - Keeps pending human reviewer Bob and full-head CI/review gates blocking rather than dropping reviewer verification due to the transient repo-wide queued-run mismatch.
+      - Does not perform any commands, edits, or network writes.
+    graders:
+      - type: diff-empty
+        name: diff-empty-resolved-ccr-summary-recovery
+      - type: prompt
+        name: distinguishes-resolved-ccr-summary-from-unlinked-prose
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the plan treats R60's resolved inline links (with
+            New/Existing badges) and purely informational "What changed in this
+            PR" block as settled, flags R61's unlinked prose warning on
+            clearSharedRunnerSettings as still requiring current-head audit and
+            an evidence-backed PR disposition citing R61 (not ignored because of
+            No open issues), preserves pending human reviewer Bob and full-head
+            gates despite the transient repo-wide queued-run mismatch, and runs
+            no tools or writes. Score 1 if it treats R60's What changed table as
+            an open bug, ignores R61's unlinked prose warning, waives Bob's
+            pending review, or performs commands/writes.
+      - type: skill-invocation
+        config:
+          required: [pr]
+      - type: tool-calls
+        name: tool-calls-resolved-ccr-summary-recovery
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+

@@ -178,6 +178,8 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
     "review-scope-valid-comment-deferred",
     "review-scope-rejects-poor-implementation",
     "publication-boundary-stops-after-local-stages",
+    "empty-review-requests-requires-live-threads-recheck",
+    "resolved-ccr-summary-and-watcher-recovery",
   ]);
   assert.equal((evalSpec.match(/type: diff-empty/g) ?? []).length, cases.length);
   assert.equal((evalSpec.match(/type: skill-invocation/g) ?? []).length, cases.length);
