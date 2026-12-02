@@ -123,6 +123,11 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /cites each review ID and, when a review has several concerns, the exact `concern:\.\.\.` token/);
   assert.match(normalizedMonitoring, /submitted, non-dismissed review from every expected reviewer on the full current head/);
   assert.match(normalizedMonitoring, /`COMMENTED` counts as completed, not approved/);
+  assert.match(normalizedSkill, /Always monitor with `pr-watch-daemon\.mjs watch`/);
+  assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
+  assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
+  assert.match(normalizedMonitoring, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a current-head review - even if `reviewDecision` is `APPROVED`/);
+  assert.match(normalizedMonitoring, /Always use `pr-watch-daemon\.mjs watch --expected-reviewers <csv>` rather than ad-hoc `Start-Sleep` or `gh pr checks` polling loops or unpaginated `reviewThreads\(last: N\)` queries/);
 });
 
 test("issues are reconciled only against verified scope and merge state", async () => {
@@ -190,6 +195,7 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
     "publication-boundary-stops-after-local-stages",
     "empty-review-requests-requires-live-threads-recheck",
     "resolved-ccr-summary-and-watcher-recovery",
+    "stale-approval-with-pending-expected-reviewer",
   ]);
   assert.equal((evalSpec.match(/type: diff-empty/g) ?? []).length, cases.length);
   assert.equal((evalSpec.match(/type: skill-invocation/g) ?? []).length, cases.length);
@@ -2791,4 +2797,205 @@ test("requestCopilotReview falls back to branch + head_sha queries when repo-wid
   assert.equal(stillTruncated.ok, false);
   assert.equal(stillTruncated.status, "collection_truncated");
 });
+
+test("evaluatePrPollTick blocks readiness and surfaces pending human reviewers despite stale APPROVED and finished Copilot", async () => {
+  const head = "c".repeat(40);
+  const olderHead = "d".repeat(40);
+  const makePollExec = ({
+    reviewRequestsNodes = [],
+    reviewRequestsHasNextPage = false,
+    extraReviews = [],
+  } = {}) => (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                state: "OPEN",
+                headRefOid: head,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                reviewDecision: "APPROVED",
+                autoMergeRequest: null,
+                reviewRequests: {
+                  pageInfo: { hasNextPage: reviewRequestsHasNextPage },
+                  nodes: reviewRequestsNodes,
+                },
+                reviews: {
+                  pageInfo: { hasPreviousPage: false },
+                  nodes: [
+                    {
+                      databaseId: 801,
+                      state: "APPROVED",
+                      submittedAt: "2026-12-01T10:00:00Z",
+                      commit: { oid: olderHead },
+                      author: { login: "Alice" },
+                      body: "LGTM on earlier commit",
+                    },
+                    {
+                      databaseId: 802,
+                      state: "COMMENTED",
+                      submittedAt: "2026-12-02T10:00:00Z",
+                      commit: { oid: head },
+                      author: { login: "copilot-pull-request-reviewer" },
+                      body: "### 🟢 Approval recommended\n\n**No open issues**",
+                    },
+                    ...extraReviews,
+                  ],
+                },
+                reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+                comments: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+                commits: {
+                  nodes: [{
+                    commit: {
+                      statusCheckRollup: {
+                        state: "SUCCESS",
+                        contexts: {
+                          pageInfo: { hasNextPage: false },
+                          nodes: [
+                            { __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+                          ],
+                        },
+                      },
+                    },
+                  }],
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  };
+
+  // 1. Stale APPROVED on olderHead + Alice pending in reviewRequests + expected-reviewers alice
+  // while CI is green and Copilot finished on head: must NOT emit PR_READY_TO_MERGE, must deduplicate
+  // Alice/alice, and must report review:waiting (not review:copilot-done) and emit PHASE_CHANGED.
+  const argsWithExpected = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--pr",
+    "42",
+    "--head",
+    head,
+    "--expected-reviewers",
+    "alice",
+    "--last-phase",
+    "ci:passed|review:copilot-reviewing",
+  ]);
+  const pendingWithExpected = await evaluatePrPollTick(
+    argsWithExpected,
+    makePollExec({
+      reviewRequestsNodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],
+    })
+  );
+  assert.equal(pendingWithExpected.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
+  assert.equal(pendingWithExpected.events[0]?.type, "PHASE_CHANGED");
+  assert.equal(pendingWithExpected.status.phase, "ci:passed|review:waiting");
+  assert.equal(
+    pendingWithExpected.status.summary,
+    "CI passed (1/1) | Copilot review completed; waiting for reviewers (Alice)"
+  );
+  assert.deepEqual(pendingWithExpected.status.pendingReviewers, ["Alice"]);
+
+  // 2. Even without --expected-reviewers, Alice still pending in reviewRequests blocks PR_READY_TO_MERGE
+  const argsWithoutExpected = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--pr",
+    "42",
+    "--head",
+    head,
+  ]);
+  const pendingRequestOnly = await evaluatePrPollTick(
+    argsWithoutExpected,
+    makePollExec({
+      reviewRequestsNodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],
+    })
+  );
+  assert.equal(pendingRequestOnly.events.length, 0);
+  assert.equal(pendingRequestOnly.status.phase, "ci:passed|review:waiting");
+  assert.deepEqual(pendingRequestOnly.status.pendingReviewers, ["Alice"]);
+
+  // 3. Even if reviewRequests is empty, --expected-reviewers alice with only a stale olderHead review blocks readiness
+  const staleExpectedOnly = await evaluatePrPollTick(
+    parsePrWatchArgs([
+      "watch",
+      "--repo",
+      "example-org/sample-repo",
+      "--pr",
+      "42",
+      "--head",
+      head,
+      "--expected-reviewers",
+      "alice",
+    ]),
+    makePollExec({ reviewRequestsNodes: [] })
+  );
+  assert.equal(staleExpectedOnly.events.length, 0);
+  assert.equal(staleExpectedOnly.status.phase, "ci:passed|review:waiting");
+  assert.match(staleExpectedOnly.status.summary, /waiting for reviewers \(alice\)/);
+  assert.deepEqual(staleExpectedOnly.status.pendingReviewers, ["alice"]);
+
+  // 4. Truncated reviewRequests fails closed with COLLECTION_TRUNCATED instead of dropping pending reviewers
+  const truncatedRequests = await evaluatePrPollTick(
+    argsWithoutExpected,
+    makePollExec({ reviewRequestsHasNextPage: true })
+  );
+  assert.equal(truncatedRequests.events[0]?.type, "COLLECTION_TRUNCATED");
+  assert.deepEqual(truncatedRequests.events[0]?.collections, ["reviewRequests"]);
+
+  // 5. A pending Team whose slug matches "copilot" does not collide with the Copilot bot and stays visible in review:waiting
+  const pendingCopilotTeam = await evaluatePrPollTick(
+    argsWithoutExpected,
+    makePollExec({
+      reviewRequestsNodes: [{ requestedReviewer: { __typename: "Team", slug: "copilot", name: "Copilot Team" } }],
+    })
+  );
+  assert.equal(pendingCopilotTeam.events.length, 0);
+  assert.equal(pendingCopilotTeam.status.phase, "ci:passed|review:waiting");
+  assert.equal(
+    pendingCopilotTeam.status.summary,
+    "CI passed (1/1) | Copilot review completed; waiting for reviewers (copilot)"
+  );
+  assert.deepEqual(pendingCopilotTeam.status.pendingReviewers, ["copilot"]);
+
+  // 6. Both Copilot bot and Team "copilot" pending in reviewRequests stay distinct without dropping the Team
+  const pendingBotAndTeam = await evaluatePrPollTick(
+    argsWithoutExpected,
+    makePollExec({
+      reviewRequestsNodes: [
+        { requestedReviewer: { __typename: "Bot", login: "copilot-pull-request-reviewer" } },
+        { requestedReviewer: { __typename: "Team", slug: "copilot", name: "Copilot Team" } },
+      ],
+    })
+  );
+  assert.equal(pendingBotAndTeam.events.length, 0);
+  assert.deepEqual(pendingBotAndTeam.status.pendingReviewers, ["copilot-pull-request-reviewer", "copilot"]);
+
+  // 7. Once Alice submits an APPROVED review on the current head and is no longer in reviewRequests, PR_READY_TO_MERGE fires
+  const readyAfterCurrentHeadReview = await evaluatePrPollTick(
+    argsWithExpected,
+    makePollExec({
+      reviewRequestsNodes: [],
+      extraReviews: [{
+        databaseId: 803,
+        state: "APPROVED",
+        submittedAt: "2026-12-02T10:15:00Z",
+        commit: { oid: head },
+        author: { login: "Alice" },
+        body: "Looks good on latest head.",
+      }],
+    })
+  );
+  assert.equal(readyAfterCurrentHeadReview.events.length, 1);
+  assert.equal(readyAfterCurrentHeadReview.events[0].type, "PR_READY_TO_MERGE");
+});
+
 

@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
 ---
 
 # PR Workflow
@@ -78,20 +78,28 @@ support never blocks delivery.
    each push without waiting for CI. Read
    [review and monitoring rules](references/review-and-monitoring.md) before
    requesting, monitoring, or responding to reviews.
-6. **Monitor.** Use the PR watcher (`--expected-reviewers` retaining prior human
-   reviewers) and the same reference for review inventory, CI repair, feedback,
-   and current-head verification. Keep checks and reviews pinned to the full PR
-   head. GitHub removes a requested reviewer from `reviewRequests` the instant
-   they submit a `COMMENTED` or `CHANGES_REQUESTED` review: never treat empty
-   `reviewRequests` or `CLEAN` mergeability as proof feedback is clear; always
-   re-fetch paginated `reviews` and `reviewThreads` before prompting for merge
-   approval or pausing, and never downgrade to partial polling if the watcher
-   exits early. Treat superseded `CANCELLED` check runs (replaced by a newer
-   run on the same head) as non-blocking, and treat Copilot's informational
-   "What changed in this PR" block and resolved inline links (including
-   `· New`/`· Existing` tags) as settled while auditing and explicitly
-   dispositioning any unlinked prose warning citing its review ID. Stop on
-   unresolved findings or missing evidence.
+6. **Monitor.** Always monitor with `pr-watch-daemon.mjs watch` (passing
+   `--expected-reviewers <csv>` with prior human reviewers retained,
+   relaunching on chunk timeouts or events) and the same reference for review
+   inventory, CI repair, feedback, and current-head verification; never
+   substitute ad-hoc polling loops (`Start-Sleep`, `gh pr checks`) or
+   unpaginated `reviewThreads(last: N)` queries, and never downgrade to partial
+   polling if the watcher exits early. Keep checks and reviews pinned to the full PR head. Never stop monitoring, call
+   `task_complete`, or pause with "awaiting merge approval" while any expected
+   reviewer is still pending in `reviewRequests` or lacks a submitted,
+   non-dismissed review on the current full head - even if `reviewDecision` is
+   `APPROVED` (from a prior commit), CI is green, Copilot finished, and
+   `mergeStateStatus` is `CLEAN`. GitHub also removes a requested reviewer from
+   `reviewRequests` the instant they submit a `COMMENTED` or
+   `CHANGES_REQUESTED` review: never treat empty `reviewRequests` or `CLEAN`
+   mergeability as proof feedback is clear; always re-fetch paginated `reviews`
+   and `reviewThreads` before prompting for merge approval or pausing. Treat
+   superseded `CANCELLED` check runs (replaced by a newer run on the same head)
+   as non-blocking, and treat Copilot's informational "What changed in this PR"
+   block and resolved inline links (including `· New`/`· Existing` tags) as
+   settled while auditing and explicitly dispositioning any unlinked prose
+   warning citing its review ID. Stop on unresolved findings or missing
+   evidence.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an
    explicit user request or a validated `go` or `repo-maintain` handoff
    (`"autoMerge": true`) with its authorization source; a later explicit user

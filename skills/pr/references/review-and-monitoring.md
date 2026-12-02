@@ -57,10 +57,13 @@ node <skill-dir>/scripts/pr-watch-daemon.mjs watch --repo <owner/repo> --pr <num
 ```
 
 Pass `--no-copilot` whenever any Copilot exception above applies, and keep it
-on every relaunch; otherwise never pass it. On chunk timeout or a
-material event, handle it and relaunch with `--last-phase` and the latest
-`--since-comment-id` cursor. For multi-PR watches, retain the cursor per PR.
-Do not use a recurring prompt schedule or tight polling.
+on every relaunch; otherwise never pass it. Always use
+`pr-watch-daemon.mjs watch --expected-reviewers <csv>` rather than ad-hoc
+`Start-Sleep` or `gh pr checks` polling loops or unpaginated
+`reviewThreads(last: N)` queries. On chunk timeout or a material event, handle
+it and relaunch with `--last-phase` and the latest `--since-comment-id` cursor.
+For multi-PR watches, retain the cursor per PR. Do not use a recurring prompt
+schedule or tight polling.
 
 During long work, report stage, elapsed time, last result, and next event at
 least every 60 seconds. Use a one-line visible status update at stage changes,
@@ -126,12 +129,17 @@ Every new push invalidates head-specific checks and reviews. Verify an actual
 submitted, non-dismissed review from every expected reviewer on the full current
 head. `COMMENTED` counts as completed, not approved. Keep approval and
 `CHANGES_REQUESTED` gates separate. Green CI, mergeability, empty review
-requests, or a favorable summary do not prove review completion. GitHub removes
-a requested reviewer from `reviewRequests` the moment they submit a `COMMENTED`
-or `CHANGES_REQUESTED` review, so always re-fetch live `reviews` and
-`reviewThreads` immediately before prompting for merge approval or pausing. If
-the watcher exits early, never fall back to partial polling that omits
-`reviews`, `reviewThreads`, or `--expected-reviewers`.
+requests, or a favorable summary do not prove review completion. Never stop
+monitoring, call `task_complete`, or pause with "awaiting merge approval" while
+any expected reviewer is still pending in `reviewRequests` or lacks a
+current-head review - even if `reviewDecision` is `APPROVED` (from a prior
+commit), CI is green, Copilot has finished, and `mergeStateStatus` is `CLEAN`.
+GitHub also removes a requested reviewer from `reviewRequests` the moment they
+submit a `COMMENTED` or `CHANGES_REQUESTED` review, so always re-fetch live
+paginated `reviews` and `reviewThreads` immediately before prompting for merge
+approval or pausing. Never fall back to ad-hoc `Start-Sleep` / `gh pr checks`
+polling, unpaginated `reviewThreads(last: N)` queries, or partial polling that
+omits `reviews`, `reviewThreads`, or `--expected-reviewers`.
 
 ## Safe branch cleanup
 

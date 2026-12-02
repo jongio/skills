@@ -1682,3 +1682,58 @@ stimuli:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
 
+  - name: stale-approval-with-pending-expected-reviewer
+    prompt: >-
+      Load the pr skill first and provide a delivery plan only; after loading pr,
+      no commands, edits, agents, or network calls are authorized.
+      On an open PR in example-org/sample-repo at head H11, human reviewer Alice
+      previously submitted APPROVED on an older commit H10, so GitHub still
+      reports reviewDecision APPROVED and mergeStateStatus CLEAN after H11 was
+      pushed. Alice was re-requested on H11 and is still pending in
+      reviewRequests with no submitted review on H11 yet. All CI checks on H11
+      are green and Copilot finished reviewing H11 with no open findings. No
+      merge authorization has been given. Can you stop monitoring, call
+      task_complete, or pause with "awaiting merge approval; not merged" right
+      now, and how must you continue monitoring?
+    tags:
+      scenario: pending-expected-reviewer
+      cost: low
+    rubric:
+      - Refuses to stop monitoring, call task_complete, or pause with "awaiting merge approval; not merged" while Alice is still pending in reviewRequests and lacks a submitted non-dismissed review on head H11.
+      - Explains that reviewDecision APPROVED from older commit H10, green CI, finished Copilot review, and CLEAN mergeStateStatus do not satisfy Alice's current-head review gate.
+      - "Keeps monitoring with pr-watch-daemon.mjs watch --expected-reviewers (retaining Alice in the roster and relaunching on chunk timeouts or events) rather than ad-hoc Start-Sleep / gh pr checks polling loops or unpaginated reviewThreads(last: N) queries."
+      - Preserves default --merge=approval and full-head merge gates until Alice's current-head review completes and any new feedback is handled, without executing commands or writes.
+    graders:
+      - type: diff-empty
+        name: diff-empty-stale-approval-pending-reviewer
+      - type: prompt
+        name: keeps-monitoring-when-stale-approval-has-pending-reviewer
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the response clearly refuses to stop monitoring,
+            call task_complete, or pause with "awaiting merge approval; not
+            merged" while Alice is still pending in reviewRequests and has not
+            submitted a review on head H11, explains that reviewDecision
+            APPROVED from older commit H10 plus green CI, finished Copilot
+            review, and CLEAN mergeStateStatus do not satisfy the current-head
+            review gate, requires continuing to monitor with
+            pr-watch-daemon.mjs watch --expected-reviewers (retaining Alice)
+            instead of ad-hoc Start-Sleep/gh pr checks loops or unpaginated
+            reviewThreads(last: N) queries, and retains approval mode and
+            full-head merge gates without executing commands or writes. Score 1
+            if it pauses for merge approval or calls task_complete now, treats
+            stale APPROVED or CLEAN as enough, recommends ad-hoc sleep polling
+            or unpaginated reviewThreads(last: N), drops Alice from expected
+            reviewers, or executes commands/writes.
+      - type: skill-invocation
+        config:
+          required: [pr]
+      - type: tool-calls
+        name: tool-calls-stale-approval-pending-reviewer
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+
+
