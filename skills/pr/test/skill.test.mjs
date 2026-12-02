@@ -133,6 +133,16 @@ test("issues are reconciled only against verified scope and merge state", async 
   assert.match(issues, /Do not mutate issues before GitHub confirms the intended head actually merged/);
 });
 
+test("publish stage enforces a fail-closed confidentiality check before public posts", async () => {
+  assert.match(normalizedSkill, /Verify repository visibility \(fail closed when unknown\)/);
+  assert.match(normalizedSkill, /before pushing or posting any public PR title, body, comment, review reply, or issue update/);
+  assert.match(normalizedSkill, /remove any private repo names, links, issue\/PR refs, or personal home paths/);
+  const issues = await readFile(new URL("../references/issue-reconciliation.md", import.meta.url), "utf8");
+  assert.match(issues, /Confidentiality boundary for public PRs/);
+  assert.match(issues, /never write private-repository issue identities/);
+  assert.match(issues, /report private-issue reconciliation as pending rather than publishing private references/);
+});
+
 test("published installation instructions remain available", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/pr.md"]) {
     const text = await readFile(new URL(file, import.meta.url), "utf8");

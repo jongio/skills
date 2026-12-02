@@ -74,3 +74,9 @@ test("catalog describes when matching review evidence is reused", async () => {
   assert.match(catalog, /Reuses passing independent-review evidence only when the goal, worktree\/base, scope, and content manifest match/);
   assert.match(catalog, /requests a fresh-context, read-only review only for uncovered or invalidated scope/);
 });
+
+test("safety check screens public or unknown-visibility changes for private repo references", () => {
+  assert.match(skill, /In public or unknown-visibility repos \(fail closed\)/);
+  assert.match(skill, /private repo references, internal URLs or personal home paths/);
+  assert.match(skill, /Flag secrets or private data by location and kind, never value/);
+});

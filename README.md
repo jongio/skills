@@ -235,6 +235,8 @@ irm https://raw.githubusercontent.com/jongio/skills/main/install.ps1 | iex
 .\install.ps1 -DryRun
 .\install.ps1
 .\install.ps1 -Platform copilot,claude
+.\install.ps1 -InstallGlobalRules
+.\install.ps1 -RemoveGlobalRules
 .\install.ps1 -CleanOnly
 ```
 
@@ -246,8 +248,12 @@ curl -fsSL https://raw.githubusercontent.com/jongio/skills/main/install.sh | bas
 ./install.sh --dry-run
 ./install.sh
 ./install.sh --platform copilot,claude
+./install.sh --install-global-rules
+./install.sh --remove-global-rules
 ./install.sh --clean-only
 ```
+
+**Global public-repo confidentiality rule:** Installing `jongio-skills` in GitHub Copilot automatically enables [`com.github.copilot/rules/public-repo-confidentiality.mdc`](com.github.copilot/rules/public-repo-confidentiality.mdc) (`alwaysApply: true`) without modifying any personal dotfiles. It instructs coding agents never to reference private repositories or personal home-directory paths in public repositories (or when visibility is unknown) and to check outgoing PRs, issues, comments, commits, branch names, and diffs before posting publicly. For other coding agents, pass `--install-global-rules` (`-InstallGlobalRules` on PowerShell) to opt in to appending or updating only a marked `<!-- jongio-skills:public-repo-confidentiality:start/end -->` block in `~/.agents/AGENTS.md` and targeted non-Copilot global instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`) without overwriting existing content; pass `--remove-global-rules` (`-RemoveGlobalRules`) to strip only that block.
 
 Or run each agent's native CLI plugin commands directly:
 

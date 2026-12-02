@@ -3,7 +3,7 @@ name: ready
 description: >-
   Check whether a change is ready to commit or submit for review, with evidence for each required check. Use for /ready, is this done, pre-commit checks, or pre-PR readiness. Not for implementing fixes (go), repository setup (repo-ready), or submitting and merging changes (pr).
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # Ready
@@ -23,7 +23,7 @@ Answer "is this change ready?" against the original request. Review only; do not
 | Correctness and integration | Trace affected callers and equivalent entry points. Check required flags, options and preconditions, errors, boundary inputs, lifecycle pairs and rollback. Required mutations must fail closed; tool resolution must be pinned where required. |
 | Design and scope | Is this the smallest complete solution to confirmed requirements? Flag too little with a specific unmet requirement or integration; flag too much only when you can identify unnecessary behavior or complexity, why requirements do not need it, and its material cost. Style preference or fewer lines alone is not a finding. Also check material duplication, superseded scaffolding, dead flags/helpers, debug output, unrelated edits and unrequested changes to shared behavior that existing callers rely on. Use the [construction questions](references/quality.md) when relevant. |
 | Tests and checks | Did the applicable tests, lint, typecheck and build pass for this content? Do the tests exercise the changed behavior, including failures, without skipping it or weakening expectations? |
-| Safety | Inspect touched trust boundaries, permissions, unsafe inputs and data-loss risks. Flag secrets or private data by location and kind, never value. |
+| Safety | Inspect touched trust boundaries, permissions, unsafe inputs and data-loss risks. In public or unknown-visibility repos (fail closed), check diffs, commits and branch names for private repo references, internal URLs or personal home paths. Flag secrets or private data by location and kind, never value. |
 | Documentation and packaging | Are user-facing behavior, examples, versions, manifests, dependencies and generated copies consistent where required? |
 | Final diff | Does the intended commit or PR contain everything needed and nothing else? Distinguish work deliberately left out from a missing file or accidental inclusion. |
 

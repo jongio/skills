@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
 ---
 
 # PR Workflow
@@ -59,11 +59,15 @@ support never blocks delivery.
    **Publication boundary.** If the user forbids pushing or opening a PR, or no
    writable remote exists, stop after this stage. Report "not published" with
    the reason, branch, commit, and preflight results. Skip stages 4 to 8.
-4. **Publish.** Read the repository PR template. Preserve its headings,
-   comments, checklist, and order. Push the intended branch and create or
-   update the PR with accurate scope and exact validation results. Pass Markdown
-   with `--body-file` or a safe single-quoted `@'...'@` here-string. Report its
-   URL and full head SHA immediately.
+4. **Publish.** Verify repository visibility (fail closed when unknown); before
+   pushing or posting any public PR title, body, comment, review reply, or
+   issue update, inspect the branch name, commits, diff, and outgoing text and
+   remove any private repo names, links, issue/PR refs, or personal home paths.
+   Read the repository PR template. Preserve its headings, comments, checklist,
+   and order. Push the intended branch and create or update the PR with
+   accurate scope and exact validation results. Pass Markdown with
+   `--body-file` or a safe single-quoted `@'...'@` here-string. Report its URL
+   and full head SHA immediately.
 
    Before merge, inventory related issues and record the scope and evidence
    using [issue reconciliation](references/issue-reconciliation.md), including

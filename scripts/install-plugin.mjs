@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -19,6 +20,21 @@ const REPO_ROOT = resolve(HERE, "..");
 const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPO_SLUG = "jongio/skills";
 const PLUGIN_SPEC = "jongio-skills@jongio-skills";
+export const GLOBAL_RULE_SOURCE_RELATIVE = join(
+  "com.github.copilot",
+  "rules",
+  "public-repo-confidentiality.mdc",
+);
+export const GLOBAL_RULE_START_MARKER =
+  "<!-- jongio-skills:public-repo-confidentiality:start -->";
+export const GLOBAL_RULE_END_MARKER =
+  "<!-- jongio-skills:public-repo-confidentiality:end -->";
+
+const GLOBAL_RULE_PLATFORM_FILES = Object.freeze({
+  claude: [".claude", "CLAUDE.md"],
+  codex: [".codex", "AGENTS.md"],
+  gemini: [".gemini", "GEMINI.md"],
+});
 
 export const PLATFORM_TARGETS = Object.freeze([
   {
@@ -80,8 +96,22 @@ const OTHER_CONSUMER_SKILL_DIRS = Object.freeze([
 
 function atomicWriteText(filePath, content) {
   mkdirSync(dirname(filePath), { recursive: true });
+  let existingMode = null;
+  try {
+    const stat = lstatSync(filePath);
+    if (stat.isFile()) existingMode = stat.mode & 0o777;
+  } catch {
+    // Target file does not exist yet
+  }
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmpPath, content, "utf8");
+  if (existingMode !== null && process.platform !== "win32") {
+    // Create the temp file owner-only before writing content, then restore the
+    // destination's exact permissions prior to atomic rename.
+    writeFileSync(tmpPath, content, { encoding: "utf8", mode: 0o600 });
+    chmodSync(tmpPath, existingMode);
+  } else {
+    writeFileSync(tmpPath, content, "utf8");
+  }
   try {
     renameSync(tmpPath, filePath);
   } catch (error) {
@@ -126,8 +156,10 @@ export function parseInstallPluginArgs(argv = []) {
     cleanShared: false,
     dryRun: false,
     help: false,
+    installGlobalRules: false,
     json: false,
     platforms: [],
+    removeGlobalRules: false,
   };
 
   for (let index = 0; index < argv.length; index++) {
@@ -140,6 +172,10 @@ export function parseInstallPluginArgs(argv = []) {
       options.cleanShared = true;
     } else if (arg === "--dry-run") {
       options.dryRun = true;
+    } else if (arg === "--install-global-rules") {
+      options.installGlobalRules = true;
+    } else if (arg === "--remove-global-rules") {
+      options.removeGlobalRules = true;
     } else if (arg === "--json") {
       options.json = true;
     } else if (
@@ -161,6 +197,10 @@ export function parseInstallPluginArgs(argv = []) {
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
+  }
+
+  if (options.installGlobalRules && options.removeGlobalRules) {
+    throw new Error("Cannot combine --install-global-rules and --remove-global-rules.");
   }
 
   return options;
@@ -226,6 +266,120 @@ function isLeafSymlink(candidatePath) {
   } catch {
     return false;
   }
+}
+
+export function loadCanonicalGlobalRuleBlock(repoRoot = REPO_ROOT) {
+  const rulePath = join(resolve(repoRoot), GLOBAL_RULE_SOURCE_RELATIVE);
+  if (!existsSync(rulePath)) {
+    throw new Error(`Canonical global rule file not found: ${rulePath}`);
+  }
+  const raw = readFileSync(rulePath, "utf8").replaceAll("\r\n", "\n");
+  const stripped = raw.replace(/^---\n[\s\S]*?\n---\n*/, "").trim();
+  if (!stripped) {
+    throw new Error(`Canonical global rule file is empty: ${rulePath}`);
+  }
+  return `${GLOBAL_RULE_START_MARKER}\n${stripped}\n${GLOBAL_RULE_END_MARKER}`;
+}
+
+function findManagedRuleSpan(content, targetPath) {
+  const startIndex = content.indexOf(GLOBAL_RULE_START_MARKER);
+  const endIndex = content.indexOf(GLOBAL_RULE_END_MARKER);
+  if (startIndex === -1 && endIndex === -1) return null;
+  const duplicateStart =
+    startIndex !== -1 &&
+    content.indexOf(GLOBAL_RULE_START_MARKER, startIndex + GLOBAL_RULE_START_MARKER.length) !== -1;
+  const duplicateEnd =
+    endIndex !== -1 &&
+    content.indexOf(GLOBAL_RULE_END_MARKER, endIndex + GLOBAL_RULE_END_MARKER.length) !== -1;
+  if (
+    startIndex === -1 ||
+    endIndex === -1 ||
+    duplicateStart ||
+    duplicateEnd ||
+    startIndex > endIndex
+  ) {
+    throw new Error(
+      `Malformed jongio-skills global rule markers in ${targetPath}; refusing to modify file.`,
+    );
+  }
+  return { startIndex, endIndex };
+}
+
+function assertSafeGlobalRulePath(targetPath) {
+  if (isLeafSymlink(targetPath)) {
+    throw new Error(`Refusing to modify symlinked global instruction file: ${targetPath}`);
+  }
+  if (isLeafSymlink(dirname(targetPath))) {
+    throw new Error(
+      `Refusing to modify global instruction file inside symlinked directory: ${targetPath}`,
+    );
+  }
+}
+
+function planManagedRuleFile(targetPath, mode, managedBlock) {
+  assertSafeGlobalRulePath(targetPath);
+  const exists = existsSync(targetPath);
+
+  if (!exists) {
+    return mode === "install"
+      ? { path: targetPath, action: "create", nextContent: `${managedBlock}\n` }
+      : null;
+  }
+
+  const existing = readFileSync(targetPath, "utf8");
+  const eol = existing.includes("\r\n") ? "\r\n" : "\n";
+  const span = findManagedRuleSpan(existing, targetPath);
+
+  if (mode === "remove") {
+    if (!span) return null;
+    const before = existing.slice(0, span.startIndex);
+    const after = existing.slice(span.endIndex + GLOBAL_RULE_END_MARKER.length);
+    if (before.trim() === "" && after.trim() === "") {
+      return { path: targetPath, action: "delete", nextContent: null };
+    }
+    let nextContent;
+    if (before.trim() === "") {
+      nextContent = after.replace(/^(?:\r?\n)+/, "");
+    } else if (after.trim() === "") {
+      nextContent = `${before.replace(/(?:\r?\n)+$/, "")}${eol}`;
+    } else {
+      nextContent = `${before.replace(/(?:\r?\n)+$/, "")}${eol}${eol}${after.replace(/^(?:\r?\n)+/, "")}`;
+    }
+    return { path: targetPath, action: "remove", nextContent };
+  }
+
+  const blockWithEol = eol === "\r\n" ? managedBlock.replaceAll("\n", "\r\n") : managedBlock;
+  if (!span) {
+    const trimmedEnd = existing.replace(/(?:\r?\n)+$/, "");
+    const nextContent =
+      trimmedEnd.length === 0
+        ? `${blockWithEol}${eol}`
+        : `${trimmedEnd}${eol}${eol}${blockWithEol}${eol}`;
+    return { path: targetPath, action: "update", nextContent };
+  }
+
+  const nextContent =
+    existing.slice(0, span.startIndex) +
+    blockWithEol +
+    existing.slice(span.endIndex + GLOBAL_RULE_END_MARKER.length);
+  return {
+    path: targetPath,
+    action: nextContent === existing ? "unchanged" : "update",
+    nextContent,
+  };
+}
+
+function resolveGlobalRuleTargets(resolvedHome, platformFilter, detectedClis, mode) {
+  const targets = [];
+  if (!platformFilter) {
+    targets.push(join(resolvedHome, ".agents", "AGENTS.md"));
+  }
+  for (const [platform, segments] of Object.entries(GLOBAL_RULE_PLATFORM_FILES)) {
+    if (platformFilter && !platformFilter.has(platform)) continue;
+    if (mode === "install" && !platformFilter && !detectedClis.has(platform)) continue;
+    targets.push(join(resolvedHome, ...segments));
+  }
+  return targets;
 }
 
 function hasPositiveJongioProvenance({
@@ -315,15 +469,21 @@ function isSharedAgentSkillReferencedElsewhere(
   return false;
 }
 
-export function planPluginInstall(options = {}) {
+function buildInstallPlan(options = {}) {
   const {
     repoRoot = REPO_ROOT,
     repoSlug = REPO_SLUG,
     platforms = null,
     cleanOnly = false,
     cleanShared = false,
+    installGlobalRules = false,
+    removeGlobalRules = false,
     availableClis = null,
   } = options;
+
+  if (installGlobalRules && removeGlobalRules) {
+    throw new Error("Cannot combine --install-global-rules and --remove-global-rules.");
+  }
 
   const explicitHome = options.home !== undefined;
   const resolvedHome = resolve(options.home ?? homedir());
@@ -341,7 +501,7 @@ export function planPluginInstall(options = {}) {
 
   // 1. Plan native plugin installs for each detected & selected platform CLI first
   const pluginActions = [];
-  if (!cleanOnly) {
+  if (!cleanOnly && !removeGlobalRules) {
     for (const target of PLATFORM_TARGETS) {
       if (platformFilter && !platformFilter.has(target.id)) continue;
       if (!detectedClis.has(target.cli)) continue;
@@ -356,7 +516,9 @@ export function planPluginInstall(options = {}) {
   // Only clean raw skill folders for platforms that are actively being migrated (or selected in --clean-only)
   const activeCleanupPlatforms = cleanOnly
     ? platformFilter ?? new Set(SUPPORTED_PLATFORMS)
-    : new Set(pluginActions.map((action) => action.platform));
+    : removeGlobalRules
+      ? new Set()
+      : new Set(pluginActions.map((action) => action.platform));
 
   const lockPath = join(resolvedHome, ".agents", ".skill-lock.json");
   const lockOwnedNames = new Set();
@@ -494,17 +656,43 @@ export function planPluginInstall(options = {}) {
     }
   }
 
+  let globalRuleContext = null;
+  const globalRuleOps = [];
+  if (installGlobalRules || removeGlobalRules) {
+    const mode = removeGlobalRules ? "remove" : "install";
+    const managedBlock =
+      mode === "install" ? loadCanonicalGlobalRuleBlock(resolvedRepoRoot) : null;
+    const targets = resolveGlobalRuleTargets(resolvedHome, platformFilter, detectedClis, mode);
+    globalRuleContext = { mode, managedBlock, targets };
+    for (const targetPath of targets) {
+      const op = planManagedRuleFile(targetPath, mode, managedBlock);
+      if (op) globalRuleOps.push(op);
+    }
+  }
+
+  const globalRuleActions = globalRuleOps.map(({ path, action }) => ({ path, action }));
+
   return {
-    home: resolvedHome,
-    copilotHome: resolvedCopilotHome,
-    repoRoot: resolvedRepoRoot,
-    repoSlug,
-    cleanOnly,
-    cleanupPaths,
-    lockPath: lockPrunedKeys.length > 0 ? lockPath : null,
-    lockPrunedKeys,
-    pluginActions,
+    plan: {
+      home: resolvedHome,
+      copilotHome: resolvedCopilotHome,
+      repoRoot: resolvedRepoRoot,
+      repoSlug,
+      cleanOnly,
+      installGlobalRules,
+      removeGlobalRules,
+      cleanupPaths,
+      lockPath: lockPrunedKeys.length > 0 ? lockPath : null,
+      lockPrunedKeys,
+      pluginActions,
+      globalRuleActions,
+    },
+    globalRuleContext,
   };
+}
+
+export function planPluginInstall(options = {}) {
+  return buildInstallPlan(options).plan;
 }
 
 export function applyPluginInstall({
@@ -512,7 +700,7 @@ export function applyPluginInstall({
   commandRunner = defaultCommandRunner,
   ...planOptions
 } = {}) {
-  const plan = planPluginInstall(planOptions);
+  const { plan, globalRuleContext } = buildInstallPlan(planOptions);
   if (dryRun) {
     return {
       dryRun: true,
@@ -521,7 +709,12 @@ export function applyPluginInstall({
     };
   }
 
-  if (!plan.cleanOnly && plan.pluginActions.length === 0) {
+  if (
+    !plan.cleanOnly &&
+    !plan.removeGlobalRules &&
+    !(plan.installGlobalRules && plan.globalRuleActions.length > 0) &&
+    plan.pluginActions.length === 0
+  ) {
     throw new Error(
       "No target platform CLIs detected or selected; install copilot, claude, codex, or gemini CLI first, or pass --clean-only to remove conflicting raw skills.",
     );
@@ -566,9 +759,32 @@ export function applyPluginInstall({
     }
   }
 
+  // Re-plan each managed global instruction file from live disk immediately before
+  // writing or deleting so edits made while plugin commands ran are never overwritten.
+  let finalGlobalRuleActions = plan.globalRuleActions;
+  if (globalRuleContext) {
+    finalGlobalRuleActions = [];
+    for (const targetPath of globalRuleContext.targets) {
+      const op = planManagedRuleFile(
+        targetPath,
+        globalRuleContext.mode,
+        globalRuleContext.managedBlock,
+      );
+      if (!op) continue;
+      finalGlobalRuleActions.push({ path: op.path, action: op.action });
+      if (op.action === "unchanged") continue;
+      if (op.action === "delete") {
+        rmSync(op.path, { force: true });
+      } else {
+        atomicWriteText(op.path, op.nextContent);
+      }
+    }
+  }
+
   return {
     dryRun: false,
     ...plan,
+    globalRuleActions: finalGlobalRuleActions,
     commandResults,
   };
 }
@@ -582,17 +798,32 @@ function formatSummary(result) {
     for (const action of result.pluginActions) {
       lines.push(`  - ${action.label}: ${action.commands.map(([c, a]) => `${c} ${a.join(" ")}`).join(" && ")}`);
     }
-  } else {
+  } else if (!result.removeGlobalRules) {
     lines.push("\nNo target platform CLIs selected or detected.");
   }
 
   if (result.cleanupPaths.length > 0) {
     lines.push(`\nRemoved conflicting raw skill paths (${result.cleanupPaths.length}):`);
     for (const item of result.cleanupPaths) lines.push(`  - ${item}`);
-  } else {
+  } else if (!result.removeGlobalRules) {
     lines.push(
       "\nNo conflicting raw skill paths in ~/.agents/skills, ~/.copilot/skills, ~/.claude/skills, or ~/.codex/skills.",
     );
+  }
+
+  if (result.installGlobalRules || result.removeGlobalRules) {
+    if (result.globalRuleActions.length > 0) {
+      lines.push(`\nGlobal confidentiality rule updates (${result.globalRuleActions.length}):`);
+      for (const item of result.globalRuleActions) {
+        lines.push(`  - [${item.action}] ${item.path}`);
+      }
+    } else if (result.installGlobalRules) {
+      lines.push(
+        "\nNo external global instruction files targeted (Copilot loads the plugin rule natively from com.github.copilot/rules/).",
+      );
+    } else {
+      lines.push("\nNo managed global confidentiality rule blocks found.");
+    }
   }
 
   return lines.join("\n");
@@ -609,12 +840,16 @@ async function main() {
         "and cleans conflicting raw global skill copies (~/.agents/skills, ~/.copilot/skills, ~/.claude/skills, ~/.codex/skills).",
         "",
         "Options:",
-        "  --platform <id[,...]> Target specific platform CLI(s): copilot, claude, codex, gemini (alias: --agent)",
-        "  --clean-only          Only remove conflicting raw global skill copies",
-        "  --clean-shared        Allow removing shared ~/.agents/skills entries even if unmigrated consumers exist",
-        "  --dry-run             Preview planned cleanup and native CLI plugin commands without executing",
-        "  --json                Emit machine-readable JSON output",
-        "  -h, --help            Show this help message",
+        "  --platform <id[,...]>  Target specific platform CLI(s): copilot, claude, codex, gemini (alias: --agent)",
+        "  --clean-only           Only remove conflicting raw global skill copies",
+        "  --clean-shared         Allow removing shared ~/.agents/skills entries even if unmigrated consumers exist",
+        "  --install-global-rules Opt in to appending/updating the marked public-repo confidentiality rule in",
+        "                         ~/.agents/AGENTS.md and targeted non-Copilot global instruction files",
+        "                         (Copilot loads the rule automatically from com.github.copilot/rules/)",
+        "  --remove-global-rules  Remove only the marked public-repo confidentiality block from global instruction files",
+        "  --dry-run              Preview planned cleanup, rule updates, and native CLI plugin commands without executing",
+        "  --json                 Emit machine-readable JSON output",
+        "  -h, --help             Show this help message",
       ].join("\n"),
     );
     return;
@@ -624,6 +859,8 @@ async function main() {
     dryRun: parsed.dryRun,
     cleanOnly: parsed.cleanOnly,
     cleanShared: parsed.cleanShared,
+    installGlobalRules: parsed.installGlobalRules,
+    removeGlobalRules: parsed.removeGlobalRules,
     platforms: parsed.platforms.length > 0 ? parsed.platforms : null,
   });
 

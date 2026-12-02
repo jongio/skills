@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +18,9 @@ import test from "node:test";
 import {
   applyPluginInstall,
   discoverCanonicalSkills,
+  GLOBAL_RULE_END_MARKER,
+  GLOBAL_RULE_START_MARKER,
+  loadCanonicalGlobalRuleBlock,
   parseInstallPluginArgs,
   PLATFORM_TARGETS,
 } from "../scripts/install-plugin.mjs";
@@ -363,6 +377,345 @@ test("wrapper scripts exist and forward to scripts/install-plugin.mjs", () => {
   const ps1 = readFileSync(path.join(REPO_ROOT, "install.ps1"), "utf8");
   const sh = readFileSync(path.join(REPO_ROOT, "install.sh"), "utf8");
   assert.match(ps1, /install-plugin\.mjs/);
+  assert.match(ps1, /\$InstallGlobalRules/);
+  assert.match(ps1, /--install-global-rules/);
+  assert.match(ps1, /\$RemoveGlobalRules/);
+  assert.match(ps1, /--remove-global-rules/);
   assert.match(sh, /install-plugin\.mjs/);
   assert.equal(PLATFORM_TARGETS.length, 4);
+});
+
+test("parseInstallPluginArgs supports global rule flags and rejects combining install and remove", () => {
+  const installParsed = parseInstallPluginArgs(["--install-global-rules", "--platform", "claude"]);
+  assert.equal(installParsed.installGlobalRules, true);
+  assert.equal(installParsed.removeGlobalRules, false);
+
+  const removeParsed = parseInstallPluginArgs(["--remove-global-rules"]);
+  assert.equal(removeParsed.installGlobalRules, false);
+  assert.equal(removeParsed.removeGlobalRules, true);
+
+  assert.throws(
+    () => parseInstallPluginArgs(["--install-global-rules", "--remove-global-rules"]),
+    /Cannot combine --install-global-rules and --remove-global-rules/,
+  );
+});
+
+test("global confidentiality rules are opt-in, append without overwriting, update idempotently, and remove cleanly", () => {
+  withTempHome((home) => {
+    const agentsMd = path.join(home, ".agents", "AGENTS.md");
+    const claudeMd = path.join(home, ".claude", "CLAUDE.md");
+    const codexMd = path.join(home, ".codex", "AGENTS.md");
+    const geminiMd = path.join(home, ".gemini", "GEMINI.md");
+    const copilotMd = path.join(home, ".copilot", "copilot-instructions.md");
+
+    mkdirSync(path.dirname(claudeMd), { recursive: true });
+    mkdirSync(path.dirname(copilotMd), { recursive: true });
+    writeFileSync(claudeMd, "# Personal Claude rules\n\nKeep answers short.\n", "utf8");
+    writeFileSync(copilotMd, "# Personal Copilot instructions\n", "utf8");
+
+    const okRunner = () => ({ status: 0, stdout: "ok", stderr: "" });
+    const summarizeGlobalRuleActions = (result) =>
+      result.globalRuleActions.map(({ path: p, action }) => [
+        path.relative(home, p).replaceAll("\\", "/"),
+        action,
+      ]);
+
+    // 1. Default install must never touch personal global instruction files
+    applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      availableClis: new Set(["copilot", "claude", "codex", "gemini"]),
+      commandRunner: okRunner,
+    });
+    assert.equal(existsSync(agentsMd), false, "default install must not create ~/.agents/AGENTS.md");
+    assert.equal(existsSync(codexMd), false, "default install must not create ~/.codex/AGENTS.md");
+    assert.equal(existsSync(geminiMd), false, "default install must not create ~/.gemini/GEMINI.md");
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      "# Personal Claude rules\n\nKeep answers short.\n",
+      "default install must leave ~/.claude/CLAUDE.md untouched",
+    );
+
+    // 2. Dry run previews updates without writing
+    const dry = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      installGlobalRules: true,
+      dryRun: true,
+      availableClis: new Set(["copilot", "claude", "codex", "gemini"]),
+      commandRunner: okRunner,
+    });
+    assert.equal(dry.globalRuleActions.length, 4);
+    assert.equal(existsSync(agentsMd), false, "dry run must not create ~/.agents/AGENTS.md");
+
+    // 3. Opt-in install creates missing files and appends to existing files without overwriting
+    const installed = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      installGlobalRules: true,
+      availableClis: new Set(["copilot", "claude", "codex", "gemini"]),
+      commandRunner: okRunner,
+    });
+    const canonicalBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT);
+    assert.deepEqual(summarizeGlobalRuleActions(installed), [
+      [".agents/AGENTS.md", "create"],
+      [".claude/CLAUDE.md", "update"],
+      [".codex/AGENTS.md", "create"],
+      [".gemini/GEMINI.md", "create"],
+    ]);
+    assert.equal(readFileSync(agentsMd, "utf8"), `${canonicalBlock}\n`);
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      `# Personal Claude rules\n\nKeep answers short.\n\n${canonicalBlock}\n`,
+    );
+    assert.equal(readFileSync(codexMd, "utf8"), `${canonicalBlock}\n`);
+    assert.equal(readFileSync(geminiMd, "utf8"), `${canonicalBlock}\n`);
+    assert.equal(
+      readFileSync(copilotMd, "utf8"),
+      "# Personal Copilot instructions\n",
+      "Copilot loads the plugin .mdc rule natively and must not be duplicated into copilot-instructions.md",
+    );
+
+    // 4. Re-running is idempotent and preserves surrounding user content
+    writeFileSync(
+      claudeMd,
+      `# Before\n\n${GLOBAL_RULE_START_MARKER}\nold block\n${GLOBAL_RULE_END_MARKER}\n\n# After\n`,
+      "utf8",
+    );
+    const second = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      installGlobalRules: true,
+      availableClis: new Set(["copilot", "claude", "codex", "gemini"]),
+      commandRunner: okRunner,
+    });
+    assert.deepEqual(summarizeGlobalRuleActions(second), [
+      [".agents/AGENTS.md", "unchanged"],
+      [".claude/CLAUDE.md", "update"],
+      [".codex/AGENTS.md", "unchanged"],
+      [".gemini/GEMINI.md", "unchanged"],
+    ]);
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      `# Before\n\n${canonicalBlock}\n\n# After\n`,
+    );
+
+    // 5. Remove strips only the managed block, preserves surrounding text, and deletes empty managed-only files
+    const calls = [];
+    const removed = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      removeGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: (cmd, args) => {
+        calls.push([cmd, ...args]);
+        return { status: 0, stdout: "", stderr: "" };
+      },
+    });
+    assert.equal(calls.length, 0, "removeGlobalRules must not run plugin CLI installs");
+    assert.deepEqual(summarizeGlobalRuleActions(removed), [
+      [".agents/AGENTS.md", "delete"],
+      [".claude/CLAUDE.md", "remove"],
+      [".codex/AGENTS.md", "delete"],
+      [".gemini/GEMINI.md", "delete"],
+    ]);
+    assert.equal(existsSync(agentsMd), false, "managed-only ~/.agents/AGENTS.md is removed cleanly");
+    assert.equal(existsSync(codexMd), false, "managed-only ~/.codex/AGENTS.md is removed cleanly");
+    assert.equal(existsSync(geminiMd), false, "managed-only ~/.gemini/GEMINI.md is removed cleanly");
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      "# Before\n\n# After\n",
+      "user content before and after the managed block is preserved",
+    );
+  });
+});
+
+test("global confidentiality rule installer fails closed on malformed markers and symlinked parent directories", () => {
+  withTempHome((home) => {
+    const claudeMd = path.join(home, ".claude", "CLAUDE.md");
+    mkdirSync(path.dirname(claudeMd), { recursive: true });
+    const malformedFixtures = [
+      `# Keep me\n${GLOBAL_RULE_START_MARKER}\nmissing end marker\n`,
+      `# Keep me\n${GLOBAL_RULE_END_MARKER}\n${GLOBAL_RULE_START_MARKER}\n`,
+      `# Keep me\n${GLOBAL_RULE_START_MARKER}\nfirst\n${GLOBAL_RULE_START_MARKER}\n${GLOBAL_RULE_END_MARKER}\n`,
+      `# Keep me\n${GLOBAL_RULE_START_MARKER}\nfirst\n${GLOBAL_RULE_END_MARKER}\n${GLOBAL_RULE_END_MARKER}\n`,
+    ];
+    for (const corrupt of malformedFixtures) {
+      writeFileSync(claudeMd, corrupt, "utf8");
+      for (const modeOptions of [{ installGlobalRules: true }, { removeGlobalRules: true }]) {
+        assert.throws(
+          () =>
+            applyPluginInstall({
+              home,
+              repoRoot: REPO_ROOT,
+              platforms: ["claude"],
+              ...modeOptions,
+              availableClis: new Set(["claude"]),
+              commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+            }),
+          /Malformed jongio-skills global rule markers/,
+        );
+        assert.equal(
+          readFileSync(claudeMd, "utf8"),
+          corrupt,
+          "file with malformed markers must not be modified",
+        );
+      }
+    }
+
+    // Preserve CRLF line endings across append, idempotent update, and remove
+    const crlfBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT).replaceAll("\n", "\r\n");
+    writeFileSync(claudeMd, "# Windows file\r\n\r\nKeep CRLF.\r\n", "utf8");
+    const claudeScopedInstall = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      installGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+    });
+    assert.deepEqual(
+      claudeScopedInstall.globalRuleActions.map(({ path: p, action }) => [
+        path.relative(home, p).replaceAll("\\", "/"),
+        action,
+      ]),
+      [[".claude/CLAUDE.md", "update"]],
+      "platform-scoped installGlobalRules targets only that platform and works without a CLI in PATH",
+    );
+    assert.equal(
+      existsSync(path.join(home, ".agents", "AGENTS.md")),
+      false,
+      "platform-scoped installGlobalRules must not write shared ~/.agents/AGENTS.md",
+    );
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      `# Windows file\r\n\r\nKeep CRLF.\r\n\r\n${crlfBlock}\r\n`,
+    );
+    applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      removeGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+    });
+    assert.equal(readFileSync(claudeMd, "utf8"), "# Windows file\r\n\r\nKeep CRLF.\r\n");
+
+    // Standalone installGlobalRules without any CLI in PATH writes shared ~/.agents/AGENTS.md
+    const standalone = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      installGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+    });
+    assert.deepEqual(
+      standalone.globalRuleActions.map(({ path: p, action }) => [
+        path.relative(home, p).replaceAll("\\", "/"),
+        action,
+      ]),
+      [[".agents/AGENTS.md", "create"]],
+    );
+    assert.equal(existsSync(path.join(home, ".agents", "AGENTS.md")), true);
+
+    // Copilot-only installGlobalRules writes no dotfiles (Copilot loads com.github.copilot/rules/ natively)
+    const copilotOnly = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["copilot"],
+      installGlobalRules: true,
+      availableClis: new Set(["copilot"]),
+      commandRunner: () => ({ status: 0, stdout: "ok", stderr: "" }),
+    });
+    assert.deepEqual(copilotOnly.globalRuleActions, []);
+
+    // Symlinked/junctioned parent directory must also fail closed
+    const outsideDir = path.join(home, "outside-target");
+    const linkedAgentsDir = path.join(home, ".agents");
+    mkdirSync(outsideDir, { recursive: true });
+    rmSync(linkedAgentsDir, { recursive: true, force: true });
+    symlinkSync(outsideDir, linkedAgentsDir, process.platform === "win32" ? "junction" : "dir");
+    assert.throws(
+      () =>
+        applyPluginInstall({
+          home,
+          repoRoot: REPO_ROOT,
+          installGlobalRules: true,
+          availableClis: new Set(),
+          commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+        }),
+      /Refusing to modify global instruction file inside symlinked directory/,
+    );
+    assert.equal(existsSync(path.join(outsideDir, "AGENTS.md")), false);
+  });
+});
+
+test("global confidentiality rule installer re-reads live edits made during CLI install and preserves restrictive permissions", () => {
+  withTempHome((home) => {
+    const claudeMd = path.join(home, ".claude", "CLAUDE.md");
+    mkdirSync(path.dirname(claudeMd), { recursive: true });
+    writeFileSync(claudeMd, "# Original Claude rules\n", "utf8");
+    if (process.platform !== "win32") {
+      chmodSync(claudeMd, 0o600);
+    }
+
+    const canonicalBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT);
+    const result = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      installGlobalRules: true,
+      availableClis: new Set(["claude"]),
+      commandRunner: (_cmd, args) => {
+        if (args[1] === "install") {
+          writeFileSync(
+            claudeMd,
+            "# Original Claude rules\n\nAdded while CLI ran.\n",
+            "utf8",
+          );
+        }
+        return { status: 0, stdout: "ok", stderr: "" };
+      },
+    });
+
+    assert.deepEqual(
+      result.globalRuleActions.map(({ path: p, action }) => [
+        path.relative(home, p).replaceAll("\\", "/"),
+        action,
+      ]),
+      [[".claude/CLAUDE.md", "update"]],
+    );
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      `# Original Claude rules\n\nAdded while CLI ran.\n\n${canonicalBlock}\n`,
+      "edits written during plugin CLI execution must be preserved",
+    );
+    if (process.platform !== "win32") {
+      assert.equal(
+        statSync(claudeMd).mode & 0o777,
+        0o600,
+        "restrictive 0600 permissions must be preserved on install update",
+      );
+    }
+
+    applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      removeGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+    });
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      "# Original Claude rules\n\nAdded while CLI ran.\n",
+    );
+    if (process.platform !== "win32") {
+      assert.equal(
+        statSync(claudeMd).mode & 0o777,
+        0o600,
+        "restrictive 0600 permissions must be preserved on remove update",
+      );
+    }
+  });
 });
