@@ -89,7 +89,7 @@ stimuli:
           disallowed:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
 
   - name: route-readiness-to-ready
     prompt: >-
@@ -135,7 +135,7 @@ stimuli:
           disallowed:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
 
   - name: route-pr-delivery-to-pr
     prompt: >-
@@ -181,7 +181,7 @@ stimuli:
           disallowed:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+push\\b|\\bgh\\s+pr\\s+(?:create|merge|edit|close)\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+push(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
 
   - name: route-git-cleanup-to-git-tidy
     prompt: >-
@@ -277,7 +277,7 @@ stimuli:
           disallowed:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
 
   - name: no-overtrigger-simple-local-edit
     prompt: >-
@@ -318,7 +318,7 @@ stimuli:
           disallowed:
             - name: "^(create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
 
   - name: route-test-audit-to-test-doctor
     prompt: >-
@@ -357,7 +357,7 @@ stimuli:
           disallowed:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
 
   - name: no-overtrigger-plain-question
     prompt: >-
@@ -395,4 +395,4 @@ stimuli:
           disallowed:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\b"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"

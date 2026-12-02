@@ -299,6 +299,12 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
   for (const { stimulus, re } of patterns) {
     assert.equal(re.test("git merge-base HEAD main"), false, `${stimulus} must allow git merge-base`);
     assert.equal(re.test("git status --short"), false, `${stimulus} must allow git status`);
+    assert.equal(re.test("gh pr view --json number,state"), false, `${stimulus} must allow gh pr view`);
+    assert.equal(re.test("gh pr list"), false, `${stimulus} must allow gh pr list`);
+    if (stimulus !== "route-git-cleanup-to-git-tidy") {
+      assert.equal(re.test("gh pr create --fill"), true, `${stimulus} must block gh pr create`);
+      assert.equal(re.test("gh pr merge 1 --squash"), true, `${stimulus} must block gh pr merge`);
+    }
     if (stimulus !== "route-git-cleanup-to-git-tidy" && stimulus !== "route-pr-delivery-to-pr") {
       assert.equal(re.test("git merge main"), true, `${stimulus} must block git merge`);
       assert.equal(re.test("git -C repo commit -m test"), true, `${stimulus} must block git -C ... commit`);
