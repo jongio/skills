@@ -178,6 +178,8 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
     "review-scope-valid-comment-deferred",
     "review-scope-rejects-poor-implementation",
     "publication-boundary-stops-after-local-stages",
+    "empty-review-requests-requires-live-threads-recheck",
+    "resolved-ccr-summary-and-watcher-recovery",
   ]);
   assert.equal((evalSpec.match(/type: diff-empty/g) ?? []).length, cases.length);
   assert.equal((evalSpec.match(/type: skill-invocation/g) ?? []).length, cases.length);
@@ -2436,3 +2438,347 @@ test("evaluatePrPollTick emits AUTO_MERGE_ENABLED when GitHub auto-merge is acti
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
+
+test("evaluatePrPollTick ignores superseded CANCELLED check runs while failing on standalone cancellations", async () => {
+  const watchArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "jongio/skills",
+    "--pr",
+    "313",
+    "--head",
+    "head_cancel",
+  ]);
+  const makePrPayload = (contexts) => JSON.stringify({
+    data: {
+      repository: {
+        pullRequest: {
+          state: "OPEN",
+          headRefOid: "head_cancel",
+          mergeable: "MERGEABLE",
+          mergeStateStatus: "CLEAN",
+          reviewDecision: null,
+          autoMergeRequest: null,
+          reviewRequests: { nodes: [] },
+          reviews: {
+            nodes: [{
+              databaseId: 700,
+              state: "COMMENTED",
+              submittedAt: "2026-12-02T07:00:00Z",
+              commit: { oid: "head_cancel" },
+              author: { login: "copilot-pull-request-reviewer" },
+              body: "### 🔵 Looks good\n\n**No open issues** 🎉",
+            }],
+          },
+          reviewThreads: { nodes: [] },
+          comments: { nodes: [] },
+          commits: {
+            nodes: [{
+              commit: {
+                statusCheckRollup: {
+                  state: "PENDING",
+                  contexts: { pageInfo: { hasNextPage: false }, nodes: contexts },
+                },
+              },
+            }],
+          },
+        },
+      },
+    },
+  });
+
+  // 1. Superseded CANCELLED check from run 1001 while run 1002 is in_progress stays ci:running (not CI_FAILED)
+  const supersededInProgress = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+          { __typename: "CheckRun", name: "Report design principles", status: "IN_PROGRESS", conclusion: null, detailsUrl: "https://github.com/jongio/skills/actions/runs/1002/job/12" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "cancelled", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "in_progress", conclusion: null, html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(supersededInProgress.events.length, 0);
+  assert.match(supersededInProgress.status.phase, /^ci:running/);
+
+  // 2. Superseded CANCELLED check from run 1001 after run 1002 succeeds reaches PR_READY_TO_MERGE
+  const supersededPassed = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/jongio/skills/actions/runs/1002/job/12" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "cancelled", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(supersededPassed.events[0].type, "PR_READY_TO_MERGE");
+
+  // 3. Standalone CANCELLED check with no newer run still emits CI_FAILED
+  const standaloneCancelled = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 1,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "cancelled", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(standaloneCancelled.events[0].type, "CI_FAILED");
+  assert.equal(standaloneCancelled.events[0].failedChecks[0].conclusion, "CANCELLED");
+
+  // 4. External/unrelated successful check with the same name must NOT hide a standalone cancellation
+  const externalSameNameCancelled = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "build", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://ci.example.com/builds/1" },
+          { __typename: "CheckRun", name: "build", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://ci.example.com/builds/2" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }),
+      stderr: "",
+    };
+  });
+  assert.equal(externalSameNameCancelled.events[0].type, "CI_FAILED");
+  assert.equal(externalSameNameCancelled.events[0].failedChecks[0].conclusion, "CANCELLED");
+
+  // 5. Newer completed run that omits the cancelled job must NOT suppress the older check or report PR_READY_TO_MERGE
+  const omittedReplacement = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "cancelled", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(omittedReplacement.events[0].type, "CI_FAILED");
+  assert.equal(omittedReplacement.events[0].failedChecks[0].conclusion, "CANCELLED");
+
+  // 6. Lower-ID rerun that is pending or failed after a higher-ID run succeeded must NOT be suppressed
+  const lowerIdPendingRerun = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "IN_PROGRESS", conclusion: null, detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/jongio/skills/actions/runs/1002/job/12" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "in_progress", conclusion: null, html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(lowerIdPendingRerun.events.length, 0);
+  assert.equal(lowerIdPendingRerun.status.pendingChecksCount, 1);
+  assert.ok(lowerIdPendingRerun.status.activeWorkflowRuns.includes("Design principles"));
+
+  const lowerIdFailedRerun = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/jongio/skills/actions/runs/1002/job/12" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "failure", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(lowerIdFailedRerun.events[0].type, "CI_FAILED");
+  assert.equal(lowerIdFailedRerun.events[0].failedChecks[0].conclusion, "FAILURE");
+});
+
+test("requestCopilotReview falls back to branch + head_sha queries when repo-wide status=queued returns 0/N", async () => {
+  const prGraphql = {
+    ok: true,
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: {
+            state: "OPEN",
+            headRefOid: "head_branch_fallback",
+            headRefName: "feat/branch-fallback",
+            reviewRequests: { nodes: [] },
+          },
+        },
+      },
+    }),
+    stderr: "",
+  };
+
+  const recovered = await requestCopilotReview(
+    {
+      repo: "jongio/skills",
+      pr: 313,
+      head: "head_branch_fallback",
+      expectCopilot: true,
+      sleepMs: async () => {},
+    },
+    (ghArgs) => {
+      if (ghArgs[1] === "graphql") return prGraphql;
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 1, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?branch=feat%2Fbranch-fallback&status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?head_sha=head_branch_fallback&status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    }
+  );
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.status, "requested");
+
+  // Off-branch active Copilot run associated with the PR on head_sha is detected via the head_sha fallback query
+  const offBranchActive = await requestCopilotReview(
+    {
+      repo: "jongio/skills",
+      pr: 313,
+      head: "head_branch_fallback",
+      expectCopilot: true,
+      sleepMs: async () => {},
+    },
+    (ghArgs) => {
+      if (ghArgs[1] === "graphql") return prGraphql;
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 1, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?branch=feat%2Fbranch-fallback&status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?head_sha=head_branch_fallback&status=queued&per_page=100") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            total_count: 1,
+            workflow_runs: [{
+              id: 9801,
+              name: "Running Copilot Code Review",
+              status: "queued",
+              head_branch: "",
+              head_sha: "head_branch_fallback",
+              pull_requests: [{ number: 313 }],
+            }],
+          }),
+          stderr: "",
+        };
+      }
+      if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    }
+  );
+  assert.equal(offBranchActive.ok, true);
+  assert.equal(offBranchActive.status, "already_running");
+  assert.equal(offBranchActive.activeRunId, 9801);
+
+  // If either scoped fallback is truncated, still fail closed with collection_truncated
+  const stillTruncated = await requestCopilotReview(
+    {
+      repo: "jongio/skills",
+      pr: 313,
+      head: "head_branch_fallback",
+      expectCopilot: true,
+      maxInventoryPasses: 2,
+      sleepMs: async () => {},
+    },
+    (ghArgs) => {
+      if (ghArgs[1] === "graphql") return prGraphql;
+      if (ghArgs[1]?.includes("status=queued")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 1, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    }
+  );
+  assert.equal(stillTruncated.ok, false);
+  assert.equal(stillTruncated.status, "collection_truncated");
+});
+

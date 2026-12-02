@@ -221,6 +221,64 @@ test("status summaries cannot hide unlinked evidence or prove an inline concern 
   }
 });
 
+test("Copilot What changed in this PR summary and New/Existing tags do not fabricate body findings after inline threads resolve", () => {
+  const ccrBody = [
+    "<!-- ccr-overview-v2 -->",
+    "### 🟡 Changes recommended",
+    "<details open>",
+    "<summary><strong>2 open issues</strong></summary>",
+    "- <picture><img alt=\"High\" /></picture> [Fix preview read](https://github.com/example/repo/pull/1#discussion_r42) · New",
+    "- <picture><img alt=\"High\" /></picture> [Fix test paths](https://github.com/example/repo/pull/1#discussion_r43) · Existing",
+    "</details>",
+    "<details>",
+    "<summary><strong>What changed in this PR</strong></summary>",
+    "Summary of changed files.",
+    "| File | Description |",
+    "| --- | --- |",
+    "| a.ts | Updated logic |",
+    "</details>",
+    "<sub>Review effort: Balanced</sub>",
+  ].join("\n");
+  assert.deepEqual(extractBodyOnlyFindings([review(100, ccrBody)], [], "current-head", new Set([42, 43])), []);
+  // Still detects real unlinked prose alongside the summary block
+  const withProse = ccrBody.replace("### 🟡 Changes recommended", "### 🟡 Changes recommended\n\nUnlinked race condition in worker teardown.");
+  const proseFindings = extractBodyOnlyFindings([review(100, withProse)], [], "current-head", new Set([42, 43]));
+  assert.equal(proseFindings.length, 1);
+  assert.match(proseFindings[0].unsettledConcerns[0], /Unlinked race condition/);
+
+  // Human reviews with the same <details> summary heading are NOT stripped
+  const humanSummary = "<details><summary><strong>What changed in this PR</strong></summary>\nPlease check the retry loop edge case.\n</details>";
+  const humanFindings = extractBodyOnlyFindings(
+    [review(101, humanSummary, { author: { login: "alice" } })],
+    [],
+    "current-head",
+  );
+  assert.equal(humanFindings.length, 1);
+  assert.match(humanFindings[0].unsettledConcerns[0], /retry loop edge case/);
+
+  // Multiline <picture> match must NOT span across bullets and erase independent evidence from an earlier bullet
+  const multiBullet = [
+    "- <picture><img alt=\"High\" /></picture> [Fix preview read](https://github.com/example/repo/pull/1#discussion_r42) Still drops cleared scope marker.",
+    "- <picture><img alt=\"High\" /></picture> [Fix test paths](https://github.com/example/repo/pull/1#discussion_r43) · New",
+  ].join("\n");
+  const multiBulletFindings = extractBodyOnlyFindings([review(102, multiBullet)], [], "current-head", new Set([42, 43]));
+  assert.equal(multiBulletFindings.length, 1);
+  assert.match(multiBulletFindings[0].unsettledConcerns[0], /Still drops cleared scope marker/);
+
+  // Nested actionable <details> card inside a Copilot "What changed in this PR" block must NOT be stripped
+  const nestedDetailsBody = [
+    "<details>",
+    "<summary><strong>What changed in this PR</strong></summary>",
+    "<details><summary>Unresolved nested concern</summary>",
+    "Nested body-only evidence that must remain blocking.",
+    "</details>",
+    "</details>",
+  ].join("\n");
+  const nestedDetailsFindings = extractBodyOnlyFindings([review(103, nestedDetailsBody)], [], "current-head");
+  assert.equal(nestedDetailsFindings.length, 1);
+  assert.match(nestedDetailsFindings[0].unsettledConcerns.join("\n"), /Unresolved nested concern/);
+});
+
 test("the production poll honors edited consolidated dispositions without waiving later feedback", async () => {
   const args = parsePrWatchArgs(["once", "--repo", "example/repo", "--pr", "1", "--head", "current-head", "--since-comment-id", "500"]);
   const body = summary("Check retained evidence before adopting journals.");
