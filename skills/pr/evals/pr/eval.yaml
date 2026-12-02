@@ -11,6 +11,7 @@ defaults:
   runs: 1
   timeout: 10m
   executor: copilot-sdk
+  judge_model: gpt-6.1-terra
 
 scoring:
   weights:

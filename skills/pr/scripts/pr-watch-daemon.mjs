@@ -275,17 +275,19 @@ export function isErroredCopilotReview(review) {
   return Boolean(review && typeof review.body === "string" && ERRORED_COPILOT_REVIEW_RE.test(review.body));
 }
 
-function extractBodyConcerns(body, resolvedCommentIds = new Set()) {
+function extractBodyConcerns(body, resolvedCommentIds = new Set(), options = {}) {
+  const { isCopilotReview = false } = options;
   const concerns = [];
-  const source = body
-    .replace(
-      /<details>\s*<summary>\s*<strong>\s*What changed in this PR\s*<\/strong>\s*<\/summary>(?:(?!#discussion_r\d+)[\s\S])*?<\/details>/gi,
-      ""
-    )
-    .replace(
-      /<summary>\s*<strong>\s*\d+\s+(?:open issues?|resolved since last review)\s*<\/strong>\s*<\/summary>/gi,
-      ""
-    );
+  const withoutCopilotSummary = isCopilotReview
+    ? body.replace(
+        /<details>\s*<summary>\s*<strong>\s*What changed in this PR\s*<\/strong>\s*<\/summary>(?:(?!#discussion_r\d+)[\s\S])*?<\/details>/gi,
+        ""
+      )
+    : body;
+  const source = withoutCopilotSummary.replace(
+    /<summary>\s*<strong>\s*\d+\s+(?:open issues?|resolved since last review)\s*<\/strong>\s*<\/summary>/gi,
+    ""
+  );
   const cards = [];
   const parents = [];
   const residual = [];
@@ -358,8 +360,8 @@ function extractBodyConcerns(body, resolvedCommentIds = new Set()) {
     const residualProse = bodyWithoutStatusSummaries
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<\/?details[^>]*>/gi, "")
-      .replace(/^[ \t]*[-*][ \t]*(?:<picture>[\s\S]*?<\/picture>[ \t]*)?\[[^\[\]\r\n]+\]\(https:\/\/github\.com\/[^)\s]+#discussion_r\d+\)(?:[ \t]*·[ \t]*(?:New|Existing|Resolved))?[ \t]*$/gm, "")
-      .replace(/^[ \t]*[-*][ \t]*(?:<picture>[\s\S]*?<\/picture>[ \t]*)?\[[^\[\]\r\n]+\]\(https:\/\/github\.com\/[^)\s]+#discussion_r\d+\)[ \t]*/gm, "")
+      .replace(/^[ \t]*[-*][ \t]*(?:<picture>[^\r\n]*?<\/picture>[ \t]*)?\[[^\[\]\r\n]+\]\(https:\/\/github\.com\/[^)\s]+#discussion_r\d+\)(?:[ \t]*·[ \t]*(?:New|Existing|Resolved))?[ \t]*$/gm, "")
+      .replace(/^[ \t]*[-*][ \t]*(?:<picture>[^\r\n]*?<\/picture>[ \t]*)?\[[^\[\]\r\n]+\]\(https:\/\/github\.com\/[^)\s]+#discussion_r\d+\)[ \t]*/gm, "")
       .replace(/^#{1,6}\s+.+$/gm, "")
       .replace(/\*\*No open issues\*\*\s*(?:🎉)?/gi, "")
       .replace(/<sub>[\s\S]*?<\/sub>/gi, "")
@@ -421,7 +423,9 @@ export function extractBodyOnlyFindings(
     const reviewSubmittedMs = review.submittedAt ? Date.parse(review.submittedAt) : NaN;
     const headlineMatch = body.match(/^###\s+.+$/m);
     const headline = headlineMatch ? headlineMatch[0].trim() : review.state;
-    const concerns = extractBodyConcerns(body, resolvedCommentIds);
+    const concerns = extractBodyConcerns(body, resolvedCommentIds, {
+      isCopilotReview: isCopilotBotLogin(login),
+    });
     if (concerns.length === 0 && isActiveChangesRequested) {
       concerns.push({ text: headline, key: `decision:${reviewId}` });
     }
@@ -1782,19 +1786,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     }
   }
 
-  const activeOrPassingCheckNames = new Set();
-  for (const ctx of contexts) {
-    if (ctx.__typename !== "CheckRun") continue;
-    const runIdMatch = typeof ctx.detailsUrl === "string" ? ctx.detailsUrl.match(/\/actions\/runs\/(\d+)/) : null;
-    if (runIdMatch && supersededRunIds.has(runIdMatch[1])) continue;
-    if (
-      ctx.status !== "COMPLETED" ||
-      (ctx.conclusion && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(ctx.conclusion))
-    ) {
-      activeOrPassingCheckNames.add(ctx.name);
-    }
-  }
-
   for (const ctx of contexts) {
     if (ctx.__typename === "CheckRun") {
       const runIdMatch = typeof ctx.detailsUrl === "string" ? ctx.detailsUrl.match(/\/actions\/runs\/(\d+)/) : null;
@@ -1807,9 +1798,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         ctx.conclusion &&
         !["SUCCESS", "SKIPPED", "NEUTRAL"].includes(ctx.conclusion)
       ) {
-        if (ctx.conclusion === "CANCELLED" && activeOrPassingCheckNames.has(ctx.name)) {
-          continue;
-        }
         failedChecks.push({ name: ctx.name, conclusion: ctx.conclusion, url: ctx.detailsUrl });
       }
     } else if (ctx.__typename === "StatusContext") {

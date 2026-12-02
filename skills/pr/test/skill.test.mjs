@@ -2564,6 +2564,27 @@ test("evaluatePrPollTick ignores superseded CANCELLED check runs while failing o
   });
   assert.equal(standaloneCancelled.events[0].type, "CI_FAILED");
   assert.equal(standaloneCancelled.events[0].failedChecks[0].conclusion, "CANCELLED");
+
+  // 4. External/unrelated successful check with the same name must NOT hide a standalone cancellation
+  const externalSameNameCancelled = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "build", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://ci.example.com/builds/1" },
+          { __typename: "CheckRun", name: "build", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://ci.example.com/builds/2" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }),
+      stderr: "",
+    };
+  });
+  assert.equal(externalSameNameCancelled.events[0].type, "CI_FAILED");
+  assert.equal(externalSameNameCancelled.events[0].failedChecks[0].conclusion, "CANCELLED");
 });
 
 test("requestCopilotReview falls back to branch-scoped query when repo-wide status=queued returns 0/N", async () => {
