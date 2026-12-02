@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.4.0"
+      "version": "2.5.0"
     },
     {
       "name": "statuslines",
@@ -90,7 +90,7 @@
       "name": "pr",
       "source": "./skills/pr",
       "description": "A concise checklist workflow for taking changes from local commit and preflight checks through PR submission, review resolution, CI monitoring, and merge.",
-      "version": "1.2.1"
+      "version": "1.2.2"
     },
     {
       "name": "go",
@@ -180,7 +180,7 @@
       "name": "ready",
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     }
   ]
 }

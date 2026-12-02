@@ -3,6 +3,8 @@ param(
 	[string[]]$Platform,
 	[switch]$CleanOnly,
 	[switch]$CleanShared,
+	[switch]$InstallGlobalRules,
+	[switch]$RemoveGlobalRules,
 	[switch]$DryRun,
 	[switch]$Json,
 	[switch]$Help
@@ -18,6 +20,8 @@ if ($Platform) {
 }
 if ($CleanOnly) { $forwardArgs += '--clean-only' }
 if ($CleanShared) { $forwardArgs += '--clean-shared' }
+if ($InstallGlobalRules) { $forwardArgs += '--install-global-rules' }
+if ($RemoveGlobalRules) { $forwardArgs += '--remove-global-rules' }
 if ($DryRun) { $forwardArgs += '--dry-run' }
 if ($Json) { $forwardArgs += '--json' }
 if ($Help) { $forwardArgs += '--help' }

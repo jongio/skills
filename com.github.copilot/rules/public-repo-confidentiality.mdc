@@ -1,0 +1,43 @@
+---
+description: Never reference private repositories or leak private details in public repositories
+alwaysApply: true
+---
+
+# Public repository confidentiality
+
+Apply these rules whenever working in a public repository, or whenever target
+repository visibility cannot be verified (fail closed).
+
+- **Never reference private repositories in public repositories:** Do not
+  mention, link, or copy private repository names, private `owner/repo` slugs,
+  private URLs, private PR or issue numbers (including cross-repo `#N`
+  references), internal project identifiers, or private commit details anywhere
+  in a public repository - including PR titles and descriptions, issues, issue
+  or review comments, commit messages, branch names, source code, documentation,
+  tests, and fixtures.
+- **Never leak personal workstation paths or private data:** Do not include
+  personal home-directory paths (for example Windows, macOS, or Linux user home
+  paths) or private credentials in public files, commits, or GitHub posts.
+- **Use neutral synthetic placeholders:** When an example, test, or fixture needs
+  a repository, org, or team name, use neutral placeholders such as
+  `example-org/sample-repo` or `sample-team`.
+- **Keep private context local:** When a session spans both private and public
+  repositories, keep private repository names and findings strictly in local
+  session output and never carry them into public commits or GitHub writes.
+
+## Before posting publicly
+
+Run this check before every public write (`gh pr create`, `gh pr edit`,
+`gh pr comment`, `gh issue create`, `gh issue comment`, review replies,
+`git commit`, `git push`, or equivalent native PR, issue, and comment tools):
+
+1. **Verify visibility first:** Check the target repository visibility (for
+   example `gh repo view --json visibility`). Treat public or unknown
+   visibility as public.
+2. **Inspect the exact outgoing content:** Review the branch name, commit
+   messages, diff, PR or issue title and body, and comment text for any private
+   repository names, private URLs, cross-repo `#N` links to private repos,
+   internal identifiers, or personal home-directory paths.
+3. **Redact before publishing:** Remove or replace any private or unverified
+   reference before committing, pushing, or posting. If you cannot verify that
+   a referenced repository is public, omit the reference.

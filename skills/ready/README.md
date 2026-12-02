@@ -28,7 +28,7 @@ repository's own targeted checks, and looks for:
 - unhandled boundaries, failures and affected consumers
 - weakened, skipped or self-confirming tests
 - debug output, stray TODOs, dead scaffolding, unrelated edits and artifacts
-- secrets and personal paths, reported by location and kind only
+- secrets, private repo references in public repos, and personal paths, reported by location and kind only
 - missing docs, versions or other surfaces the repository keeps in sync
 - an incomplete or mixed commit set
 
