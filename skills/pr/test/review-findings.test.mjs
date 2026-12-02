@@ -264,6 +264,19 @@ test("Copilot What changed in this PR summary and New/Existing tags do not fabri
   const multiBulletFindings = extractBodyOnlyFindings([review(102, multiBullet)], [], "current-head", new Set([42, 43]));
   assert.equal(multiBulletFindings.length, 1);
   assert.match(multiBulletFindings[0].unsettledConcerns[0], /Still drops cleared scope marker/);
+
+  // Nested actionable <details> card inside a Copilot "What changed in this PR" block must NOT be stripped
+  const nestedDetailsBody = [
+    "<details>",
+    "<summary><strong>What changed in this PR</strong></summary>",
+    "<details><summary>Unresolved nested concern</summary>",
+    "Nested body-only evidence that must remain blocking.",
+    "</details>",
+    "</details>",
+  ].join("\n");
+  const nestedDetailsFindings = extractBodyOnlyFindings([review(103, nestedDetailsBody)], [], "current-head");
+  assert.equal(nestedDetailsFindings.length, 1);
+  assert.match(nestedDetailsFindings[0].unsettledConcerns.join("\n"), /Unresolved nested concern/);
 });
 
 test("the production poll honors edited consolidated dispositions without waiving later feedback", async () => {

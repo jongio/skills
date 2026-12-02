@@ -280,7 +280,7 @@ function extractBodyConcerns(body, resolvedCommentIds = new Set(), options = {})
   const concerns = [];
   const withoutCopilotSummary = isCopilotReview
     ? body.replace(
-        /<details>\s*<summary>\s*<strong>\s*What changed in this PR\s*<\/strong>\s*<\/summary>(?:(?!#discussion_r\d+)[\s\S])*?<\/details>/gi,
+        /<details>\s*<summary>\s*<strong>\s*What changed in this PR\s*<\/strong>\s*<\/summary>(?:(?!#discussion_r\d+|<details\b)[\s\S])*?<\/details>/gi,
         ""
       )
     : body;
@@ -1766,7 +1766,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
 
   const cancelledCopilotRunIds = [];
   const latestByWorkflowKey = new Map();
-  const supersededEntries = [];
+  const nonCopilotRuns = [];
   for (const run of runsData.workflow_runs) {
     if (/Copilot Code Review/i.test(run.name || "")) {
       if (run.status !== "completed") {
@@ -1791,20 +1791,24 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       continue;
     }
     const wfKey = `${run.workflow_id ?? run.path ?? run.name ?? "wf"}::${run.event ?? ""}::${run.head_branch ?? ""}`;
+    nonCopilotRuns.push({ run, wfKey });
     const prev = latestByWorkflowKey.get(wfKey);
     if (!prev || (run.id ?? 0) > (prev.id ?? 0)) {
-      if (prev?.id) supersededEntries.push({ oldId: String(prev.id), wfKey });
       latestByWorkflowKey.set(wfKey, run);
-    } else if (run.id) {
-      supersededEntries.push({ oldId: String(run.id), wfKey });
     }
   }
 
   const supersededByLatestRun = new Map();
-  for (const { oldId, wfKey } of supersededEntries) {
+  for (const { run, wfKey } of nonCopilotRuns) {
     const latestRun = latestByWorkflowKey.get(wfKey);
-    if (latestRun?.id && String(latestRun.id) !== oldId) {
-      supersededByLatestRun.set(oldId, latestRun);
+    if (
+      run.id &&
+      latestRun?.id &&
+      String(latestRun.id) !== String(run.id) &&
+      run.status === "completed" &&
+      String(run.conclusion || "").toLowerCase() === "cancelled"
+    ) {
+      supersededByLatestRun.set(String(run.id), latestRun);
     }
   }
 
@@ -1825,6 +1829,8 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       const supersedingRun = runIdMatch ? supersededByLatestRun.get(runIdMatch[1]) : undefined;
       if (
         supersedingRun &&
+        ctx.status === "COMPLETED" &&
+        ctx.conclusion === "CANCELLED" &&
         (supersedingRun.status !== "completed" ||
           checkNamesByRunId.get(String(supersedingRun.id))?.has(ctx.name))
       ) {
@@ -1850,6 +1856,14 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   }
 
   const actionRequiredRuns = [];
+  const latestRunIds = new Set(
+    [...latestByWorkflowKey.values()].filter((r) => r?.id != null).map((r) => String(r.id))
+  );
+  for (const { run } of nonCopilotRuns) {
+    if (run.status !== "completed" && (!run.id || !latestRunIds.has(String(run.id)))) {
+      activeWorkflowRuns.push(run.name || "workflow");
+    }
+  }
   for (const run of latestByWorkflowKey.values()) {
     if (run.status !== "completed") {
       activeWorkflowRuns.push(run.name || "workflow");

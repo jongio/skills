@@ -2611,6 +2611,60 @@ test("evaluatePrPollTick ignores superseded CANCELLED check runs while failing o
   });
   assert.equal(omittedReplacement.events[0].type, "CI_FAILED");
   assert.equal(omittedReplacement.events[0].failedChecks[0].conclusion, "CANCELLED");
+
+  // 6. Lower-ID rerun that is pending or failed after a higher-ID run succeeded must NOT be suppressed
+  const lowerIdPendingRerun = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "IN_PROGRESS", conclusion: null, detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/jongio/skills/actions/runs/1002/job/12" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "in_progress", conclusion: null, html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(lowerIdPendingRerun.events.length, 0);
+  assert.equal(lowerIdPendingRerun.status.pendingChecksCount, 1);
+  assert.ok(lowerIdPendingRerun.status.activeWorkflowRuns.includes("Design principles"));
+
+  const lowerIdFailedRerun = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/jongio/skills/actions/runs/1002/job/12" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "failure", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(lowerIdFailedRerun.events[0].type, "CI_FAILED");
+  assert.equal(lowerIdFailedRerun.events[0].failedChecks[0].conclusion, "FAILURE");
 });
 
 test("requestCopilotReview falls back to branch + head_sha queries when repo-wide status=queued returns 0/N", async () => {
