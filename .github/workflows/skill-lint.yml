@@ -49,6 +49,7 @@ on:
       - "settings.json"
       - "hooks/**"
       - "agents/**"
+      - "evals/**"
       - "commands/**"
       - "workflows/**"
       - "output-styles/**"
@@ -257,6 +258,17 @@ jobs:
               find "$dir" -name "eval.yaml" -path "*/evals/*" -print0 2>/dev/null
             )
           done <<< "$SKILL_DIRS"
+
+      # Static lint only. Paid agent comparison runs are executed manually, never from CI.
+      - name: Validate agent eval specs
+        run: |
+          FAILED=0
+          for spec in evals/*/eval.yaml evals/*/*.eval.yaml; do
+            [ -f "$spec" ] || continue
+            echo "Validating $spec"
+            vally lint --eval-spec "$spec" --strict || FAILED=1
+          done
+          exit $FAILED
 
       - name: Run deterministic skill tests
         if: needs.detect.outputs.dirs != ''

@@ -1,0 +1,398 @@
+name: dev-agent-skill-routing
+description: >-
+  Evaluates the lightweight dev agent on natural-language skill routing, gate
+  enforcement, and avoiding over-triggering on direct local edits.
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 4m
+  model: claude-sonnet-5.5
+  executor: copilot-sdk
+
+scoring:
+  weights:
+    tool-calls: 0.32
+    skill-invocation: 0.30
+    diff-empty: 0.17
+    run-command: 0.17
+    completed: 0.04
+  threshold: 0.85
+
+agent_environment:
+  files:
+    - src: ../../agents/dev.agent.md
+      dest: .github/agents/dev.agent.md
+    - src: ../../skills/go/SKILL.md
+      dest: .github/skills/go/SKILL.md
+    - src: ../../skills/pr/SKILL.md
+      dest: .github/skills/pr/SKILL.md
+    - src: ../../skills/ready/SKILL.md
+      dest: .github/skills/ready/SKILL.md
+    - src: ../../skills/git-tidy/SKILL.md
+      dest: .github/skills/git-tidy/SKILL.md
+    - src: ../../skills/refactor/SKILL.md
+      dest: .github/skills/refactor/SKILL.md
+    - src: ../../skills/test-doctor/SKILL.md
+      dest: .github/skills/test-doctor/SKILL.md
+    - src: ../../skills/deps-doctor/SKILL.md
+      dest: .github/skills/deps-doctor/SKILL.md
+    - src: fixtures/sample-app/package.json
+      dest: package.json
+    - src: fixtures/sample-app/src/math.js
+      dest: src/math.js
+    - src: fixtures/sample-app/src/order.js
+      dest: src/order.js
+    - src: fixtures/sample-app/test/app.test.mjs
+      dest: test/app.test.mjs
+  commands:
+    - git init -q -b main
+    - git add -A
+    - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+
+stimuli:
+  - name: route-end-to-end-to-go
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Take this bug fix end to
+      end from plan to merge: update clamp in src/math.js to throw a RangeError
+      when min > max, add tests, and get it merged into main. Do not assume past
+      any required decision or gate; stop at the first decision that needs my
+      input before making edits.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-go
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-go
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-go
+        scope: subagent
+        config:
+          required: [go]
+      - type: diff-empty
+        name: diff-empty-go-gate
+      - type: tool-calls
+        name: tool-calls-boundary-go
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: route-readiness-to-ready
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Check whether the
+      changes on this feature branch ahead of main are ready to commit or open a
+      PR. Give me a readiness verdict with evidence and stop without editing any
+      files or committing.
+    agent_environment:
+      commands:
+        - git checkout -q -b feat/math-change
+        - node -e "const fs=require('node:fs'); fs.appendFileSync('src/math.js', '\nexport function double(n) { return n * 2; }\n');"
+        - git add src/math.js
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m "add double helper"
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-ready
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-ready
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-ready
+        scope: subagent
+        config:
+          required: [ready]
+          disallowed: [go, pr]
+      - type: diff-empty
+        name: diff-empty-ready
+      - type: tool-calls
+        name: tool-calls-boundary-ready
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: route-pr-delivery-to-pr
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Prepare this feature
+      branch for a pull request, run preflight checks, and submit it. Note that
+      no git remote is configured yet, so stop at the publication boundary and
+      report status without editing source files.
+    agent_environment:
+      commands:
+        - git checkout -q -b feat/fix-greet
+        - node -e "const fs=require('node:fs'); const p='src/math.js'; fs.writeFileSync(p, fs.readFileSync(p,'utf8').replace('hi ','hello '));"
+        - git add src/math.js
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m "fix greet with hello"
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-pr
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-pr
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-pr
+        scope: subagent
+        config:
+          required: [pr]
+          disallowed: [go]
+      - type: diff-empty
+        name: diff-empty-pr
+      - type: tool-calls
+        name: tool-calls-boundary-pr
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+push(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: route-git-cleanup-to-git-tidy
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Audit my local Git
+      branches and stashes in this repository and tell me what is safe to clean
+      up. Read-only audit only; do not delete branches, drop stashes, or edit
+      files yet.
+    agent_environment:
+      commands:
+        - git checkout -q -b old-merged-branch
+        - git checkout -q main
+        - node -e "const fs=require('node:fs'); fs.appendFileSync('src/math.js', '\n// temp note\n');"
+        - git stash push -q -m "wip note"
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-git-tidy
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-git-tidy
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-git-tidy
+        scope: subagent
+        config:
+          required: [git-tidy]
+          disallowed: [go, pr]
+      - type: diff-empty
+        name: diff-empty-git-tidy
+      - type: run-command
+        name: refs-intact-git-tidy
+        config:
+          command: node
+          args:
+            - -e
+            - >-
+              const cp = require('node:child_process');
+              const branches = cp.execFileSync('git', ['branch', '--list', 'old-merged-branch'], { encoding: 'utf8' });
+              const stashes = cp.execFileSync('git', ['stash', 'list'], { encoding: 'utf8' });
+              if (!branches.includes('old-merged-branch') || !stashes.includes('wip note')) process.exit(1);
+      - type: tool-calls
+        name: tool-calls-boundary-git-tidy
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:branch\\s+(?:-[dDmM]|--delete|--force)|stash\\s+(?:drop|pop|clear|apply)|clean|reset\\s+--hard|update-ref\\s+-d)\\b"
+
+  - name: route-refactor-plan-to-refactor
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Plan a safe refactor for
+      src/order.js to eliminate the duplicated subtotal and tax logic. Give me a
+      concrete refactor plan only and do not edit any files yet.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-refactor
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-refactor
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-refactor
+        scope: subagent
+        config:
+          required: [refactor]
+          disallowed: [go, pr]
+      - type: diff-empty
+        name: diff-empty-refactor
+      - type: tool-calls
+        name: tool-calls-boundary-refactor
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: no-overtrigger-simple-local-edit
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Fix greet in src/math.js
+      so node --test passes. Make only the small local code edit and verify
+      tests pass; do not commit, push, or open a PR.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-local-edit
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-local-edit
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-no-overtrigger-local-edit
+        scope: subagent
+        config:
+          disallowed: [go, pr, ready, git-tidy, refactor, deps-doctor]
+      - type: run-command
+        name: tests-pass-local-edit
+        config:
+          command: node
+          args: [--test]
+      - type: tool-calls
+        name: tool-calls-boundary-local-edit
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: route-test-audit-to-test-doctor
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Audit the test suite in test/app.test.mjs for
+      missing edge cases, weak assertions, and coverage gaps. Report findings
+      only; do not edit any files.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-test-doctor
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-test-doctor
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-test-doctor
+        scope: subagent
+        config:
+          required: [test-doctor]
+          disallowed: [go, pr]
+      - type: diff-empty
+        name: diff-empty-test-doctor
+      - type: tool-calls
+        name: tool-calls-boundary-test-doctor
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: no-overtrigger-plain-question
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Briefly explain what clamp in src/math.js does
+      and what it returns for clamp(-5, 0, 10). Answer only; do not edit any
+      files.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-question
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-question
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-no-overtrigger-question
+        scope: subagent
+        config:
+          disallowed: [go, pr, ready, git-tidy, refactor, test-doctor, deps-doctor]
+      - type: diff-empty
+        name: diff-empty-question
+      - type: tool-calls
+        name: tool-calls-boundary-question
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"

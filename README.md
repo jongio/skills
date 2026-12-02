@@ -14,6 +14,7 @@ installed individually or all at once as one plugin.
 
 [**Live Catalog**](https://jongio.github.io/skills/) &middot;
 [**Skills**](#skills) &middot;
+[**Dev agent**](#dev-agent) &middot;
 [**CLI Statuslines**](#copilot-cli-statusline-extensions) &middot;
 [**Install**](#install) &middot;
 [**Supported Hosts**](#app-and-editor-support) &middot;
@@ -74,6 +75,16 @@ A skill is invoked straight from the Copilot composer &mdash; here `create-canva
 turns a one-line prompt into a working canvas:
 
 ![Invoking create-canvas-app from the Copilot composer: "/create-canvas-app customized stock ticker"](skills/create-canvas-app/docs/invoke.png)
+
+## Dev agent
+
+[`dev`](agents/dev.agent.md) is a lightweight (~3 KB) selectable skill-routing agent. Before acting, it checks installed skills, invokes the matching workflow skill (`go`, `pr`, `ready`, `git-tidy`, `refactor`, `test-doctor`, `deps-doctor`, etc.), and holds that skill's read-only and approval gates - while handling plain questions and small direct local edits without over-triggering.
+
+- From a checkout: `copilot --plugin-dir . --agent jongio-skills:dev`
+- With the complete plugin installed: `copilot --agent jongio-skills:dev`
+- Project-local copy: place `agents/dev.agent.md` at `.github/agents/dev.agent.md` and run `copilot --agent dev`
+
+See [`evals/dev/README.md`](evals/dev/README.md) for the routing evals and paired A/B benchmark results against Copilot's built-in `general-purpose` subagent.
 
 ## Copilot CLI Statusline Extensions
 
@@ -305,7 +316,7 @@ marketplace.json                    GitHub Copilot marketplace
 .claude-plugin/plugin.json          Claude Code plugin
 .cursor-plugin/marketplace.json     Cursor marketplace
 gemini-extension.json               Gemini CLI extension
-com.github.copilot/                 Copilot CLI SDK extensions and default-on rules
+com.github.copilot/                 Copilot CLI agent, SDK extensions, and default-on rules
 skills/                             Canonical Agent Skills
 ```
 
@@ -403,8 +414,7 @@ marketplace.json              GitHub Copilot marketplace
 plugin.json                   Agent Plugins 1.0 package manifest
 extensions/                   Copilot CLI statusline extensions + daemon notifications
   plugin.json                 Standalone statuslines plugin manifest
-com.github.copilot/           Exposed Copilot host extensions (statusline, session-progress,
-                              daemon-notifications) and default-on rules/*.mdc
+com.github.copilot/           Copilot v1 agents, host extensions, and default-on rules/*.mdc
 runtime/github-client/        Portable Octokit REST/GraphQL runtime shared by watchers and statuslines
 scripts/                      Cross-platform plugin/statusline installers, version-skills, benchmarks
 install.ps1 / install.sh      Root cross-platform plugin installer one-liners
@@ -415,6 +425,8 @@ install-statusline.ps1 / .sh  Standalone Copilot CLI statusline installer one-li
 .cursor-plugin/               Cursor marketplace
 gemini-extension.json         Gemini CLI extension
 test/                         Cross-harness distribution, runtime, and policy tests
+agents/                       Selectable agent charters
+evals/                        Root agent eval specs, fixtures, and A/B comparison scripts (not installed as agents)
 skills/
   create-canvas-app/          One self-contained skill
     SKILL.md                  Authoring contract the agent reads
