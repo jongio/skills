@@ -74,9 +74,20 @@ support never blocks delivery.
    each push without waiting for CI. Read
    [review and monitoring rules](references/review-and-monitoring.md) before
    requesting, monitoring, or responding to reviews.
-6. **Monitor.** Use the PR watcher and the same reference for review inventory,
-   CI repair, feedback, and current-head verification. Keep checks and reviews
-   pinned to the full PR head. Stop on unresolved findings or missing evidence.
+6. **Monitor.** Use the PR watcher (`--expected-reviewers` retaining prior human
+   reviewers) and the same reference for review inventory, CI repair, feedback,
+   and current-head verification. Keep checks and reviews pinned to the full PR
+   head. GitHub removes a requested reviewer from `reviewRequests` the instant
+   they submit a `COMMENTED` or `CHANGES_REQUESTED` review: never treat empty
+   `reviewRequests` or `CLEAN` mergeability as proof feedback is clear; always
+   re-fetch paginated `reviews` and `reviewThreads` before prompting for merge
+   approval or pausing, and never downgrade to partial polling if the watcher
+   exits early. Treat superseded `CANCELLED` check runs (replaced by a newer
+   run on the same head) as non-blocking, and treat Copilot's informational
+   "What changed in this PR" block and resolved inline links (including
+   `· New`/`· Existing` tags) as settled while auditing and explicitly
+   dispositioning any unlinked prose warning citing its review ID. Stop on
+   unresolved findings or missing evidence.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an
    explicit user request or a validated `go` or `repo-maintain` handoff
    (`"autoMerge": true`) with its authorization source; a later explicit user
