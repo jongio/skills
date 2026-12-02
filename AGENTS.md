@@ -17,6 +17,13 @@
 - **Snapshot parity:** Keep `skills/create-skill` and `skills/create-skills-repo/templates/repository/skills/create-skill` byte-identical (excluding `node_modules` and `vally-results`). Keep `compose.mjs` byte-identical across all four `extensions/*-statusline/` packages, and re-sync vendored Canvas Kit consumers via `node skills/create-canvas-app/scripts/sync-kit.mjs` whenever `skills/create-canvas-app/kit/` changes.
 - **Locked Vally & Evaluation Guards:** Install Vally from `.github/tools/vally` with `npm ci --prefix .github/tools/vally --ignore-scripts`. Every mandatory behavioral grader in `eval.yaml` must have a resolved name starting with `skill-invocation`, `diff-empty`, or `tool-calls`, and `scoring.weights` must be decisive so failing any mandatory guard drops the weighted trial score below `scoring.threshold`.
 
+## Agents
+
+- **Allowlist:** `agents/` holds only reviewed `*.agent.md` files, currently `dev.agent.md`, pinned by an exact list in `test/distribution-manifests.test.mjs`. Keep frontmatter to `name` and `description` only (no `tools`, hooks, `mcpServers`, or `permissionMode`), and keep `dev.agent.md` nimble (under the size cap in `test/dev-agent.test.mjs`).
+- **Copilot v1 distribution:** Edit `agents/dev.agent.md`, then copy it byte-for-byte to `com.github.copilot/agents/dev.agent.md`. The aggregate plugin declares the v1 schema so Copilot CLI reads `com.github.copilot/agents/`.
+- **Evals live in `evals/`:** Agent eval specs and fixtures live under `evals/` (Vally's default evals directory), outside both agent directories so plugin hosts never register them as agents. Never hand-edit `evals/dev/comparison.eval.yaml`; regenerate it with `node evals/dev/scripts/build-comparison.mjs`.
+- **Cost boundary:** CI lints agent eval specs statically only; paid A/B runs are executed manually.
+
 ## Validation
 
 - Root manifest, workflow, runtime, and parity suite:
@@ -27,4 +34,5 @@
   ```sh
   .github/tools/vally/node_modules/.bin/vally lint skills/<skill-id>
   .github/tools/vally/node_modules/.bin/vally lint --eval-spec skills/<skill-id>/evals/<skill-id>/eval.yaml --strict
+  .github/tools/vally/node_modules/.bin/vally lint --eval-spec evals/dev/eval.yaml --strict
   ```

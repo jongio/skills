@@ -592,6 +592,21 @@ test("repo-ready remains self-contained when installed individually", async (t) 
   });
 });
 
+test("Copilot v1 ships only the reviewed agent and matches its evaluated charter", async () => {
+  for (const dir of ["agents", path.join("com.github.copilot", "agents")]) {
+    assert.deepEqual(
+      await readdir(path.join(root, dir)),
+      ["dev.agent.md"],
+      `${dir}: a new agent requires a review and an explicit allowlist update`,
+    );
+  }
+  assert.deepEqual(
+    await readFile(path.join(root, "com.github.copilot", "agents", "dev.agent.md")),
+    await readFile(path.join(root, "agents", "dev.agent.md")),
+    "refresh the Copilot v1 copy from the canonical charter",
+  );
+});
+
 test("portable package cannot gain implicit executable components", async () => {
   for (const implicitPath of [
     "mcp.json",
@@ -599,7 +614,6 @@ test("portable package cannot gain implicit executable components", async () => 
     ".lsp.json",
     "settings.json",
     "hooks",
-    "agents",
     "commands",
     "workflows",
     "output-styles",
@@ -683,6 +697,7 @@ test("CI runs distribution parity for every manifest change", () => {
     "settings.json",
     "hooks/**",
     "agents/**",
+    "evals/**",
     "commands/**",
     "workflows/**",
     "output-styles/**",
@@ -814,7 +829,7 @@ test("skill CI detection selects lockfiles, site edits, shared changes, and both
     ["pull_request", ["skills/create-canvas-app/kit/server.mjs"], ["skills/create-canvas-app", "skills/create-session-board-canvas", "skills/diff"]],
     ["pull_request", ["docs/specs/git-tidy/test-plan.md"], [all[1]]],
     ...["site/src/components/Card.astro", "site/src/styles/global.css", "site/scripts/check-performance.mjs",
-      "site/astro.config.mjs", "site/package-lock.json", "docs/unrelated.md"]
+      "site/astro.config.mjs", "site/package-lock.json", "docs/unrelated.md", "evals/dev/eval.yaml"]
       .map((file) => ["pull_request", [file], []]),
     ...[".github/tools/vally/package-lock.json", ".github/workflows/skill-lint.yml",
       ".github/dependabot.yml", "test/distribution-manifests.test.mjs", "README.md",

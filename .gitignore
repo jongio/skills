@@ -11,6 +11,8 @@ package-lock.json
 !skills/create-skills-repo/templates/repository/.github/tools/vally/package-lock.json
 !skills/create-skills-repo/templates/repository/skills/create-skill/package-lock.json
 vally-results/
+.copilot/evals/results/
+.copilot/evals/validations/
 
 # Local canvas state written by the reference extension / generated canvases.
 artifacts/
