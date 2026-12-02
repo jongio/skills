@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -645,5 +647,75 @@ test("global confidentiality rule installer fails closed on malformed markers an
       /Refusing to modify global instruction file inside symlinked directory/,
     );
     assert.equal(existsSync(path.join(outsideDir, "AGENTS.md")), false);
+  });
+});
+
+test("global confidentiality rule installer re-reads live edits made during CLI install and preserves restrictive permissions", () => {
+  withTempHome((home) => {
+    const claudeMd = path.join(home, ".claude", "CLAUDE.md");
+    mkdirSync(path.dirname(claudeMd), { recursive: true });
+    writeFileSync(claudeMd, "# Original Claude rules\n", "utf8");
+    if (process.platform !== "win32") {
+      chmodSync(claudeMd, 0o600);
+    }
+
+    const canonicalBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT);
+    const result = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      installGlobalRules: true,
+      availableClis: new Set(["claude"]),
+      commandRunner: (_cmd, args) => {
+        if (args[1] === "install") {
+          writeFileSync(
+            claudeMd,
+            "# Original Claude rules\n\nAdded while CLI ran.\n",
+            "utf8",
+          );
+        }
+        return { status: 0, stdout: "ok", stderr: "" };
+      },
+    });
+
+    assert.deepEqual(
+      result.globalRuleActions.map(({ path: p, action }) => [
+        path.relative(home, p).replaceAll("\\", "/"),
+        action,
+      ]),
+      [[".claude/CLAUDE.md", "update"]],
+    );
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      `# Original Claude rules\n\nAdded while CLI ran.\n\n${canonicalBlock}\n`,
+      "edits written during plugin CLI execution must be preserved",
+    );
+    if (process.platform !== "win32") {
+      assert.equal(
+        statSync(claudeMd).mode & 0o777,
+        0o600,
+        "restrictive 0600 permissions must be preserved on install update",
+      );
+    }
+
+    applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      removeGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: () => ({ status: 0, stdout: "", stderr: "" }),
+    });
+    assert.equal(
+      readFileSync(claudeMd, "utf8"),
+      "# Original Claude rules\n\nAdded while CLI ran.\n",
+    );
+    if (process.platform !== "win32") {
+      assert.equal(
+        statSync(claudeMd).mode & 0o777,
+        0o600,
+        "restrictive 0600 permissions must be preserved on remove update",
+      );
+    }
   });
 });

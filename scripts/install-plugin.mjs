@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -95,8 +96,22 @@ const OTHER_CONSUMER_SKILL_DIRS = Object.freeze([
 
 function atomicWriteText(filePath, content) {
   mkdirSync(dirname(filePath), { recursive: true });
+  let existingMode = null;
+  try {
+    const stat = lstatSync(filePath);
+    if (stat.isFile()) existingMode = stat.mode & 0o777;
+  } catch {
+    // Target file does not exist yet
+  }
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmpPath, content, "utf8");
+  if (existingMode !== null && process.platform !== "win32") {
+    // Create the temp file owner-only before writing content, then restore the
+    // destination's exact permissions prior to atomic rename.
+    writeFileSync(tmpPath, content, { encoding: "utf8", mode: 0o600 });
+    chmodSync(tmpPath, existingMode);
+  } else {
+    writeFileSync(tmpPath, content, "utf8");
+  }
   try {
     renameSync(tmpPath, filePath);
   } catch (error) {
@@ -641,12 +656,14 @@ function buildInstallPlan(options = {}) {
     }
   }
 
+  let globalRuleContext = null;
   const globalRuleOps = [];
   if (installGlobalRules || removeGlobalRules) {
     const mode = removeGlobalRules ? "remove" : "install";
     const managedBlock =
       mode === "install" ? loadCanonicalGlobalRuleBlock(resolvedRepoRoot) : null;
     const targets = resolveGlobalRuleTargets(resolvedHome, platformFilter, detectedClis, mode);
+    globalRuleContext = { mode, managedBlock, targets };
     for (const targetPath of targets) {
       const op = planManagedRuleFile(targetPath, mode, managedBlock);
       if (op) globalRuleOps.push(op);
@@ -670,7 +687,7 @@ function buildInstallPlan(options = {}) {
       pluginActions,
       globalRuleActions,
     },
-    globalRuleOps,
+    globalRuleContext,
   };
 }
 
@@ -683,7 +700,7 @@ export function applyPluginInstall({
   commandRunner = defaultCommandRunner,
   ...planOptions
 } = {}) {
-  const { plan, globalRuleOps } = buildInstallPlan(planOptions);
+  const { plan, globalRuleContext } = buildInstallPlan(planOptions);
   if (dryRun) {
     return {
       dryRun: true,
@@ -742,19 +759,32 @@ export function applyPluginInstall({
     }
   }
 
-  for (const op of globalRuleOps) {
-    if (op.action === "unchanged") continue;
-    assertSafeGlobalRulePath(op.path);
-    if (op.action === "delete") {
-      rmSync(op.path, { force: true });
-    } else {
-      atomicWriteText(op.path, op.nextContent);
+  // Re-plan each managed global instruction file from live disk immediately before
+  // writing or deleting so edits made while plugin commands ran are never overwritten.
+  let finalGlobalRuleActions = plan.globalRuleActions;
+  if (globalRuleContext) {
+    finalGlobalRuleActions = [];
+    for (const targetPath of globalRuleContext.targets) {
+      const op = planManagedRuleFile(
+        targetPath,
+        globalRuleContext.mode,
+        globalRuleContext.managedBlock,
+      );
+      if (!op) continue;
+      finalGlobalRuleActions.push({ path: op.path, action: op.action });
+      if (op.action === "unchanged") continue;
+      if (op.action === "delete") {
+        rmSync(op.path, { force: true });
+      } else {
+        atomicWriteText(op.path, op.nextContent);
+      }
     }
   }
 
   return {
     dryRun: false,
     ...plan,
+    globalRuleActions: finalGlobalRuleActions,
     commandResults,
   };
 }
