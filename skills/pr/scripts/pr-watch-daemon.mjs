@@ -1051,21 +1051,35 @@ export async function requestCopilotReview(args, execFn = defaultRequest) {
         }
         if (pageRuns.length === 0) {
           if (page === 1 && statusRuns.length === 0 && pr.headRefName) {
-            const branchEndpoint = `repos/${args.repo}/actions/runs?branch=${encodeURIComponent(pr.headRefName)}&status=${runStatus}&per_page=100`;
-            const branchRes = await scopedRequest({ endpoint: branchEndpoint });
-            const branchRuns = Array.isArray(branchRes?.data?.workflow_runs)
-              ? branchRes.data.workflow_runs
-              : null;
-            const branchTotal =
-              typeof branchRes?.data?.total_count === "number"
-                ? branchRes.data.total_count
-                : branchRuns?.length ?? 0;
-            if (branchRes?.ok && branchRuns && branchRuns.length >= branchTotal) {
-              statusRuns.push(...branchRuns);
-              for (const run of branchRuns) {
+            const scopedEndpoints = [
+              `repos/${args.repo}/actions/runs?branch=${encodeURIComponent(pr.headRefName)}&status=${runStatus}&per_page=100`,
+              ...(pr.headRefOid
+                ? [`repos/${args.repo}/actions/runs?head_sha=${encodeURIComponent(pr.headRefOid)}&status=${runStatus}&per_page=100`]
+                : []),
+            ];
+            let allScopedComplete = true;
+            const recoveredRuns = [];
+            for (const scopedEndpoint of scopedEndpoints) {
+              const scopedRes = await scopedRequest({ endpoint: scopedEndpoint });
+              const scopedRuns = Array.isArray(scopedRes?.data?.workflow_runs)
+                ? scopedRes.data.workflow_runs
+                : null;
+              const scopedTotal =
+                typeof scopedRes?.data?.total_count === "number"
+                  ? scopedRes.data.total_count
+                  : scopedRuns?.length ?? 0;
+              if (!scopedRes?.ok || !scopedRuns || scopedRuns.length < scopedTotal) {
+                allScopedComplete = false;
+                break;
+              }
+              recoveredRuns.push(...scopedRuns);
+            }
+            if (allScopedComplete) {
+              for (const run of recoveredRuns) {
                 const key = run?.id ?? Symbol("run");
                 if (!seenPassRunIds.has(key)) {
                   seenPassRunIds.add(key);
+                  statusRuns.push(run);
                   passRuns.push(run);
                 }
               }
@@ -1752,7 +1766,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
 
   const cancelledCopilotRunIds = [];
   const latestByWorkflowKey = new Map();
-  const supersededRunIds = new Set();
+  const supersededEntries = [];
   for (const run of runsData.workflow_runs) {
     if (/Copilot Code Review/i.test(run.name || "")) {
       if (run.status !== "completed") {
@@ -1779,19 +1793,44 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     const wfKey = `${run.workflow_id ?? run.path ?? run.name ?? "wf"}::${run.event ?? ""}::${run.head_branch ?? ""}`;
     const prev = latestByWorkflowKey.get(wfKey);
     if (!prev || (run.id ?? 0) > (prev.id ?? 0)) {
-      if (prev?.id) supersededRunIds.add(String(prev.id));
+      if (prev?.id) supersededEntries.push({ oldId: String(prev.id), wfKey });
       latestByWorkflowKey.set(wfKey, run);
     } else if (run.id) {
-      supersededRunIds.add(String(run.id));
+      supersededEntries.push({ oldId: String(run.id), wfKey });
     }
   }
 
+  const supersededByLatestRun = new Map();
+  for (const { oldId, wfKey } of supersededEntries) {
+    const latestRun = latestByWorkflowKey.get(wfKey);
+    if (latestRun?.id && String(latestRun.id) !== oldId) {
+      supersededByLatestRun.set(oldId, latestRun);
+    }
+  }
+
+  const checkNamesByRunId = new Map();
+  for (const ctx of contexts) {
+    if (ctx.__typename !== "CheckRun") continue;
+    const runIdMatch = typeof ctx.detailsUrl === "string" ? ctx.detailsUrl.match(/\/actions\/runs\/(\d+)/) : null;
+    if (!runIdMatch || supersededByLatestRun.has(runIdMatch[1])) continue;
+    const names = checkNamesByRunId.get(runIdMatch[1]) ?? new Set();
+    names.add(ctx.name);
+    checkNamesByRunId.set(runIdMatch[1], names);
+  }
+
+  let retainedContextsCount = 0;
   for (const ctx of contexts) {
     if (ctx.__typename === "CheckRun") {
       const runIdMatch = typeof ctx.detailsUrl === "string" ? ctx.detailsUrl.match(/\/actions\/runs\/(\d+)/) : null;
-      if (runIdMatch && supersededRunIds.has(runIdMatch[1])) {
+      const supersedingRun = runIdMatch ? supersededByLatestRun.get(runIdMatch[1]) : undefined;
+      if (
+        supersedingRun &&
+        (supersedingRun.status !== "completed" ||
+          checkNamesByRunId.get(String(supersedingRun.id))?.has(ctx.name))
+      ) {
         continue;
       }
+      retainedContextsCount += 1;
       if (ctx.status !== "COMPLETED") {
         pendingChecks.push(ctx.name);
       } else if (
@@ -1801,6 +1840,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         failedChecks.push({ name: ctx.name, conclusion: ctx.conclusion, url: ctx.detailsUrl });
       }
     } else if (ctx.__typename === "StatusContext") {
+      retainedContextsCount += 1;
       if (ctx.state === "PENDING" || ctx.state === "EXPECTED") {
         pendingChecks.push(ctx.context);
       } else if (ctx.state === "FAILURE" || ctx.state === "ERROR") {
@@ -1929,7 +1969,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     const alreadyRetriedThisReview = Boolean(
       reviewId && state?.retriedCopilotReviewIds?.includes(reviewId)
     );
-    const totalChecksCount = contexts.length;
+    const totalChecksCount = retainedContextsCount;
     const passedChecksCount = totalChecksCount - pendingChecks.length - failedChecks.length;
     const queuedPendingReviewers = [
       ...new Set([...pendingReviewers, "copilot-pull-request-reviewer"]),
@@ -2124,7 +2164,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   if (
     allRequestedReviewsComplete &&
     mergeGatesSatisfied &&
-    contexts.length > 0 &&
+    retainedContextsCount > 0 &&
     pendingChecks.length === 0 &&
     activeWorkflowRuns.length === 0 &&
     unresolvedThreads.length === 0 &&
@@ -2145,7 +2185,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     };
   }
 
-  const totalChecksCount = contexts.length;
+  const totalChecksCount = retainedContextsCount;
   const passedChecksCount = totalChecksCount - pendingChecks.length - failedChecks.length;
   const nowIso = new Date().toISOString();
   const combinedPendingReviewers = [

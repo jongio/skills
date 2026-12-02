@@ -2585,9 +2585,35 @@ test("evaluatePrPollTick ignores superseded CANCELLED check runs while failing o
   });
   assert.equal(externalSameNameCancelled.events[0].type, "CI_FAILED");
   assert.equal(externalSameNameCancelled.events[0].failedChecks[0].conclusion, "CANCELLED");
+
+  // 5. Newer completed run that omits the cancelled job must NOT suppress the older check or report PR_READY_TO_MERGE
+  const omittedReplacement = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makePrPayload([
+          { __typename: "CheckRun", name: "Report design principles", status: "COMPLETED", conclusion: "CANCELLED", detailsUrl: "https://github.com/jongio/skills/actions/runs/1001/job/11" },
+        ]),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1001, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "cancelled", html_url: "https://github.com/jongio/skills/actions/runs/1001" },
+          { id: 1002, workflow_id: 99, name: "Design principles", event: "pull_request", head_branch: "feat", status: "completed", conclusion: "success", html_url: "https://github.com/jongio/skills/actions/runs/1002" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(omittedReplacement.events[0].type, "CI_FAILED");
+  assert.equal(omittedReplacement.events[0].failedChecks[0].conclusion, "CANCELLED");
 });
 
-test("requestCopilotReview falls back to branch-scoped query when repo-wide status=queued returns 0/N", async () => {
+test("requestCopilotReview falls back to branch + head_sha queries when repo-wide status=queued returns 0/N", async () => {
   const prGraphql = {
     ok: true,
     stdout: JSON.stringify({
@@ -2621,6 +2647,9 @@ test("requestCopilotReview falls back to branch-scoped query when repo-wide stat
       if (ghArgs[1] === "repos/jongio/skills/actions/runs?branch=feat%2Fbranch-fallback&status=queued&per_page=100") {
         return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
       }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?head_sha=head_branch_fallback&status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
       if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
         return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
       }
@@ -2630,7 +2659,51 @@ test("requestCopilotReview falls back to branch-scoped query when repo-wide stat
   assert.equal(recovered.ok, true);
   assert.equal(recovered.status, "requested");
 
-  // If the branch-scoped fallback is also truncated, still fail closed with collection_truncated
+  // Off-branch active Copilot run associated with the PR on head_sha is detected via the head_sha fallback query
+  const offBranchActive = await requestCopilotReview(
+    {
+      repo: "jongio/skills",
+      pr: 313,
+      head: "head_branch_fallback",
+      expectCopilot: true,
+      sleepMs: async () => {},
+    },
+    (ghArgs) => {
+      if (ghArgs[1] === "graphql") return prGraphql;
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 1, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?branch=feat%2Fbranch-fallback&status=queued&per_page=100") {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      if (ghArgs[1] === "repos/jongio/skills/actions/runs?head_sha=head_branch_fallback&status=queued&per_page=100") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            total_count: 1,
+            workflow_runs: [{
+              id: 9801,
+              name: "Running Copilot Code Review",
+              status: "queued",
+              head_branch: "",
+              head_sha: "head_branch_fallback",
+              pull_requests: [{ number: 313 }],
+            }],
+          }),
+          stderr: "",
+        };
+      }
+      if (ghArgs[0] === "api" && ghArgs[1]?.startsWith("repos/jongio/skills/actions/runs?status=")) {
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    }
+  );
+  assert.equal(offBranchActive.ok, true);
+  assert.equal(offBranchActive.status, "already_running");
+  assert.equal(offBranchActive.activeRunId, 9801);
+
+  // If either scoped fallback is truncated, still fail closed with collection_truncated
   const stillTruncated = await requestCopilotReview(
     {
       repo: "jongio/skills",
