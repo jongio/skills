@@ -20,9 +20,9 @@ PR conversation comment, inline review reply, or issue body/comment.
   backticks.
 - **Forbid inline `gh ... --body "..."` and `--comment "..."` Markdown:**
   When using CLI commands, pass UTF-8 Markdown through a `--body-file <path>`
-  (preferred on Windows PowerShell 5.1, where piping stdin defaults to
-  non-UTF-8 encoding unless `[Console]::OutputEncoding` is set to UTF-8) or a
-  single-quoted `@'...'@` here-string piped to `--body-stdin` using
+  (preferred on Windows PowerShell 5.1, where piping stdin to native programs
+  defaults to ASCII unless `$OutputEncoding = [Text.UTF8Encoding]::new($false)`
+  is set) or a single-quoted `@'...'@` here-string piped to `--body-stdin` using
   `<pr-skill-dir>/scripts/gh-post.mjs` (or validated via `gh-post.mjs validate`
   before `gh pr create --body-file <path>`).
 - **Fail closed on mangled output:** Never post Markdown containing C0/DEL

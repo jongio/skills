@@ -53,17 +53,28 @@ function findMangledMarkdownLink(text) {
   return -1;
 }
 
-function stripBlockquotePrefix(line) {
+function parseFenceContainer(line) {
   let i = 0;
+  let quoteDepth = 0;
   while (i < line.length) {
-    while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
-    if (line[i] === ">") {
-      i += 1;
+    let spaces = 0;
+    while (i + spaces < line.length && line[i + spaces] === " " && spaces < 3) {
+      spaces += 1;
+    }
+    if (line[i + spaces] === ">") {
+      quoteDepth += 1;
+      i += spaces + 1;
+      if (line[i] === " ") i += 1;
       continue;
     }
     break;
   }
-  return line.slice(i);
+  let indent = 0;
+  while (i < line.length && line[i] === " ") {
+    indent += 1;
+    i += 1;
+  }
+  return { quoteDepth, indent, rest: line.slice(i) };
 }
 
 export function detectRemoteFromGit(cwd = process.cwd()) {
@@ -249,6 +260,9 @@ export function validateMarkdownBody(text, options = {}) {
   let fenceChar = "";
   let fenceLength = 0;
   let fenceOpenLine = 0;
+  let fenceQuoteDepth = 0;
+  let fenceMinIndent = 0;
+  let fenceMaxCloseIndent = 3;
   let paragraphLines = [];
   let paragraphStartLine = 1;
 
@@ -297,29 +311,63 @@ export function validateMarkdownBody(text, options = {}) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const lineNum = i + 1;
-    const stripped = stripBlockquotePrefix(line);
-    if (!fenceChar) {
-      const openFence = stripped.match(/^(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/);
-      if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
-        flushParagraph();
-        fenceChar = openFence[1][0];
-        fenceLength = openFence[1].length;
-        fenceOpenLine = lineNum;
-        continue;
-      }
-      if (line.trim().length === 0) {
-        flushParagraph();
-      } else {
-        if (paragraphLines.length === 0) paragraphStartLine = lineNum;
-        paragraphLines.push(line);
-      }
-    } else {
-      const closeFence = stripped.match(/^(`{3,}|~{3,})[ \t]*$/);
-      if (closeFence && closeFence[1][0] === fenceChar && closeFence[1].length >= fenceLength) {
+    const container = parseFenceContainer(line);
+
+    if (fenceChar) {
+      const containerEnded =
+        (fenceQuoteDepth > 0 && container.quoteDepth < fenceQuoteDepth) ||
+        (fenceMinIndent > 0 &&
+          container.quoteDepth === fenceQuoteDepth &&
+          container.rest.trim().length > 0 &&
+          container.indent < fenceMinIndent);
+      if (containerEnded) {
+        errors.push({
+          code: "unclosed_code_fence",
+          line: fenceOpenLine,
+          message: `Unclosed fenced code block opened with ${fenceChar.repeat(fenceLength)}.`,
+        });
         fenceChar = "";
         fenceLength = 0;
         fenceOpenLine = 0;
+        fenceQuoteDepth = 0;
+        fenceMinIndent = 0;
+        fenceMaxCloseIndent = 3;
+      } else {
+        const closeFence =
+          container.quoteDepth === fenceQuoteDepth &&
+          container.indent <= fenceMaxCloseIndent
+            ? container.rest.match(/^(`{3,}|~{3,})[ \t]*$/)
+            : null;
+        if (closeFence && closeFence[1][0] === fenceChar && closeFence[1].length >= fenceLength) {
+          fenceChar = "";
+          fenceLength = 0;
+          fenceOpenLine = 0;
+          fenceQuoteDepth = 0;
+          fenceMinIndent = 0;
+          fenceMaxCloseIndent = 3;
+        }
+        continue;
       }
+    }
+
+    const openFence = container.rest.match(/^((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/);
+    if (openFence && !(openFence[2][0] === "`" && openFence[3].includes("`"))) {
+      flushParagraph();
+      const markerLen = openFence[1] ? openFence[1].length : 0;
+      const contentIndent = container.indent + markerLen;
+      fenceChar = openFence[2][0];
+      fenceLength = openFence[2].length;
+      fenceOpenLine = lineNum;
+      fenceQuoteDepth = container.quoteDepth;
+      fenceMinIndent = markerLen > 0 || container.indent >= 2 ? contentIndent : 0;
+      fenceMaxCloseIndent = contentIndent + 3;
+      continue;
+    }
+    if (line.trim().length === 0) {
+      flushParagraph();
+    } else {
+      if (paragraphLines.length === 0) paragraphStartLine = lineNum;
+      paragraphLines.push(line);
     }
   }
   flushParagraph();
@@ -806,7 +854,7 @@ function usageText() {
     "",
     "Body input (inline --body/--comment flags are forbidden):",
     "  --body-file <path>         Read UTF-8 Markdown from a file (preferred on Windows PowerShell 5.1).",
-    "  --body-stdin               Read UTF-8 Markdown from stdin (use UTF-8 console encoding on PowerShell 5.1).",
+    "  --body-stdin               Read UTF-8 Markdown from stdin (set $OutputEncoding to UTF-8 on PowerShell 5.1).",
     "",
     "Options:",
     "  --host <hostname>          GitHub host (defaults to GH_HOST, matching git origin host, or github.com).",

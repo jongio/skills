@@ -86,6 +86,51 @@ test("rejects escaped backticks, unbalanced inline backticks, unclosed fences, a
   );
   assert.equal(mangledNewlineLink.ok, false);
   assert.ok(mangledNewlineLink.errors.some((e) => e.code === "mangled_markdown_link"));
+
+  // Quoted or list-indented fence that ends implicitly when container ends must flag unclosed fence AND validate subsequent prose
+  const implicitlyEndedQuotedFence = validateMarkdownBody(
+    [
+      "> ```js",
+      "> const x = 1;",
+      "",
+      "Fixed [\\d84792dd\\](https://example.com) after blockquote.",
+    ].join("\n"),
+  );
+  assert.equal(implicitlyEndedQuotedFence.ok, false);
+  const quotedCodes = new Set(implicitlyEndedQuotedFence.errors.map((e) => e.code));
+  assert.ok(quotedCodes.has("unclosed_code_fence"), "must flag unclosed blockquote fence");
+  assert.ok(quotedCodes.has("mangled_markdown_link"), "must still validate prose after blockquote ends");
+
+  const implicitlyEndedListFence = validateMarkdownBody(
+    [
+      "- ```js",
+      "  const x = 1;",
+      "",
+      "Fixed [\\d84792dd\\](https://example.com) after list.",
+    ].join("\n"),
+  );
+  assert.equal(implicitlyEndedListFence.ok, false);
+  const listCodes = new Set(implicitlyEndedListFence.errors.map((e) => e.code));
+  assert.ok(listCodes.has("unclosed_code_fence"), "must flag unclosed list fence");
+  assert.ok(listCodes.has("mangled_markdown_link"), "must still validate prose after list ends");
+});
+
+test("top-level fenced code blocks do not close prematurely on quoted or deeply indented fences", () => {
+  const topLevelWithQuotedAndIndented = validateMarkdownBody(
+    [
+      "```markdown",
+      "Example inside top-level fence:",
+      "> ```",
+      "    ```",
+      "Literal \\` inside top-level fence stays ignored.",
+      "```",
+    ].join("\n"),
+  );
+  assert.equal(
+    topLevelWithQuotedAndIndented.ok,
+    true,
+    `unexpected errors: ${JSON.stringify(topLevelWithQuotedAndIndented.errors)}`,
+  );
 });
 
 test("accepts valid GitHub Markdown including commit links, code fences, Windows paths, and hard breaks", () => {
