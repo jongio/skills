@@ -1372,7 +1372,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
               statusCheckRollup {
                 state
                 contexts(first: 100) {
-                  pageInfo { hasNextPage }
+                  pageInfo { hasNextPage endCursor }
                   nodes {
                     __typename
                     ... on CheckRun {
@@ -1401,6 +1401,64 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     state.metrics.apiCalls = (state.metrics.apiCalls || 0) + 1;
   }
 
+  const recordHttpMetrics = (parsedHttp) => {
+    if (!state?.metrics) return;
+    if (parsedHttp.rateLimitRemaining !== null) {
+      state.metrics.rateLimitRemaining = parsedHttp.rateLimitRemaining;
+    }
+    if (parsedHttp.rateLimitReset !== null) {
+      state.metrics.rateLimitReset = parsedHttp.rateLimitReset;
+    }
+    if (parsedHttp.retryAfterSec !== null) {
+      state.metrics.retryAfterSec = Math.max(
+        state.metrics.retryAfterSec || 0,
+        parsedHttp.retryAfterSec
+      );
+    }
+  };
+  const buildRateLimitResult = (parsedHttp, headRefOid) => {
+    const resetDelaySec =
+      parsedHttp.rateLimitRemaining === 0
+        ? computeResetDelaySec(parsedHttp.rateLimitReset)
+        : null;
+    const retryAfterSec = Math.max(parsedHttp.retryAfterSec || 0, resetDelaySec || 0, 60);
+    const nextIntervalSec = computeAdaptivePrIntervalSec({
+      baseIntervalSec: args.intervalSec,
+      consecutiveUnchangedPolls: state?.consecutiveUnchangedPolls || 0,
+      rateLimitRemaining: parsedHttp.rateLimitRemaining,
+      rateLimitReset: parsedHttp.rateLimitReset,
+      retryAfterSec,
+    });
+    if (state) {
+      state.cooldownUntilMs = Date.now() + nextIntervalSec * 1000;
+      if (state.metrics) {
+        state.metrics.retryAfterSec = Math.max(state.metrics.retryAfterSec || 0, retryAfterSec);
+      }
+    }
+    return {
+      events: [
+        {
+          type: "RATE_LIMITED",
+          headRefOid,
+          retryAfterSec,
+          rateLimitRemaining: parsedHttp.rateLimitRemaining,
+        },
+      ],
+      rateLimited: true,
+      nextIntervalSec,
+    };
+  };
+  const isHttpRateLimit = (res, parsedHttp, extraText = "") =>
+    Boolean(
+      res?.rateLimited ||
+      parsedHttp.status === 429 ||
+      (parsedHttp.status === 403 &&
+        (parsedHttp.rateLimitRemaining === 0 ||
+          parsedHttp.retryAfterSec !== null ||
+          /rate limit/i.test(`${res?.error || ""} ${extraText}`))) ||
+      /rate limit|secondary rate limit|HTTP 429/i.test(`${res?.error || ""} ${extraText}`)
+    );
+
   const gqlRes = await execFn({ kind: "graphql", query, variables: { owner, name, pr: args.pr } });
   const parsedGqlHttp = httpDetails(gqlRes);
   if (state && typeof gqlRes?.cacheScope === "string" && state.cacheScope !== gqlRes.cacheScope) {
@@ -1412,63 +1470,11 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       state.cacheScope = gqlRes.cacheScope;
     }
   }
-  if (state?.metrics) {
-    if (parsedGqlHttp.rateLimitRemaining !== null) {
-      state.metrics.rateLimitRemaining = parsedGqlHttp.rateLimitRemaining;
-    }
-    if (parsedGqlHttp.rateLimitReset !== null) {
-      state.metrics.rateLimitReset = parsedGqlHttp.rateLimitReset;
-    }
-    if (parsedGqlHttp.retryAfterSec !== null) {
-      state.metrics.retryAfterSec = Math.max(
-        state.metrics.retryAfterSec || 0,
-        parsedGqlHttp.retryAfterSec
-      );
-    }
-  }
-  const computeGqlRetrySec = () => {
-    const resetDelaySec =
-      parsedGqlHttp.rateLimitRemaining === 0
-        ? computeResetDelaySec(parsedGqlHttp.rateLimitReset)
-        : null;
-    return Math.max(parsedGqlHttp.retryAfterSec || 0, resetDelaySec || 0, 60);
-  };
+  recordHttpMetrics(parsedGqlHttp);
   if (!gqlRes || !gqlRes.ok) {
     const errMsg = gqlRes?.error || "GraphQL query failed";
-    const isHttpRateLimited =
-      gqlRes?.rateLimited || parsedGqlHttp.status === 429 ||
-      (parsedGqlHttp.status === 403 &&
-        (parsedGqlHttp.rateLimitRemaining === 0 ||
-          parsedGqlHttp.retryAfterSec !== null ||
-          /rate limit/i.test(`${errMsg} ${""}`))) ||
-      /rate limit|secondary rate limit|HTTP 429/i.test(`${errMsg} ${gqlRes?.data || ""}`);
-    if (isHttpRateLimited) {
-      const retryAfterSec = computeGqlRetrySec();
-      const nextIntervalSec = computeAdaptivePrIntervalSec({
-        baseIntervalSec: args.intervalSec,
-        consecutiveUnchangedPolls: state?.consecutiveUnchangedPolls || 0,
-        rateLimitRemaining: parsedGqlHttp.rateLimitRemaining,
-        rateLimitReset: parsedGqlHttp.rateLimitReset,
-        retryAfterSec,
-      });
-      if (state) {
-        state.cooldownUntilMs = Date.now() + nextIntervalSec * 1000;
-        if (state.metrics) {
-          state.metrics.retryAfterSec = Math.max(state.metrics.retryAfterSec || 0, retryAfterSec);
-        }
-      }
-      return {
-        events: [
-          {
-            type: "RATE_LIMITED",
-            headRefOid: args.head || "",
-            retryAfterSec,
-            rateLimitRemaining: parsedGqlHttp.rateLimitRemaining,
-          },
-        ],
-        rateLimited: true,
-        nextIntervalSec,
-      };
+    if (isHttpRateLimit(gqlRes, parsedGqlHttp, `${gqlRes?.data || ""}`)) {
+      return buildRateLimitResult(parsedGqlHttp, args.head || "");
     }
     return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
   }
@@ -1485,32 +1491,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       (e) => e?.type === "RATE_LIMITED" || /rate limit/i.test(e?.message || "")
     );
     if (isGqlRateLimited) {
-      const retryAfterSec = computeGqlRetrySec();
-      const nextIntervalSec = computeAdaptivePrIntervalSec({
-        baseIntervalSec: args.intervalSec,
-        consecutiveUnchangedPolls: state?.consecutiveUnchangedPolls || 0,
-        rateLimitRemaining: parsedGqlHttp.rateLimitRemaining,
-        rateLimitReset: parsedGqlHttp.rateLimitReset,
-        retryAfterSec,
-      });
-      if (state) {
-        state.cooldownUntilMs = Date.now() + nextIntervalSec * 1000;
-        if (state.metrics) {
-          state.metrics.retryAfterSec = Math.max(state.metrics.retryAfterSec || 0, retryAfterSec);
-        }
-      }
-      return {
-        events: [
-          {
-            type: "RATE_LIMITED",
-            headRefOid: args.head || "",
-            retryAfterSec,
-            rateLimitRemaining: parsedGqlHttp.rateLimitRemaining,
-          },
-        ],
-        rateLimited: true,
-        nextIntervalSec,
-      };
+      return buildRateLimitResult(parsedGqlHttp, args.head || "");
     }
     const errMsg = parsed.errors.map((e) => e?.message || "GraphQL error").join("; ");
     return {
@@ -1522,26 +1503,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   if (!pr) {
     const errMsg = "Pull request not found";
     return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
-  }
-
-  const truncatedCollections = [];
-  if (pr.reviewRequests?.pageInfo?.hasNextPage) truncatedCollections.push("reviewRequests");
-  if (pr.reviews?.pageInfo?.hasPreviousPage) truncatedCollections.push("reviews");
-  if (pr.reviewThreads?.pageInfo?.hasNextPage) truncatedCollections.push("reviewThreads");
-  if (pr.comments?.pageInfo?.hasPreviousPage) truncatedCollections.push("comments");
-  if (pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.pageInfo?.hasNextPage) {
-    truncatedCollections.push("statusCheckRollup.contexts");
-  }
-  if (truncatedCollections.length > 0) {
-    return {
-      events: [
-        {
-          type: "COLLECTION_TRUNCATED",
-          headRefOid: pr.headRefOid,
-          collections: truncatedCollections,
-        },
-      ],
-    };
   }
 
   if (pr.state !== "OPEN") {
@@ -1581,6 +1542,125 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         summary: "GitHub auto-merge is enabled while gates remain open",
         ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
       },
+    };
+  }
+
+  const truncatedCollections = [];
+  if (pr.reviewRequests?.pageInfo?.hasNextPage) truncatedCollections.push("reviewRequests");
+  if (pr.reviews?.pageInfo?.hasPreviousPage) truncatedCollections.push("reviews");
+  if (pr.reviewThreads?.pageInfo?.hasNextPage) truncatedCollections.push("reviewThreads");
+  if (pr.comments?.pageInfo?.hasPreviousPage) truncatedCollections.push("comments");
+
+  const rollupContexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+  const allRollupContexts = [...(rollupContexts?.nodes || [])];
+  let contextsHasNextPage = Boolean(rollupContexts?.pageInfo?.hasNextPage);
+  let contextsCursor = typeof rollupContexts?.pageInfo?.endCursor === "string"
+    ? rollupContexts.pageInfo.endCursor
+    : "";
+  const MAX_ROLLUP_CONTEXT_PAGES = 10;
+  if (
+    truncatedCollections.length === 0 &&
+    contextsHasNextPage &&
+    contextsCursor &&
+    pr.headRefOid
+  ) {
+    const contextsPageQuery = `query($owner: String!, $name: String!, $oid: GitObjectID!, $cursor: String!) {
+      repository(owner: $owner, name: $name) {
+        object(oid: $oid) {
+          ... on Commit {
+            statusCheckRollup {
+              contexts(first: 100, after: $cursor) {
+                pageInfo { hasNextPage endCursor }
+                nodes {
+                  __typename
+                  ... on CheckRun {
+                    name
+                    status
+                    conclusion
+                    detailsUrl
+                  }
+                  ... on StatusContext {
+                    context
+                    state
+                    targetUrl
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }`;
+    for (let page = 1; page < MAX_ROLLUP_CONTEXT_PAGES && contextsHasNextPage; page += 1) {
+      if (state?.metrics) {
+        state.metrics.apiCalls = (state.metrics.apiCalls || 0) + 1;
+      }
+      const pageRes = await execFn({
+        kind: "graphql",
+        query: contextsPageQuery,
+        variables: { owner, name, oid: pr.headRefOid, cursor: contextsCursor },
+      });
+      const parsedPageHttp = httpDetails(pageRes);
+      const pageCredentialChanged = typeof gqlRes?.cacheScope === "string" &&
+        typeof pageRes?.cacheScope === "string" && pageRes.cacheScope !== gqlRes.cacheScope;
+      if (pageCredentialChanged && state) {
+        resetPrObservations(state, pageRes.cacheScope);
+        state.metrics.apiCalls = 1;
+      }
+      if (pageCredentialChanged && pageRes?.ok) {
+        const error = "GitHub credentials changed during the poll; retry the pinned head";
+        return { events: [{ type: "POLL_ERROR", error }], error };
+      }
+      recordHttpMetrics(parsedPageHttp);
+      if (!pageRes || !pageRes.ok) {
+        const errMsg = pageRes?.error || "GraphQL statusCheckRollup pagination failed";
+        if (isHttpRateLimit(pageRes, parsedPageHttp, `${pageRes?.data || ""}`)) {
+          return buildRateLimitResult(parsedPageHttp, pr.headRefOid || args.head || "");
+        }
+        return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
+      }
+      const pageData = pageRes.data;
+      if (Array.isArray(pageData?.errors) && pageData.errors.length > 0) {
+        const isGqlRateLimited = pageData.errors.some(
+          (e) => e?.type === "RATE_LIMITED" || /rate limit/i.test(e?.message || "")
+        );
+        if (isGqlRateLimited) {
+          return buildRateLimitResult(parsedPageHttp, pr.headRefOid || args.head || "");
+        }
+        const errMsg = pageData.errors.map((e) => e?.message || "GraphQL error").join("; ");
+        return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
+      }
+      const nextPageContexts = pageData?.data?.repository?.object?.statusCheckRollup?.contexts;
+      if (
+        !nextPageContexts ||
+        !Array.isArray(nextPageContexts.nodes) ||
+        typeof nextPageContexts.pageInfo?.hasNextPage !== "boolean"
+      ) {
+        break;
+      }
+      allRollupContexts.push(...nextPageContexts.nodes);
+      contextsHasNextPage = nextPageContexts.pageInfo.hasNextPage;
+      const nextCursor = typeof nextPageContexts.pageInfo?.endCursor === "string"
+        ? nextPageContexts.pageInfo.endCursor
+        : "";
+      if (contextsHasNextPage && (!nextCursor || nextCursor === contextsCursor)) {
+        break;
+      }
+      contextsCursor = nextCursor;
+    }
+  }
+  if (contextsHasNextPage) {
+    truncatedCollections.push("statusCheckRollup.contexts");
+  }
+  if (truncatedCollections.length > 0) {
+    return {
+      events: [
+        {
+          type: "COLLECTION_TRUNCATED",
+          headRefOid: pr.headRefOid,
+          collections: truncatedCollections,
+        },
+      ],
     };
   }
 
@@ -1634,7 +1714,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   }
 
   const headOid = pr.headRefOid;
-  const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes || [];
+  const contexts = allRollupContexts;
   const failedChecks = [];
   const pendingChecks = [];
 
@@ -1728,7 +1808,12 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       const errMsg = `Invalid workflow runs JSON: ${error.message}`;
       return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
     }
-    if (state && parsedRunsHttp.etag && Array.isArray(runsData?.workflow_runs)) {
+    if (
+      state &&
+      parsedRunsHttp.etag &&
+      Array.isArray(runsData?.workflow_runs) &&
+      !(typeof runsData.total_count === "number" && runsData.total_count > runsData.workflow_runs.length)
+    ) {
       const slimRunsData = {
         ...(typeof runsData.total_count === "number" ? { total_count: runsData.total_count } : {}),
         workflow_runs: runsData.workflow_runs.map((r) => ({
@@ -1760,10 +1845,71 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     const errMsg = "Workflow runs response missing workflow_runs array";
     return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
   }
-  if (
-    typeof runsData?.total_count === "number" &&
-    runsData.total_count > runsData.workflow_runs.length
+  const allWorkflowRuns = [...runsData.workflow_runs];
+  const seenRunIds = new Set(
+    allWorkflowRuns.map((run) => run?.id).filter((id) => id !== undefined && id !== null)
+  );
+  const MAX_WORKFLOW_RUN_PAGES = 10;
+  let workflowRunsTruncated =
+    typeof runsData?.total_count !== "number" && runsData.workflow_runs.length >= 100;
+  let workflowRunsTotalCount =
+    typeof runsData?.total_count === "number" ? runsData.total_count : allWorkflowRuns.length;
+  for (
+    let page = 2;
+    page <= MAX_WORKFLOW_RUN_PAGES && !workflowRunsTruncated && workflowRunsTotalCount > allWorkflowRuns.length;
+    page += 1
   ) {
+    if (state?.metrics) {
+      state.metrics.apiCalls = (state.metrics.apiCalls || 0) + 1;
+    }
+    const pageRunsRes = await execFn({
+      endpoint: `${runsEndpoint}&page=${page}`,
+      conditional: false,
+      headers: {},
+    });
+    const parsedPageRunsHttp = httpDetails(pageRunsRes);
+    const pageRunsCredentialChanged = typeof gqlRes?.cacheScope === "string" &&
+      typeof pageRunsRes?.cacheScope === "string" && pageRunsRes.cacheScope !== gqlRes.cacheScope;
+    if (pageRunsCredentialChanged && state) {
+      resetPrObservations(state, pageRunsRes.cacheScope);
+      state.metrics.apiCalls = 1;
+    }
+    if (pageRunsCredentialChanged && pageRunsRes?.ok) {
+      const error = "GitHub credentials changed during the poll; retry the pinned head";
+      return { events: [{ type: "POLL_ERROR", error }], error };
+    }
+    recordHttpMetrics(parsedPageRunsHttp);
+    if (!pageRunsRes || !pageRunsRes.ok || !pageRunsRes?.data) {
+      if (isHttpRateLimit(pageRunsRes, parsedPageRunsHttp, `${pageRunsRes?.data || ""}`)) {
+        return buildRateLimitResult(parsedPageRunsHttp, headOid);
+      }
+      const errMsg = pageRunsRes?.error || "Workflow runs pagination unavailable";
+      return { events: [{ type: "POLL_ERROR", error: errMsg }], error: errMsg };
+    }
+    const pageRuns = pageRunsRes.data?.workflow_runs;
+    if (!Array.isArray(pageRuns) || pageRuns.length === 0) {
+      break;
+    }
+    if (typeof pageRunsRes.data?.total_count === "number") {
+      workflowRunsTotalCount = Math.max(workflowRunsTotalCount, pageRunsRes.data.total_count);
+    } else if (pageRuns.length >= 100) {
+      workflowRunsTruncated = true;
+      break;
+    }
+    let added = 0;
+    for (const run of pageRuns) {
+      if (run?.id !== undefined && run?.id !== null) {
+        if (seenRunIds.has(run.id)) continue;
+        seenRunIds.add(run.id);
+      }
+      allWorkflowRuns.push(run);
+      added += 1;
+    }
+    if (added === 0) {
+      break;
+    }
+  }
+  if (workflowRunsTruncated || workflowRunsTotalCount > allWorkflowRuns.length) {
     return {
       events: [
         {
@@ -1778,7 +1924,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   const cancelledCopilotRunIds = [];
   const latestByWorkflowKey = new Map();
   const nonCopilotRuns = [];
-  for (const run of runsData.workflow_runs) {
+  for (const run of allWorkflowRuns) {
     if (/Copilot Code Review/i.test(run.name || "")) {
       if (run.status !== "completed") {
         if (!args.expectCopilot && run.id) {

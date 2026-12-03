@@ -10,7 +10,12 @@ contracts, lifecycle symmetry, and fail-closed mutations. For external effects
 or single-use reservations, keep unknown outcomes unknown. When called directly
 without a matching `go` review, use `code-review` or one bounded read-only
 cross-model review that may not edit or run commands; your own reread does not
-count. Critically assess suggestions and verify confirmed fixes.
+count. Pass an explicit architecture/ownership lens: canonical state and reader
+consistency, layer boundaries, owner metadata/provenance versus hardcoded
+bare-name lists, workspace safety/domain primitive reuse, cross-module or
+inverted predicate duplication, active/pending experiment-arm isolation, and
+doc-comment or model-facing prompt sweeps for new variants. Critically assess
+suggestions and verify confirmed fixes.
 
 ## Reviewer requests
 
