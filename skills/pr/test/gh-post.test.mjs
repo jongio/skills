@@ -232,6 +232,11 @@ test("inline code spans cannot cross list-item, heading, or table-cell boundarie
       "| File | Change |",
       "| --- | --- |",
       "| `gh-post.mjs` | Fixed [`a84792dd`](https://example.com) with `a\\|b` |",
+      "# Use `a|b`",
+      "| Col1 | Col2 |",
+      "| --- | --- |",
+      "| x | y |",
+      "- Use `a|b`",
     ].join("\n"),
   );
   assert.equal(multilineValid.ok, true, `unexpected errors: ${JSON.stringify(multilineValid.errors)}`);

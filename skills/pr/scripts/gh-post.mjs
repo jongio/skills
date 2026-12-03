@@ -451,7 +451,14 @@ export function validateMarkdownBody(text, options = {}) {
         activeListIndent = 0;
       }
 
-      const rowCells = splitGfmTableRow(container.rest);
+      const isAtxHeading = /^#{1,6}(?:[ \t]|$)/.test(container.rest);
+      const compactRest = container.rest.replace(/[ \t]/g, "");
+      const isThematicBreak =
+        compactRest.length >= 3 &&
+        (/^-+$/.test(compactRest) || /^\*+$/.test(compactRest) || /^_+$/.test(compactRest));
+      const isInterruptingBlock = Boolean(listMarker) || isAtxHeading || isThematicBreak;
+
+      const rowCells = isInterruptingBlock ? null : splitGfmTableRow(container.rest);
       if (inGfmTable && (container.quoteDepth !== tableQuoteDepth || !rowCells)) {
         inGfmTable = false;
       }
@@ -477,7 +484,6 @@ export function validateMarkdownBody(text, options = {}) {
         continue;
       }
 
-      const isAtxHeading = /^#{1,6}(?:[ \t]|$)/.test(container.rest);
       const startsNewBlock =
         (paragraphLines.length > 0 && container.quoteDepth !== paragraphQuoteDepth) ||
         Boolean(listMarker) ||
