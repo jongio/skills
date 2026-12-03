@@ -1401,7 +1401,28 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     state.metrics.apiCalls = (state.metrics.apiCalls || 0) + 1;
   }
 
-  const recordHttpMetrics = (parsedHttp) => {
+  const gqlQuota = { rateLimitRemaining: null, rateLimitReset: null, retryAfterSec: null };
+  const restQuota = { rateLimitRemaining: null, rateLimitReset: null, retryAfterSec: null };
+  const observeQuota = (bucket, parsedHttp) => {
+    if (parsedHttp.rateLimitRemaining !== null) {
+      if (bucket.rateLimitRemaining === null || parsedHttp.rateLimitRemaining <= bucket.rateLimitRemaining) {
+        bucket.rateLimitRemaining = parsedHttp.rateLimitRemaining;
+        if (parsedHttp.rateLimitReset !== null) {
+          bucket.rateLimitReset = parsedHttp.rateLimitReset;
+        }
+      }
+    }
+    if (bucket.rateLimitReset === null && parsedHttp.rateLimitReset !== null) {
+      bucket.rateLimitReset = parsedHttp.rateLimitReset;
+    }
+    if (parsedHttp.retryAfterSec !== null) {
+      bucket.retryAfterSec = Math.max(bucket.retryAfterSec || 0, parsedHttp.retryAfterSec);
+    }
+  };
+  const recordHttpMetrics = (parsedHttp, bucket = null) => {
+    if (bucket) {
+      observeQuota(bucket, parsedHttp);
+    }
     if (!state?.metrics) return;
     if (parsedHttp.rateLimitRemaining !== null) {
       state.metrics.rateLimitRemaining = parsedHttp.rateLimitRemaining;
@@ -1470,7 +1491,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       state.cacheScope = gqlRes.cacheScope;
     }
   }
-  recordHttpMetrics(parsedGqlHttp);
+  recordHttpMetrics(parsedGqlHttp, gqlQuota);
   if (!gqlRes || !gqlRes.ok) {
     const errMsg = gqlRes?.error || "GraphQL query failed";
     if (isHttpRateLimit(gqlRes, parsedGqlHttp, `${gqlRes?.data || ""}`)) {
@@ -1611,7 +1632,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         const error = "GitHub credentials changed during the poll; retry the pinned head";
         return { events: [{ type: "POLL_ERROR", error }], error };
       }
-      recordHttpMetrics(parsedPageHttp);
+      recordHttpMetrics(parsedPageHttp, gqlQuota);
       if (!pageRes || !pageRes.ok) {
         const errMsg = pageRes?.error || "GraphQL statusCheckRollup pagination failed";
         if (isHttpRateLimit(pageRes, parsedPageHttp, `${pageRes?.data || ""}`)) {
@@ -1740,20 +1761,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     const error = "GitHub credentials changed during the poll; retry the pinned head";
     return { events: [{ type: "POLL_ERROR", error }], error };
   }
-  if (state?.metrics) {
-    if (parsedRunsHttp.rateLimitRemaining !== null) {
-      state.metrics.rateLimitRemaining = parsedRunsHttp.rateLimitRemaining;
-    }
-    if (parsedRunsHttp.rateLimitReset !== null) {
-      state.metrics.rateLimitReset = parsedRunsHttp.rateLimitReset;
-    }
-    if (parsedRunsHttp.retryAfterSec !== null) {
-      state.metrics.retryAfterSec = Math.max(
-        state.metrics.retryAfterSec || 0,
-        parsedRunsHttp.retryAfterSec
-      );
-    }
-  }
+  recordHttpMetrics(parsedRunsHttp, restQuota);
 
   let runsData;
   if (state && runsRes?.ok && parsedRunsHttp.status === 304 && cachedRunsEntry?.data !== undefined) {
@@ -1878,7 +1886,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       const error = "GitHub credentials changed during the poll; retry the pinned head";
       return { events: [{ type: "POLL_ERROR", error }], error };
     }
-    recordHttpMetrics(parsedPageRunsHttp);
+    recordHttpMetrics(parsedPageRunsHttp, restQuota);
     if (!pageRunsRes || !pageRunsRes.ok || !pageRunsRes?.data) {
       if (isHttpRateLimit(pageRunsRes, parsedPageRunsHttp, `${pageRunsRes?.data || ""}`)) {
         return buildRateLimitResult(parsedPageRunsHttp, headOid);
@@ -2425,27 +2433,24 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   const gqlIntervalSec = computeAdaptivePrIntervalSec({
     baseIntervalSec: args.intervalSec,
     consecutiveUnchangedPolls: unchangedCount,
-    rateLimitRemaining: parsedGqlHttp.rateLimitRemaining,
-    rateLimitReset: parsedGqlHttp.rateLimitReset,
-    retryAfterSec: parsedGqlHttp.retryAfterSec,
+    rateLimitRemaining: gqlQuota.rateLimitRemaining,
+    rateLimitReset: gqlQuota.rateLimitReset,
+    retryAfterSec: gqlQuota.retryAfterSec,
   });
   const restIntervalSec = computeAdaptivePrIntervalSec({
     baseIntervalSec: args.intervalSec,
     consecutiveUnchangedPolls: unchangedCount,
-    rateLimitRemaining: parsedRunsHttp.rateLimitRemaining,
-    rateLimitReset: parsedRunsHttp.rateLimitReset,
-    retryAfterSec: parsedRunsHttp.retryAfterSec,
+    rateLimitRemaining: restQuota.rateLimitRemaining,
+    rateLimitReset: restQuota.rateLimitReset,
+    retryAfterSec: restQuota.retryAfterSec,
   });
   const nextIntervalSec = Math.max(gqlIntervalSec, restIntervalSec);
-  if (
-    state?.metrics &&
-    parsedGqlHttp.rateLimitRemaining !== null &&
-    parsedRunsHttp.rateLimitRemaining !== null
-  ) {
-    state.metrics.rateLimitRemaining = Math.min(
-      parsedGqlHttp.rateLimitRemaining,
-      parsedRunsHttp.rateLimitRemaining
-    );
+  if (state?.metrics) {
+    const observedRemaining = [gqlQuota.rateLimitRemaining, restQuota.rateLimitRemaining]
+      .filter((value) => value !== null);
+    if (observedRemaining.length > 0) {
+      state.metrics.rateLimitRemaining = Math.min(...observedRemaining);
+    }
   }
   statusPayload.nextIntervalSec = nextIntervalSec;
   if (state?.metrics) {

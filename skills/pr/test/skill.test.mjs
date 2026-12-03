@@ -3437,6 +3437,72 @@ test("evaluatePrPollTick paginates statusCheckRollup.contexts and workflow_runs 
   });
   assert.equal(fullRunsWithoutTotal.events[0]?.type, "COLLECTION_TRUNCATED");
   assert.deepEqual(fullRunsWithoutTotal.events[0]?.collections, ["workflow_runs"]);
+
+  // 11. Follow-up GraphQL and REST pagination quota headers drive final scheduler backoff and metrics
+  const quotaState = createPrWatchState();
+  const pagedQuotaTick = await native_evaluatePrPollTick(args, async (req) => {
+    if (req.kind === "graphql" && !req.variables.cursor) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { "x-ratelimit-remaining": "4000" },
+        data: makeBasePr(
+          { hasNextPage: true, endCursor: "cursor-page-2" },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        ),
+      };
+    }
+    if (req.kind === "graphql") {
+      return {
+        ok: true,
+        status: 200,
+        headers: { "x-ratelimit-remaining": "250" },
+        data: {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      { __typename: "CheckRun", name: "check-101", status: "IN_PROGRESS", conclusion: null },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+    }
+    if (req.endpoint?.includes("&page=2")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { "x-ratelimit-remaining": "120", "retry-after": "90" },
+        data: {
+          total_count: 2,
+          workflow_runs: [
+            { id: 2, workflow_id: 20, path: ".github/workflows/ci.yml", name: "ci-2", head_sha: head, status: "in_progress", conclusion: null },
+          ],
+        },
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { "x-ratelimit-remaining": "4500" },
+      data: {
+        total_count: 2,
+        workflow_runs: [
+          { id: 1, workflow_id: 10, path: ".github/workflows/ci.yml", name: "ci-1", head_sha: head, status: "completed", conclusion: "success" },
+        ],
+      },
+    };
+  }, quotaState);
+  assert.equal(pagedQuotaTick.events.length, 0);
+  assert.equal(pagedQuotaTick.nextIntervalSec, 90);
+  assert.equal(quotaState.metrics.rateLimitRemaining, 120);
 });
 
 
