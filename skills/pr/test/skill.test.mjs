@@ -143,10 +143,14 @@ test("publish stage enforces a fail-closed confidentiality check before public p
   assert.match(normalizedSkill, /Verify repository visibility \(fail closed when unknown\)/);
   assert.match(normalizedSkill, /before pushing or posting any public PR title, body, comment, review reply, or issue update/);
   assert.match(normalizedSkill, /remove any private repo names, links, issue\/PR refs, or personal home paths/);
+  assert.match(normalizedSkill, /gh-post\.mjs/);
+  assert.match(normalizedSkill, /never inline PowerShell double-quoted `--body "\.\.\."` or `--comment "\.\.\."`/);
+  assert.match(normalizedMonitoring, /gh-post\.mjs.*pr-comment.*review-reply.*--body-stdin/);
   const issues = await readFile(new URL("../references/issue-reconciliation.md", import.meta.url), "utf8");
   assert.match(issues, /Confidentiality boundary for public PRs/);
   assert.match(issues, /never write private-repository issue identities/);
   assert.match(issues, /report private-issue reconciliation as pending rather than publishing private references/);
+  assert.match(issues, /gh-post\.mjs/);
 });
 
 test("published installation instructions remain available", async () => {
@@ -197,6 +201,7 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
     "empty-review-requests-requires-live-threads-recheck",
     "resolved-ccr-summary-and-watcher-recovery",
     "stale-approval-with-pending-expected-reviewer",
+    "safe-github-markdown-posting",
   ]);
   assert.equal((evalSpec.match(/type: diff-empty/g) ?? []).length, cases.length);
   assert.equal((evalSpec.match(/type: skill-invocation/g) ?? []).length, cases.length);
