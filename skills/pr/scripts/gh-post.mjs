@@ -265,6 +265,7 @@ export function validateMarkdownBody(text, options = {}) {
   let fenceMaxCloseIndent = 3;
   let paragraphLines = [];
   let paragraphStartLine = 1;
+  let paragraphQuoteDepth = -1;
 
   const flushParagraph = () => {
     if (paragraphLines.length === 0) return;
@@ -306,6 +307,7 @@ export function validateMarkdownBody(text, options = {}) {
       });
     }
     paragraphLines = [];
+    paragraphQuoteDepth = -1;
   };
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -354,19 +356,29 @@ export function validateMarkdownBody(text, options = {}) {
     if (openFence && !(openFence[2][0] === "`" && openFence[3].includes("`"))) {
       flushParagraph();
       const markerLen = openFence[1] ? openFence[1].length : 0;
+      const isListContained = markerLen > 0 || container.indent >= 4;
       const contentIndent = container.indent + markerLen;
       fenceChar = openFence[2][0];
       fenceLength = openFence[2].length;
       fenceOpenLine = lineNum;
       fenceQuoteDepth = container.quoteDepth;
-      fenceMinIndent = markerLen > 0 || container.indent >= 2 ? contentIndent : 0;
-      fenceMaxCloseIndent = contentIndent + 3;
+      fenceMinIndent = isListContained ? contentIndent : 0;
+      fenceMaxCloseIndent = isListContained ? contentIndent + 3 : 3;
       continue;
     }
-    if (line.trim().length === 0) {
+    if (container.rest.trim().length === 0) {
       flushParagraph();
     } else {
-      if (paragraphLines.length === 0) paragraphStartLine = lineNum;
+      const startsNewBlock =
+        (paragraphLines.length > 0 && container.quoteDepth !== paragraphQuoteDepth) ||
+        /^(?:(?:[-*+]|\d+[.)])[ \t]+|#{1,6}(?:[ \t]|$))/.test(container.rest);
+      if (startsNewBlock) {
+        flushParagraph();
+      }
+      if (paragraphLines.length === 0) {
+        paragraphStartLine = lineNum;
+        paragraphQuoteDepth = container.quoteDepth;
+      }
       paragraphLines.push(line);
     }
   }

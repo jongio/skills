@@ -131,6 +131,48 @@ test("top-level fenced code blocks do not close prematurely on quoted or deeply 
     true,
     `unexpected errors: ${JSON.stringify(topLevelWithQuotedAndIndented.errors)}`,
   );
+
+  // CommonMark allows 1-3 leading spaces on top-level fences with unindented content/closer
+  const indentedTopLevelFence = validateMarkdownBody(
+    [
+      "  ```js",
+      "const x = 1;",
+      "```",
+    ].join("\n"),
+  );
+  assert.equal(
+    indentedTopLevelFence.ok,
+    true,
+    `unexpected errors: ${JSON.stringify(indentedTopLevelFence.errors)}`,
+  );
+});
+
+test("inline code spans cannot cross list-item boundaries to hide mangled links", async () => {
+  const crossListItem = [
+    "- Check `one",
+    "- Fixed [\\d84792dd\\](https://example.com) with `two",
+  ].join("\n");
+  const res = validateMarkdownBody(crossListItem);
+  assert.equal(res.ok, false);
+  const codes = new Set(res.errors.map((e) => e.code));
+  assert.ok(codes.has("unbalanced_backticks"), "must reject unclosed backticks per list item");
+  assert.ok(codes.has("mangled_markdown_link"), "must still catch mangled link on second list item");
+
+  let calls = 0;
+  const postRes = await executeGhPost(
+    parseGhPostArgs(["pr-comment", "--repo", "example-org/sample-repo", "--pr", "42", "--body-stdin"]),
+    crossListItem,
+    async () => {
+      calls += 1;
+      return { ok: true, status: 201, data: { id: 1 } };
+    },
+  );
+  assert.equal(postRes.ok, false);
+  assert.equal(calls, 0);
+
+  // Legitimate multiline inline code within a single list item remains valid
+  const multilineValid = validateMarkdownBody("- Check `multi\n  line` span.");
+  assert.equal(multilineValid.ok, true, `unexpected errors: ${JSON.stringify(multilineValid.errors)}`);
 });
 
 test("accepts valid GitHub Markdown including commit links, code fences, Windows paths, and hard breaks", () => {
