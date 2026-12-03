@@ -145,33 +145,87 @@ test("top-level fenced code blocks do not close prematurely on quoted or deeply 
     true,
     `unexpected errors: ${JSON.stringify(indentedTopLevelFence.errors)}`,
   );
+
+  // List-contained fences allow opener/closer anywhere within [listContentIndent, listContentIndent + 3]
+  const listFourSpaceOpenerTwoSpaceCloser = validateMarkdownBody(
+    [
+      "- Example:",
+      "    ```js",
+      "  const x = 1;",
+      "  ```",
+    ].join("\n"),
+  );
+  assert.equal(
+    listFourSpaceOpenerTwoSpaceCloser.ok,
+    true,
+    `unexpected errors: ${JSON.stringify(listFourSpaceOpenerTwoSpaceCloser.errors)}`,
+  );
+
+  const listTwoSpaceOpenerFiveSpaceCloser = validateMarkdownBody(
+    [
+      "- Example:",
+      "  ```js",
+      "  const x = 1;",
+      "     ```",
+    ].join("\n"),
+  );
+  assert.equal(
+    listTwoSpaceOpenerFiveSpaceCloser.ok,
+    true,
+    `unexpected errors: ${JSON.stringify(listTwoSpaceOpenerFiveSpaceCloser.errors)}`,
+  );
 });
 
-test("inline code spans cannot cross list-item boundaries to hide mangled links", async () => {
+test("inline code spans cannot cross list-item, heading, or table-cell boundaries to hide mangled links", async () => {
   const crossListItem = [
     "- Check `one",
     "- Fixed [\\d84792dd\\](https://example.com) with `two",
   ].join("\n");
-  const res = validateMarkdownBody(crossListItem);
-  assert.equal(res.ok, false);
-  const codes = new Set(res.errors.map((e) => e.code));
-  assert.ok(codes.has("unbalanced_backticks"), "must reject unclosed backticks per list item");
-  assert.ok(codes.has("mangled_markdown_link"), "must still catch mangled link on second list item");
+  const crossHeading = [
+    "# Heading `one",
+    "Fixed [\\d84792dd\\](https://example.com) with `two",
+  ].join("\n");
+  const crossTableCells = [
+    "| Item | Notes |",
+    "| --- | --- |",
+    "| Check `one | Fixed [\\d84792dd\\](https://example.com) with `two |",
+  ].join("\n");
 
-  let calls = 0;
-  const postRes = await executeGhPost(
-    parseGhPostArgs(["pr-comment", "--repo", "example-org/sample-repo", "--pr", "42", "--body-stdin"]),
-    crossListItem,
-    async () => {
-      calls += 1;
-      return { ok: true, status: 201, data: { id: 1 } };
-    },
+  for (const [label, sample] of [
+    ["list items", crossListItem],
+    ["heading/paragraph", crossHeading],
+    ["table cells", crossTableCells],
+  ]) {
+    const res = validateMarkdownBody(sample);
+    assert.equal(res.ok, false, `${label}: must fail validation`);
+    const codes = new Set(res.errors.map((e) => e.code));
+    assert.ok(codes.has("unbalanced_backticks"), `${label}: must reject unclosed backticks`);
+    assert.ok(codes.has("mangled_markdown_link"), `${label}: must catch mangled link`);
+
+    let calls = 0;
+    const postRes = await executeGhPost(
+      parseGhPostArgs(["pr-comment", "--repo", "example-org/sample-repo", "--pr", "42", "--body-stdin"]),
+      sample,
+      async () => {
+        calls += 1;
+        return { ok: true, status: 201, data: { id: 1 } };
+      },
+    );
+    assert.equal(postRes.ok, false, `${label}: executeGhPost must fail closed`);
+    assert.equal(calls, 0, `${label}: zero network calls allowed`);
+  }
+
+  // Legitimate multiline inline code and valid GFM tables remain valid
+  const multilineValid = validateMarkdownBody(
+    [
+      "- Check `multi",
+      "  line` span.",
+      "",
+      "| File | Change |",
+      "| --- | --- |",
+      "| `gh-post.mjs` | Fixed [`a84792dd`](https://example.com) with `a\\|b` |",
+    ].join("\n"),
   );
-  assert.equal(postRes.ok, false);
-  assert.equal(calls, 0);
-
-  // Legitimate multiline inline code within a single list item remains valid
-  const multilineValid = validateMarkdownBody("- Check `multi\n  line` span.");
   assert.equal(multilineValid.ok, true, `unexpected errors: ${JSON.stringify(multilineValid.errors)}`);
 });
 

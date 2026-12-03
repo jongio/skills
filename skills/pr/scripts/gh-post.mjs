@@ -53,6 +53,34 @@ function findMangledMarkdownLink(text) {
   return -1;
 }
 
+function splitTableRowCells(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("|") || !trimmed.endsWith("|") || trimmed.length < 2) {
+    return null;
+  }
+  const cells = [];
+  let current = "";
+  let i = 1;
+  const end = trimmed.length - 1;
+  while (i < end) {
+    if (trimmed[i] === "\\" && i + 1 < end) {
+      current += trimmed[i] + trimmed[i + 1];
+      i += 2;
+      continue;
+    }
+    if (trimmed[i] === "|") {
+      cells.push(current);
+      current = "";
+      i += 1;
+      continue;
+    }
+    current += trimmed[i];
+    i += 1;
+  }
+  cells.push(current);
+  return cells;
+}
+
 function parseFenceContainer(line) {
   let i = 0;
   let quoteDepth = 0;
@@ -263,6 +291,8 @@ export function validateMarkdownBody(text, options = {}) {
   let fenceQuoteDepth = 0;
   let fenceMinIndent = 0;
   let fenceMaxCloseIndent = 3;
+  let activeListIndent = 0;
+  let activeListQuoteDepth = 0;
   let paragraphLines = [];
   let paragraphStartLine = 1;
   let paragraphQuoteDepth = -1;
@@ -356,22 +386,66 @@ export function validateMarkdownBody(text, options = {}) {
     if (openFence && !(openFence[2][0] === "`" && openFence[3].includes("`"))) {
       flushParagraph();
       const markerLen = openFence[1] ? openFence[1].length : 0;
-      const isListContained = markerLen > 0 || container.indent >= 4;
-      const contentIndent = container.indent + markerLen;
+      const inActiveList =
+        activeListIndent > 0 &&
+        container.quoteDepth === activeListQuoteDepth &&
+        container.indent >= activeListIndent &&
+        container.indent <= activeListIndent + 3;
+      const isListContained = markerLen > 0 || inActiveList || container.indent >= 4;
+      const baseIndent =
+        markerLen > 0
+          ? container.indent + markerLen
+          : inActiveList
+            ? activeListIndent
+            : container.indent >= 4
+              ? container.indent
+              : 0;
+      if (markerLen > 0) {
+        activeListIndent = baseIndent;
+        activeListQuoteDepth = container.quoteDepth;
+      } else if (!inActiveList && container.indent < activeListIndent) {
+        activeListIndent = 0;
+      }
       fenceChar = openFence[2][0];
       fenceLength = openFence[2].length;
       fenceOpenLine = lineNum;
       fenceQuoteDepth = container.quoteDepth;
-      fenceMinIndent = isListContained ? contentIndent : 0;
-      fenceMaxCloseIndent = isListContained ? contentIndent + 3 : 3;
+      fenceMinIndent = isListContained ? baseIndent : 0;
+      fenceMaxCloseIndent = isListContained ? baseIndent + 3 : 3;
       continue;
     }
     if (container.rest.trim().length === 0) {
       flushParagraph();
     } else {
+      const listMarker = container.rest.match(/^((?:[-*+]|\d+[.)])[ \t]+)/);
+      if (listMarker) {
+        activeListIndent = container.indent + listMarker[1].length;
+        activeListQuoteDepth = container.quoteDepth;
+      } else if (
+        activeListIndent > 0 &&
+        (container.quoteDepth !== activeListQuoteDepth || container.indent < activeListIndent)
+      ) {
+        activeListIndent = 0;
+      }
+
+      const tableCells = splitTableRowCells(container.rest);
+      if (tableCells) {
+        flushParagraph();
+        for (const cell of tableCells) {
+          if (cell.trim().length === 0) continue;
+          paragraphStartLine = lineNum;
+          paragraphQuoteDepth = container.quoteDepth;
+          paragraphLines = [cell];
+          flushParagraph();
+        }
+        continue;
+      }
+
+      const isAtxHeading = /^#{1,6}(?:[ \t]|$)/.test(container.rest);
       const startsNewBlock =
         (paragraphLines.length > 0 && container.quoteDepth !== paragraphQuoteDepth) ||
-        /^(?:(?:[-*+]|\d+[.)])[ \t]+|#{1,6}(?:[ \t]|$))/.test(container.rest);
+        Boolean(listMarker) ||
+        isAtxHeading;
       if (startsNewBlock) {
         flushParagraph();
       }
@@ -380,6 +454,9 @@ export function validateMarkdownBody(text, options = {}) {
         paragraphQuoteDepth = container.quoteDepth;
       }
       paragraphLines.push(line);
+      if (isAtxHeading) {
+        flushParagraph();
+      }
     }
   }
   flushParagraph();
