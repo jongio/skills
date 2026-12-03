@@ -230,6 +230,7 @@ export function computePrPhase({
   copilotRequested = false,
   validHeadCopilotReviewsCount = 0,
   pendingReviewers = [],
+  otherPendingReviewers = null,
 } = {}) {
   let ciPhase = "ci:none";
   let ciLabel = "CI not started";
@@ -245,6 +246,9 @@ export function computePrPhase({
     }
   }
 
+  const nonCopilotPendingReviewers = Array.isArray(otherPendingReviewers)
+    ? otherPendingReviewers
+    : pendingReviewers.filter((id) => !isCopilotBotLogin(id));
   let reviewPhase = "review:none";
   let reviewLabel = "No review pending";
   if (expectCopilot) {
@@ -255,8 +259,13 @@ export function computePrPhase({
       reviewPhase = "review:copilot-queued";
       reviewLabel = "Copilot review queued";
     } else if (validHeadCopilotReviewsCount > 0) {
-      reviewPhase = "review:copilot-done";
-      reviewLabel = "Copilot review completed";
+      if (nonCopilotPendingReviewers.length > 0) {
+        reviewPhase = "review:waiting";
+        reviewLabel = `Copilot review completed; waiting for reviewers (${nonCopilotPendingReviewers.join(", ")})`;
+      } else {
+        reviewPhase = "review:copilot-done";
+        reviewLabel = "Copilot review completed";
+      }
     } else {
       reviewPhase = "review:copilot-waiting";
       reviewLabel = "Waiting for Copilot review";
@@ -1307,7 +1316,8 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         autoMergeRequest {
           enabledAt
         }
-        reviewRequests(first: 20) {
+        reviewRequests(first: 100) {
+          pageInfo { hasNextPage }
           nodes {
             requestedReviewer {
               __typename
@@ -1515,6 +1525,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   }
 
   const truncatedCollections = [];
+  if (pr.reviewRequests?.pageInfo?.hasNextPage) truncatedCollections.push("reviewRequests");
   if (pr.reviews?.pageInfo?.hasPreviousPage) truncatedCollections.push("reviews");
   if (pr.reviewThreads?.pageInfo?.hasNextPage) truncatedCollections.push("reviewThreads");
   if (pr.comments?.pageInfo?.hasPreviousPage) truncatedCollections.push("comments");
@@ -1932,14 +1943,13 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       if (!rr) return null;
       const id = rr.login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
       const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(rr.login);
-      return { id, isCopilotBot };
+      return { id, kind: rr.__typename || "", isCopilotBot };
     })
     .filter(Boolean);
-  const pendingReviewers = (
-    args.expectCopilot
-      ? rawPendingReviewerEntries
-      : rawPendingReviewerEntries.filter((entry) => !entry.isCopilotBot)
-  ).map((entry) => entry.id);
+  const activePendingReviewerEntries = args.expectCopilot
+    ? rawPendingReviewerEntries
+    : rawPendingReviewerEntries.filter((entry) => !entry.isCopilotBot);
+  const pendingReviewers = activePendingReviewerEntries.map((entry) => entry.id);
   const copilotRequested =
     args.expectCopilot && rawPendingReviewerEntries.some((entry) => entry.isCopilotBot);
 
@@ -2202,9 +2212,30 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   const totalChecksCount = retainedContextsCount;
   const passedChecksCount = totalChecksCount - pendingChecks.length - failedChecks.length;
   const nowIso = new Date().toISOString();
-  const combinedPendingReviewers = [
-    ...new Set([...pendingReviewers, ...missingExpectedReviewers]),
-  ];
+  const seenPendingReviewers = new Set();
+  const combinedPendingReviewers = [];
+  const nonCopilotPendingReviewers = [];
+  const addPendingReviewer = (id, key, isCopilotBot) => {
+    if (!id || !key || seenPendingReviewers.has(key)) return;
+    seenPendingReviewers.add(key);
+    combinedPendingReviewers.push(id);
+    if (!isCopilotBot) nonCopilotPendingReviewers.push(id);
+  };
+  for (const entry of activePendingReviewerEntries) {
+    const key = entry.isCopilotBot
+      ? "bot:copilot-pull-request-reviewer"
+      : `${entry.kind === "Team" ? "team" : "user"}:${String(entry.id).trim().toLowerCase()}`;
+    addPendingReviewer(entry.id, key, entry.isCopilotBot);
+  }
+  for (const reviewer of missingExpectedReviewers) {
+    const lower = String(reviewer).trim().toLowerCase();
+    if (!lower) continue;
+    if (isCopilotBotLogin(lower)) {
+      addPendingReviewer(reviewer, "bot:copilot-pull-request-reviewer", true);
+    } else if (!seenPendingReviewers.has(`user:${lower}`) && !seenPendingReviewers.has(`team:${lower}`)) {
+      addPendingReviewer(reviewer, `user:${lower}`, false);
+    }
+  }
   const phaseInfo = computePrPhase({
     totalChecksCount,
     passedChecksCount,
@@ -2215,6 +2246,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     copilotRequested,
     validHeadCopilotReviewsCount: validHeadCopilotReviews.length,
     pendingReviewers: combinedPendingReviewers,
+    otherPendingReviewers: nonCopilotPendingReviewers,
   });
   const statusPayload = {
     timestamp: nowIso,
