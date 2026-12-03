@@ -53,15 +53,26 @@ function findMangledMarkdownLink(text) {
   return -1;
 }
 
-function splitTableRowCells(line) {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("|") || !trimmed.endsWith("|") || trimmed.length < 2) {
-    return null;
+function isEscapedAt(text, index) {
+  let slashes = 0;
+  let i = index - 1;
+  while (i >= 0 && text[i] === "\\") {
+    slashes += 1;
+    i -= 1;
   }
+  return slashes % 2 === 1;
+}
+
+function splitGfmTableRow(line) {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return null;
+  const hasLeadingPipe = trimmed.startsWith("|");
+  const hasTrailingPipe = trimmed.length > 1 && trimmed.endsWith("|") && !isEscapedAt(trimmed, trimmed.length - 1);
+  let i = hasLeadingPipe ? 1 : 0;
+  const end = hasTrailingPipe ? trimmed.length - 1 : trimmed.length;
+  let sawPipe = hasLeadingPipe || hasTrailingPipe;
   const cells = [];
   let current = "";
-  let i = 1;
-  const end = trimmed.length - 1;
   while (i < end) {
     if (trimmed[i] === "\\" && i + 1 < end) {
       current += trimmed[i] + trimmed[i + 1];
@@ -69,6 +80,7 @@ function splitTableRowCells(line) {
       continue;
     }
     if (trimmed[i] === "|") {
+      sawPipe = true;
       cells.push(current);
       current = "";
       i += 1;
@@ -77,8 +89,15 @@ function splitTableRowCells(line) {
     current += trimmed[i];
     i += 1;
   }
+  if (!sawPipe) return null;
   cells.push(current);
   return cells;
+}
+
+function isGfmDelimiterRow(line, expectedCols) {
+  const cells = splitGfmTableRow(line);
+  if (!cells || cells.length !== expectedCols) return false;
+  return cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
 }
 
 function parseFenceContainer(line) {
@@ -293,6 +312,8 @@ export function validateMarkdownBody(text, options = {}) {
   let fenceMaxCloseIndent = 3;
   let activeListIndent = 0;
   let activeListQuoteDepth = 0;
+  let inGfmTable = false;
+  let tableQuoteDepth = 0;
   let paragraphLines = [];
   let paragraphStartLine = 1;
   let paragraphQuoteDepth = -1;
@@ -385,6 +406,7 @@ export function validateMarkdownBody(text, options = {}) {
     const openFence = container.rest.match(/^((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/);
     if (openFence && !(openFence[2][0] === "`" && openFence[3].includes("`"))) {
       flushParagraph();
+      inGfmTable = false;
       const markerLen = openFence[1] ? openFence[1].length : 0;
       const inActiveList =
         activeListIndent > 0 &&
@@ -416,6 +438,7 @@ export function validateMarkdownBody(text, options = {}) {
     }
     if (container.rest.trim().length === 0) {
       flushParagraph();
+      inGfmTable = false;
     } else {
       const listMarker = container.rest.match(/^((?:[-*+]|\d+[.)])[ \t]+)/);
       if (listMarker) {
@@ -428,10 +451,23 @@ export function validateMarkdownBody(text, options = {}) {
         activeListIndent = 0;
       }
 
-      const tableCells = splitTableRowCells(container.rest);
-      if (tableCells) {
+      const rowCells = splitGfmTableRow(container.rest);
+      if (inGfmTable && (container.quoteDepth !== tableQuoteDepth || !rowCells)) {
+        inGfmTable = false;
+      }
+      if (!inGfmTable && rowCells && i + 1 < lines.length) {
+        const nextContainer = parseFenceContainer(lines[i + 1]);
+        if (
+          nextContainer.quoteDepth === container.quoteDepth &&
+          isGfmDelimiterRow(nextContainer.rest, rowCells.length)
+        ) {
+          inGfmTable = true;
+          tableQuoteDepth = container.quoteDepth;
+        }
+      }
+      if (inGfmTable && rowCells) {
         flushParagraph();
-        for (const cell of tableCells) {
+        for (const cell of rowCells) {
           if (cell.trim().length === 0) continue;
           paragraphStartLine = lineNum;
           paragraphQuoteDepth = container.quoteDepth;

@@ -190,11 +190,17 @@ test("inline code spans cannot cross list-item, heading, or table-cell boundarie
     "| --- | --- |",
     "| Check `one | Fixed [\\d84792dd\\](https://example.com) with `two |",
   ].join("\n");
+  const crossTableCellsNoOuterPipes = [
+    "Item | Notes",
+    "--- | ---",
+    "Check `one | Fixed [\\d84792dd\\](https://example.com) with `two",
+  ].join("\n");
 
   for (const [label, sample] of [
     ["list items", crossListItem],
     ["heading/paragraph", crossHeading],
     ["table cells", crossTableCells],
+    ["table cells without outer pipes", crossTableCellsNoOuterPipes],
   ]) {
     const res = validateMarkdownBody(sample);
     assert.equal(res.ok, false, `${label}: must fail validation`);
@@ -215,11 +221,13 @@ test("inline code spans cannot cross list-item, heading, or table-cell boundarie
     assert.equal(calls, 0, `${label}: zero network calls allowed`);
   }
 
-  // Legitimate multiline inline code and valid GFM tables remain valid
+  // Legitimate multiline inline code, non-table prose with pipes, and valid GFM tables remain valid
   const multilineValid = validateMarkdownBody(
     [
       "- Check `multi",
       "  line` span.",
+      "",
+      "| `a|b` |",
       "",
       "| File | Change |",
       "| --- | --- |",
