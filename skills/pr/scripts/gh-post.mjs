@@ -30,9 +30,41 @@ const CONTROL_CHAR_NAMES = {
   0x7f: "DEL",
 };
 
-const MANGLED_LINK_RE = /\[[^\]]*(?<!\\)(?:\\\\)*\\\]\(/;
 const STRAY_BACKSLASH_WRAPPER_RE =
   /(?:^|[\s([{"'])\\([A-Za-z0-9_@./~-][^\\`\n]{0,120}?)\\(?=$|[\s.,;:!?)\]}"'])/;
+
+function findMangledMarkdownLink(text) {
+  let pos = 0;
+  while (pos < text.length) {
+    const closeIdx = text.indexOf("\\](", pos);
+    if (closeIdx === -1) return -1;
+    let slashes = 0;
+    while (closeIdx - slashes >= 0 && text[closeIdx - slashes] === "\\") {
+      slashes += 1;
+    }
+    if (slashes % 2 === 1) {
+      const openIdx = text.lastIndexOf("[", closeIdx);
+      if (openIdx !== -1 && text.indexOf("]", openIdx) > closeIdx) {
+        return openIdx;
+      }
+    }
+    pos = closeIdx + 3;
+  }
+  return -1;
+}
+
+function stripBlockquotePrefix(line) {
+  let i = 0;
+  while (i < line.length) {
+    while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
+    if (line[i] === ">") {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return line.slice(i);
+}
 
 export function detectRemoteFromGit(cwd = process.cwd()) {
   try {
@@ -249,14 +281,14 @@ export function validateMarkdownBody(text, options = {}) {
       }
     }
     const paragraphProse = proseSegments.map((segment) => segment.text).join("\n");
-    const linkMatch = MANGLED_LINK_RE.exec(paragraphProse);
-    if (linkMatch) {
-      const lineOffset = paragraphProse.slice(0, linkMatch.index).split("\n").length - 1;
+    const linkIndex = findMangledMarkdownLink(paragraphProse);
+    if (linkIndex !== -1) {
+      const lineOffset = paragraphProse.slice(0, linkIndex).split("\n").length - 1;
       errors.push({
         code: "mangled_markdown_link",
         line: paragraphStartLine + lineOffset,
         message: "Escaped link closer (\\]() ) detected (often caused by PowerShell double-quoted [`code`](url)).",
-        snippet: sanitizeSnippet(paragraphProse.replace(/\n/g, "\\n"), linkMatch.index),
+        snippet: sanitizeSnippet(paragraphProse.replace(/\n/g, "\\n"), linkIndex),
       });
     }
     paragraphLines = [];
@@ -265,10 +297,9 @@ export function validateMarkdownBody(text, options = {}) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const lineNum = i + 1;
+    const stripped = stripBlockquotePrefix(line);
     if (!fenceChar) {
-      const openFence = line.match(
-        /^(?:[ \t]*>[ \t]*)*(?:[ ]*(?:[-*+]|\d+[.)])[ \t]+)?[ ]*(`{3,}|~{3,})(.*)$/,
-      );
+      const openFence = stripped.match(/^(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/);
       if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
         flushParagraph();
         fenceChar = openFence[1][0];
@@ -283,7 +314,7 @@ export function validateMarkdownBody(text, options = {}) {
         paragraphLines.push(line);
       }
     } else {
-      const closeFence = line.match(/^(?:[ \t]*>[ \t]*)*[ ]*(`{3,}|~{3,})[ \t]*$/);
+      const closeFence = stripped.match(/^(`{3,}|~{3,})[ \t]*$/);
       if (closeFence && closeFence[1][0] === fenceChar && closeFence[1].length >= fenceLength) {
         fenceChar = "";
         fenceLength = 0;
