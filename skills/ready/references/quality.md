@@ -15,11 +15,31 @@ See [the research basis](../README.md#research-basis).
   effects that callers rely on? Which consumers did the change touch indirectly?
 - Does the changing rule or representation live with its responsible owner, or must
   callers now know hidden internals, initialization order or global state?
-- Was an existing function, module or standard facility available instead of new code?
+- Does the change add a parallel side table, second cross-layer hook or shadow
+  reader instead of attaching data directly to the canonical record, causing other
+  readers of the same collection to silently see stale or pre-hook state?
+- Does it hardcode bare tool, command or route name allowlists owned by other
+  modules instead of querying owner constants, helpers, descriptor metadata and
+  source/provenance?
+- Does a generic lower-layer crate or module couple upward to a single host's tool
+  names or argument schemas instead of keeping host logic in the upper layer or
+  using a tool-agnostic signal?
+- Was an existing workspace crate, safety classifier, parser or standard facility
+  available instead of new hand-rolled code? Avoiding an internal workspace
+  dependency change is not a virtue when a peer package already provides a
+  fail-closed primitive.
+- When touching prompts, defaults, control branches or feature-flag-gated paths,
+  did you inspect experiment/flag definitions to ensure active `control` arms stay
+  untouched mid-window and pending single-purpose experiments stay within their
+  documented hypothesis?
 - Is new flexibility (plug-in points, options, abstractions) justified by the current
   task, or is it speculative?
 - Was similar-looking code merged into a shared abstraction even though the policies
-  can change independently? Was one rule that must change together left duplicated?
+  can change independently? Was one security or classification rule that must
+  change together left duplicated across modules or crates (including as a negated
+  or inverted copy)?
+- When adding a new enum variant, flag or rendered section, were all consumers,
+  inline doc comments and model-facing prompt/schema descriptions updated?
 
 ## State and failure
 

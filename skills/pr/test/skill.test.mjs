@@ -128,6 +128,7 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
   assert.match(normalizedMonitoring, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a current-head review - even if `reviewDecision` is `APPROVED`/);
   assert.match(normalizedMonitoring, /Always use `pr-watch-daemon\.mjs watch --expected-reviewers <csv>` rather than ad-hoc `Start-Sleep` or `gh pr checks` polling loops or unpaginated `reviewThreads\(last: N\)` queries/);
+  assert.match(normalizedMonitoring, /Pass an explicit architecture\/ownership lens: canonical state and reader consistency, layer boundaries, owner metadata\/provenance versus hardcoded bare-name lists, workspace safety\/domain primitive reuse/);
 });
 
 test("issues are reconciled only against verified scope and merge state", async () => {
@@ -2997,5 +2998,512 @@ test("evaluatePrPollTick blocks readiness and surfaces pending human reviewers d
   assert.equal(readyAfterCurrentHeadReview.events.length, 1);
   assert.equal(readyAfterCurrentHeadReview.events[0].type, "PR_READY_TO_MERGE");
 });
+
+test("evaluatePrPollTick paginates statusCheckRollup.contexts and workflow_runs above 100 while failing closed at caps", async () => {
+  const head = "e".repeat(40);
+  const args = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--pr",
+    "77",
+    "--head",
+    head,
+    "--no-copilot",
+  ]);
+
+  const makeBasePr = (contextsPageInfo, contextsNodes) => ({
+    data: {
+      repository: {
+        pullRequest: {
+          state: "OPEN",
+          headRefOid: head,
+          mergeable: "MERGEABLE",
+          mergeStateStatus: "CLEAN",
+          reviewDecision: "APPROVED",
+          autoMergeRequest: null,
+          reviewRequests: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviews: {
+            pageInfo: { hasPreviousPage: false },
+            nodes: [{
+              databaseId: 901,
+              state: "APPROVED",
+              submittedAt: "2026-12-03T10:00:00Z",
+              commit: { oid: head },
+              author: { login: "alice" },
+              body: "LGTM",
+            }],
+          },
+          reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          comments: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+          commits: {
+            nodes: [{
+              commit: {
+                statusCheckRollup: {
+                  state: "SUCCESS",
+                  contexts: {
+                    pageInfo: contextsPageInfo,
+                    nodes: contextsNodes,
+                  },
+                },
+              },
+            }],
+          },
+        },
+      },
+    },
+  });
+
+  // 1. Multi-page statusCheckRollup.contexts (>100 checks) succeeds and detects a failure on page 2
+  const seenCursors = [];
+  const multiPageFailure = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      const cursorArg = ghArgs.find((token) => token.startsWith("cursor="));
+      if (!cursorArg) {
+        return {
+          ok: true,
+          stdout: JSON.stringify(makeBasePr(
+            { hasNextPage: true, endCursor: "cursor-page-2" },
+            [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+          )),
+          stderr: "",
+        };
+      }
+      seenCursors.push(cursorArg);
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      { __typename: "CheckRun", name: "check-101", status: "COMPLETED", conclusion: "FAILURE" },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.deepEqual(seenCursors, ["cursor=cursor-page-2"]);
+  assert.equal(multiPageFailure.events.some((e) => e.type === "COLLECTION_TRUNCATED"), false);
+  assert.equal(multiPageFailure.events[0]?.type, "CI_FAILED");
+  assert.deepEqual(multiPageFailure.events[0]?.failedChecks, [{ name: "check-101", conclusion: "FAILURE", url: undefined }]);
+
+  // 2. Multi-page statusCheckRollup.contexts where all pages pass reaches PR_READY_TO_MERGE
+  const multiPagePass = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      const cursorArg = ghArgs.find((token) => token.startsWith("cursor="));
+      if (!cursorArg) {
+        return {
+          ok: true,
+          stdout: JSON.stringify(makeBasePr(
+            { hasNextPage: true, endCursor: "cursor-page-2" },
+            [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+          )),
+          stderr: "",
+        };
+      }
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      { __typename: "CheckRun", name: "check-101", status: "COMPLETED", conclusion: "SUCCESS" },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(multiPagePass.events[0]?.type, "PR_READY_TO_MERGE");
+
+  // 3. Missing endCursor or stalled pagination fails closed with COLLECTION_TRUNCATED
+  const missingCursor = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: JSON.stringify(makeBasePr(
+          { hasNextPage: true, endCursor: null },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        )),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(missingCursor.events[0]?.type, "COLLECTION_TRUNCATED");
+  assert.deepEqual(missingCursor.events[0]?.collections, ["statusCheckRollup.contexts"]);
+
+  // 4. Exceeding the bounded contexts page cap still fails closed with COLLECTION_TRUNCATED
+  let pageCount = 0;
+  const cappedContexts = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      pageCount += 1;
+      if (pageCount === 1) {
+        return {
+          ok: true,
+          stdout: JSON.stringify(makeBasePr(
+            { hasNextPage: true, endCursor: "cursor-1" },
+            [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+          )),
+          stderr: "",
+        };
+      }
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: { hasNextPage: true, endCursor: `cursor-${pageCount}` },
+                    nodes: [{ __typename: "CheckRun", name: `check-${pageCount}`, status: "COMPLETED", conclusion: "SUCCESS" }],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(pageCount, 10);
+  assert.equal(cappedContexts.events[0]?.type, "COLLECTION_TRUNCATED");
+  assert.deepEqual(cappedContexts.events[0]?.collections, ["statusCheckRollup.contexts"]);
+
+  // 5. Multi-page workflow_runs paginates page=2 and observes an active run on page 2 without COLLECTION_TRUNCATED
+  const multiPageRuns = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: JSON.stringify(makeBasePr(
+          { hasNextPage: false, endCursor: null },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        )),
+        stderr: "",
+      };
+    }
+    const endpoint = ghArgs.find((token) => token.startsWith("repos/"));
+    if (endpoint?.includes("&page=2")) {
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          total_count: 2,
+          workflow_runs: [
+            { id: 2, workflow_id: 20, path: ".github/workflows/slow.yml", name: "slow-ci", head_sha: head, status: "in_progress", conclusion: null },
+          ],
+        }),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1, workflow_id: 10, path: ".github/workflows/fast.yml", name: "fast-ci", head_sha: head, status: "completed", conclusion: "success" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(multiPageRuns.events.some((e) => e.type === "COLLECTION_TRUNCATED"), false);
+  assert.equal(multiPageRuns.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
+  assert.equal(multiPageRuns.status?.phase, "ci:running|review:none");
+
+  // 6. Stalled workflow_runs pagination fails closed with COLLECTION_TRUNCATED
+  const truncatedRuns = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: JSON.stringify(makeBasePr(
+          { hasNextPage: false, endCursor: null },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        )),
+        stderr: "",
+      };
+    }
+    const endpoint = ghArgs.find((token) => token.startsWith("repos/"));
+    if (endpoint?.includes("&page=2")) {
+      return { ok: true, stdout: JSON.stringify({ total_count: 2, workflow_runs: [] }), stderr: "" };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: 2,
+        workflow_runs: [
+          { id: 1, workflow_id: 10, path: ".github/workflows/fast.yml", name: "fast-ci", head_sha: head, status: "completed", conclusion: "success" },
+        ],
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(truncatedRuns.events[0]?.type, "COLLECTION_TRUNCATED");
+  assert.deepEqual(truncatedRuns.events[0]?.collections, ["workflow_runs"]);
+
+  // 7. Realistic 100-item page 1 + page 2 succeeds and preserves AUTO_MERGE_ENABLED / HEAD_CHANGED / PR_CLOSED_OR_MERGED precedence
+  const first100Checks = Array.from({ length: 100 }, (_, i) => ({
+    __typename: "CheckRun",
+    name: `check-${i + 1}`,
+    status: "COMPLETED",
+    conclusion: "SUCCESS",
+  }));
+  const realisticOver100 = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      const cursorArg = ghArgs.find((token) => token.startsWith("cursor="));
+      if (!cursorArg) {
+        return {
+          ok: true,
+          stdout: JSON.stringify(makeBasePr(
+            { hasNextPage: true, endCursor: "cursor-101" },
+            first100Checks
+          )),
+          stderr: "",
+        };
+      }
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      { __typename: "CheckRun", name: "check-101", status: "COMPLETED", conclusion: "SUCCESS" },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(realisticOver100.events[0]?.type, "PR_READY_TO_MERGE");
+
+  const makeStatePr = (overrides) => {
+    const payload = makeBasePr({ hasNextPage: true, endCursor: "cursor-unused" }, first100Checks);
+    Object.assign(payload.data.repository.pullRequest, overrides);
+    return payload;
+  };
+  for (const [overrides, expectedType] of [
+    [{ state: "MERGED" }, "PR_CLOSED_OR_MERGED"],
+    [{ headRefOid: "f".repeat(40) }, "HEAD_CHANGED"],
+    [{ autoMergeRequest: { enabledAt: "2026-12-03T10:05:00Z" } }, "AUTO_MERGE_ENABLED"],
+  ]) {
+    let gqlCalls = 0;
+    const res = await evaluatePrPollTick(args, (ghArgs) => {
+      if (ghArgs[1] === "graphql") {
+        gqlCalls += 1;
+        return { ok: true, stdout: JSON.stringify(makeStatePr(overrides)), stderr: "" };
+      }
+      return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+    });
+    assert.equal(gqlCalls, 1, `${expectedType} should not trigger extra pagination queries`);
+    assert.equal(res.events[0]?.type, expectedType);
+  }
+
+  // 8. Malformed pageInfo on follow-up contexts page fails closed with COLLECTION_TRUNCATED
+  const malformedPageInfo = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      const cursorArg = ghArgs.find((token) => token.startsWith("cursor="));
+      if (!cursorArg) {
+        return {
+          ok: true,
+          stdout: JSON.stringify(makeBasePr(
+            { hasNextPage: true, endCursor: "cursor-page-2" },
+            [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+          )),
+          stderr: "",
+        };
+      }
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: null,
+                    nodes: [{ __typename: "CheckRun", name: "check-101", status: "COMPLETED", conclusion: "SUCCESS" }],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+  });
+  assert.equal(malformedPageInfo.events[0]?.type, "COLLECTION_TRUNCATED");
+  assert.deepEqual(malformedPageInfo.events[0]?.collections, ["statusCheckRollup.contexts"]);
+
+  // 9. Credential scope change during contexts pagination fails closed with POLL_ERROR
+  const credChangedDuringContexts = await native_evaluatePrPollTick(args, async (req) => {
+    if (req.kind === "graphql" && !req.variables.cursor) {
+      return {
+        ok: true,
+        status: 200,
+        headers: {},
+        cacheScope: "acct-a",
+        data: makeBasePr(
+          { hasNextPage: true, endCursor: "cursor-page-2" },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        ),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: {},
+      cacheScope: "acct-b",
+      data: {
+        data: {
+          repository: {
+            object: {
+              statusCheckRollup: {
+                contexts: {
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [],
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+  });
+  assert.equal(credChangedDuringContexts.events[0]?.type, "POLL_ERROR");
+  assert.match(credChangedDuringContexts.error, /credentials changed/i);
+
+  // 10. Full 100-item workflow_runs page without total_count fails closed with COLLECTION_TRUNCATED
+  const fullRunsWithoutTotal = await evaluatePrPollTick(args, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: JSON.stringify(makeBasePr(
+          { hasNextPage: false, endCursor: null },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        )),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        workflow_runs: Array.from({ length: 100 }, (_, i) => ({
+          id: i + 1,
+          workflow_id: 10,
+          path: ".github/workflows/ci.yml",
+          name: `ci-${i + 1}`,
+          head_sha: head,
+          status: "completed",
+          conclusion: "success",
+        })),
+      }),
+      stderr: "",
+    };
+  });
+  assert.equal(fullRunsWithoutTotal.events[0]?.type, "COLLECTION_TRUNCATED");
+  assert.deepEqual(fullRunsWithoutTotal.events[0]?.collections, ["workflow_runs"]);
+
+  // 11. Follow-up GraphQL and REST pagination quota headers drive final scheduler backoff and metrics
+  const quotaState = createPrWatchState();
+  const pagedQuotaTick = await native_evaluatePrPollTick(args, async (req) => {
+    if (req.kind === "graphql" && !req.variables.cursor) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { "x-ratelimit-remaining": "4000" },
+        data: makeBasePr(
+          { hasNextPage: true, endCursor: "cursor-page-2" },
+          [{ __typename: "CheckRun", name: "check-1", status: "COMPLETED", conclusion: "SUCCESS" }]
+        ),
+      };
+    }
+    if (req.kind === "graphql") {
+      return {
+        ok: true,
+        status: 200,
+        headers: { "x-ratelimit-remaining": "250" },
+        data: {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  contexts: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      { __typename: "CheckRun", name: "check-101", status: "IN_PROGRESS", conclusion: null },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+    }
+    if (req.endpoint?.includes("&page=2")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { "x-ratelimit-remaining": "120", "retry-after": "90" },
+        data: {
+          total_count: 2,
+          workflow_runs: [
+            { id: 2, workflow_id: 20, path: ".github/workflows/ci.yml", name: "ci-2", head_sha: head, status: "in_progress", conclusion: null },
+          ],
+        },
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { "x-ratelimit-remaining": "4500" },
+      data: {
+        total_count: 2,
+        workflow_runs: [
+          { id: 1, workflow_id: 10, path: ".github/workflows/ci.yml", name: "ci-1", head_sha: head, status: "completed", conclusion: "success" },
+        ],
+      },
+    };
+  }, quotaState);
+  assert.equal(pagedQuotaTick.events.length, 0);
+  assert.equal(pagedQuotaTick.nextIntervalSec, 90);
+  assert.equal(quotaState.metrics.rateLimitRemaining, 120);
+});
+
 
 

@@ -23,6 +23,7 @@ test("portable skill stays within ten lines excluding release metadata", () => {
 
 test("checks affected docs and missing updates without imposing a full audit", () => {
   assert.match(skill, /default: current diff and affected docs/);
+  assert.match(skill, /inline doc comments, model-facing prompt\/schema descriptions/);
   assert.match(skill, /actual code.*missing updates, not just changed doc files/);
   assert.match(skill, /local links, anchors, images, examples, and frontmatter against repository rules/);
   assert.match(skill, /external links as unchecked unless verified/);

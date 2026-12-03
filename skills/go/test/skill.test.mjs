@@ -62,9 +62,20 @@ test("review covers scope, lifecycle, fail-closed effects, and targeted follow-u
   for (const concept of [
     "scope", "regressions", "call contracts", "lifecycle", "fail-closed",
     "single-use reservations", "unknown outcomes unknown", "read-only cross-model",
+    "architecture/ownership lens", "canonical state", "layer boundaries",
+    "workspace safety/domain primitive reuse", "experiment-arm isolation",
   ]) {
     assert.ok(review.includes(concept), `review is missing ${concept}`);
   }
+});
+
+test("discovery and implementation enforce workspace reuse, layer boundaries, experiment checks, and variant sweeps", () => {
+  const workflow = skill.split("## Workflow")[1].split("## Session board")[0].replace(/\s+/g, " ");
+  assert.match(workflow, /search sibling workspace crates\/packages for existing safety, parsing, or domain primitives/);
+  assert.match(workflow, /layer dependency direction/);
+  assert.match(workflow, /experiment or feature-flag definitions/);
+  assert.match(workflow, /prefer extending an existing struct\/hook or adding an internal workspace dependency over parallel side tables, hardcoded name allowlists, or hand-rolled safety checks/);
+  assert.match(workflow, /sweep all consumers, inline doc comments, and model-facing prompt text/);
 });
 
 test("every step runs on every run with a real review and a pr handoff", () => {

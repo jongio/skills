@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
 ---
 
 # Go
@@ -46,30 +46,43 @@ stop and say which step and why.
 
 1. **Understand the change.** Read repository instructions and current work.
    Map affected journeys, equivalent entry points, their shared behavior owner,
-   trust boundaries, and host-specific test needs. Do not expand scope. If the
-   branch already has an open PR with GitHub auto-merge on (`autoMergeRequest`),
-   disable it (`gh pr merge <number> -R <owner/repo> --disable-auto`) and
-   confirm it is off before tests or edits; stop if it stays on.
+   trust boundaries, and host-specific test needs. Do not expand scope. Before
+   designing new code, search sibling workspace crates/packages for existing
+   safety, parsing, or domain primitives, check layer dependency direction
+   (generic lower layers must not parse or hardcode host-specific contracts),
+   and inspect experiment or feature-flag definitions before editing prompts,
+   defaults, control branches, or flag-gated paths. If the branch already has
+   an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
+   (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is
+   off before tests or edits; stop if it stays on.
 2. **Plan and test.** Before Test Doctor, state a short plan and acceptance
    criteria in visible `assistant.message.content`. Run `test-doctor fix` on
    the affected scope. Establish a baseline, add focused regression tests, and
    run only relevant tests before final verification. A local check cannot prove
    cross-host behavior; report missing host evidence.
-3. **Implement and verify.** Make the smallest complete change. Reuse existing
-   helpers and conventions. Do not change shared behavior that existing callers
-   rely on unless the request needs it; report a pre-existing defect as a
-   follow-up with evidence. Keep equivalent entry points consistent, including
-   approvals, cancellation, retries, and recovery. Justify intended differences
-   between entry points and disclose capability gaps. Run focused checks and
-   finish the scoped Test Doctor assessment.
+3. **Implement and verify.** Make the smallest complete change with canonical
+   ownership: prefer extending an existing struct/hook or adding an internal
+   workspace dependency over parallel side tables, hardcoded name allowlists,
+   or hand-rolled safety checks. Reuse existing helpers and conventions. Do not
+   change shared behavior that existing callers rely on unless the request
+   needs it; report a pre-existing defect as a follow-up with evidence. Keep
+   equivalent entry points consistent, including approvals, cancellation,
+   retries, and recovery. Justify intended differences between entry points and
+   disclose capability gaps. When adding an enum variant, flag, or rendered
+   section, sweep all consumers, inline doc comments, and model-facing prompt
+   text. Run focused checks and finish the scoped Test Doctor assessment.
 4. **Review.** Check scope, regressions, duplication, call contracts, lifecycle
    symmetry, and fail-closed mutations. For external effects or single-use
    reservations, verify reachable outcome paths; keep unknown outcomes unknown.
    Always get an independent review: use the local `code-review` skill when
    available; otherwise launch one bounded read-only cross-model review
    sub-agent, such as `code-review` or `rubber-duck`, and forbid it from
-   editing or running commands. Your own reread does not count. Critically
-   assess suggestions and recheck any confirmed fix.
+   editing or running commands. Pass an explicit architecture/ownership lens:
+   canonical state and reader consistency, layer boundaries, owner metadata and
+   provenance versus bare-name lists, workspace safety/domain primitive reuse,
+   cross-module or inverted predicate duplication, and active/pending
+   experiment-arm isolation. Your own reread does not count. Critically assess
+   suggestions and recheck any confirmed fix.
 5. **Check readiness.** Run `ready` on the complete proposed PR with the goal,
    criteria, journey contract, current evidence, and the review result.
    Only `READY` passes.

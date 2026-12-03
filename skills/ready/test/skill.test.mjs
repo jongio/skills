@@ -80,3 +80,18 @@ test("safety check screens public or unknown-visibility changes for private repo
   assert.match(skill, /private repo references, internal URLs or personal home paths/);
   assert.match(skill, /Flag secrets or private data by location and kind, never value/);
 });
+
+test("design checklist, quality guide, and second look cover architecture, reuse, and experiment hygiene", async () => {
+  const quality = (await readFile(new URL("../references/quality.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(skill, /parallel side tables or duplicate hooks with divergent readers/);
+  assert.match(skill, /upward layer coupling/);
+  assert.match(skill, /hardcoded bare-name lists duplicating owner metadata\/provenance/);
+  assert.match(skill, /hand-rolled safety or parsing when a workspace primitive exists/);
+  assert.match(skill, /active\/pending experiment or flag-arm mutations/);
+  assert.match(skill, /inline doc comments, model-facing prompt\/schema descriptions/);
+  assert.match(skill, /Do not reuse a hunk-only bug review for multi-module, safety-boundary, or experiment-gated changes/);
+  assert.match(quality, /parallel side table, second cross-layer hook or shadow reader/);
+  assert.match(quality, /Avoiding an internal workspace dependency change is not a virtue/);
+  assert.match(quality, /active `control` arms stay untouched mid-window/);
+  assert.match(quality, /negated or inverted copy/);
+});
