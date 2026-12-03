@@ -329,8 +329,14 @@ head-specific review and check evidence. Required approvals and unresolved chang
 requests remain separate gates.
 
 PR bodies, comments, and review replies preserve the repository template and
-pass Markdown via `--body-file` or single-quoted `@'...'@` literals (avoiding
-shell backtick corruption), recording exact validation commands
+use native GitHub tools when available or `node scripts/gh-post.mjs`
+(`pr-comment`, `review-reply`, `pr-body`, `issue-comment`, `issue-close`, or
+`validate`) with `--body-file <path>` or a single-quoted `@'...'@` here-string
+piped to `--body-stdin`. `gh-post.mjs` rejects inline `--body`/`--comment`
+flags and fails closed before calling GitHub if the Markdown contains control
+characters (such as `\x07` BEL from PowerShell `` `a ``), `\`+TAB, escaped link
+closers, stray backslash-wrapped code spans, or unbalanced fences/backticks.
+Record exact validation commands
 and results, including checks not run. A merge also requires authorization under
 the selected merge mode, no merge conflicts, applicable enforced base-freshness
 or merge-queue requirements, green CI,

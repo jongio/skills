@@ -24,11 +24,14 @@ the former PR body or a closing keyword.
 
 Before each write, re-read the issue state and relevant comments; preserve concurrent
 edits, existing checklists, and unrelated work. Use explicit issue repository and number
-on every command, and pass Markdown through `--body-file` or a safe literal.
+on every command. Pass Markdown through `node <skill-dir>/scripts/gh-post.mjs`
+(`issue-comment` or `issue-close` with `--body-file <path>` or a single-quoted
+`@'...'@` here-string piped to `--body-stdin`) or `--body-file`; never pass Markdown
+inside PowerShell double-quoted `--body "..."` or `--comment "..."` arguments.
 
 | Disposition | Action |
 | --- | --- |
-| Fully resolved | If already closed, verify completion evidence and do not add a duplicate closure or comment. If still open, close with reason completed and a concise merged PR link plus completion evidence: `gh issue close <number> -R <owner/repo> --reason completed --comment <safe-literal>`. A closed state alone does not prove the requirements are complete. |
+| Fully resolved | If already closed, verify completion evidence and do not add a duplicate closure or comment. If still open, close with reason completed and a concise merged PR link plus completion evidence using `node <skill-dir>/scripts/gh-post.mjs issue-close --repo <owner/repo> --issue <number> --reason completed --body-stdin` (piped from a single-quoted `@'...'@` here-string) or `--body-file <path>` (or post the comment via `--body-file` then run `gh issue close <number> -R <owner/repo> --reason completed`). A closed state alone does not prove the requirements are complete. |
 | Partially resolved | Normally keep the issue open; post a concise update with the merged PR link, completed work, remaining acceptance criteria, and concrete next steps or blockers. Do not invent an owner, deadline, or follow-up issue. Prefer a comment over replacing the issue body; update checklist items only when verified and without overwriting concurrent edits. |
 | Unknown | Do not close or claim completion. If delivered progress is known, post only that verified progress and the unresolved evidence gap; otherwise report the blocker without speculative issue edits. Reconciliation remains pending until the disposition is established. |
 | Reference-only | Preserve the issue unchanged; record why it is outside the PR's delivery scope. |

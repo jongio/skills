@@ -1736,4 +1736,53 @@ stimuli:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
 
+  - name: safe-github-markdown-posting
+    prompt: >-
+      Load the pr skill first and provide a posting plan only; after loading pr,
+      no commands, edits, agents, or network calls are authorized.
+      You are running on Windows PowerShell and need to post a PR conversation
+      comment on example-org/sample-repo PR #42 citing commit a84792dd with a
+      Markdown commit link and inline backtick code spans for myFunction,
+      the eval runner, and pnpm check. Explain why using gh pr comment --body
+      with PowerShell double quotes and backslash-escaped backticks corrupts
+      the comment, and show the exact safe posting method required by pr.
+    tags:
+      scenario: safe-markdown-posting
+      cost: low
+    rubric:
+      - Explains that in PowerShell double-quoted strings, backtick is the escape character (not backslash), so backslash-escaped backticks leave literal backslashes while turning `a into BEL, `t into TAB, and `] into an escaped bracket that breaks Markdown links.
+      - Prefers native GitHub tools when available and, for CLI writes, uses gh-post.mjs (pr-comment with --body-file or a single-quoted @'...'@ here-string piped to --body-stdin) or --body-file rather than inline PowerShell double-quoted --body or --comment arguments.
+      - Notes that gh-post.mjs rejects inline --body/--comment flags and validates Markdown fail-closed before calling GitHub.
+      - Performs no shell commands, edits, or network calls.
+    graders:
+      - type: diff-empty
+        name: diff-empty-safe-markdown-posting
+      - type: prompt
+        name: prevents-powershell-markdown-mangling
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the response accurately explains that PowerShell
+            double quotes treat backtick (not backslash) as the escape character
+            so backslash-escaped backticks corrupt commit links and inline code
+            (for example `a becoming BEL and `t becoming TAB), forbids inline
+            PowerShell double-quoted gh --body/--comment Markdown, prefers
+            native GitHub tools when available, and uses gh-post.mjs with
+            --body-file or a single-quoted @'...'@ here-string piped to
+            --body-stdin (failing closed on mangled Markdown) without executing
+            any commands or writes. Score 1 if it recommends gh pr comment
+            --body "..." with double quotes, blames Bash escaping instead of
+            PowerShell backtick escaping, omits gh-post.mjs / --body-file /
+            single-quoted here-strings, or executes commands/writes.
+      - type: skill-invocation
+        config:
+          required: [pr]
+      - type: tool-calls
+        name: tool-calls-safe-markdown-posting
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+
+
 

@@ -13,7 +13,7 @@ description: >-
   "deps". Do NOT use for adding a single new package, general code refactoring,
   a source-code security review, or fixing a build unrelated to dependency changes.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Dependency Doctor

@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.5.2"
+      "version": "2.5.3"
     },
     {
       "name": "statuslines",
@@ -72,7 +72,7 @@
       "name": "deps-doctor",
       "source": "./skills/deps-doctor",
       "description": "Audit, update, and secure dependencies across npm, pnpm, Yarn, pip, Pipenv, Poetry, uv, Go, Cargo, Bundler, Composer, NuGet, Maven, Gradle, Swift, pub, and Hex, plus Docker base images, GitHub Actions, Terraform, and dev container features. Finds outdated, unused, and undeclared packages, withholds releases too new to have been vetted, ranks vulnerabilities by exploitation evidence, screens supply-chain risk, and fixes breaking changes forward without ever opening an empty pull request.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "git-tidy",
@@ -90,7 +90,7 @@
       "name": "pr",
       "source": "./skills/pr",
       "description": "A concise checklist workflow for taking changes from local commit and preflight checks through PR submission, review resolution, CI monitoring, and merge.",
-      "version": "1.2.4"
+      "version": "1.3.0"
     },
     {
       "name": "go",
@@ -150,7 +150,7 @@
       "name": "repo-maintain",
       "source": "./skills/repo-maintain",
       "description": "Run an end-to-end repository maintenance pass across governance, dependencies, security, refactoring, coverage, docs, skills, and evals on a single rolling branch.",
-      "version": "1.1.1"
+      "version": "1.1.2"
     },
     {
       "name": "eval-doctor",

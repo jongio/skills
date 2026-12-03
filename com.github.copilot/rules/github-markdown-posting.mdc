@@ -1,0 +1,30 @@
+---
+description: Prevent PowerShell and shell quoting corruption when posting Markdown to GitHub
+alwaysApply: true
+---
+
+# Safe GitHub Markdown posting
+
+Apply these rules whenever creating or updating a GitHub pull request body,
+PR conversation comment, inline review reply, or issue body/comment.
+
+- **Prefer native GitHub tools when available:** Use built-in JSON tools
+  (`reply_to_review_thread`, `reply_and_resolve_review_thread`,
+  `create_pull_request`, `update_pull_request`, `create_issue`) instead of
+  shelling out to `gh`, because they bypass shell quoting completely.
+- **Never pass Markdown inside PowerShell double quotes:** In PowerShell
+  double-quoted strings (`"..."` and `@"..."@`), backtick (`` ` ``) is the
+  escape character, not backslash (`\`). Writing `` \`a `` produces ASCII BEL
+  (`\x07`), `` \`t `` produces TAB (`\t`), `` \`] `` breaks `[text](url)`
+  links, and other `` \`x `` pairs leave stray backslashes and missing
+  backticks.
+- **Forbid inline `gh ... --body "..."` and `--comment "..."` Markdown:**
+  When using CLI commands, pass UTF-8 Markdown through a `--body-file <path>`
+  (preferred on Windows PowerShell 5.1, where piping stdin to native programs
+  defaults to ASCII unless `$OutputEncoding = [Text.UTF8Encoding]::new($false)`
+  is set) or a single-quoted `@'...'@` here-string piped to `--body-stdin` using
+  `<pr-skill-dir>/scripts/gh-post.mjs` (or validated via `gh-post.mjs validate`
+  before `gh pr create --body-file <path>`).
+- **Fail closed on mangled output:** Never post Markdown containing C0/DEL
+  control characters, `\`+TAB, escaped link closers (`[\...\](\S+)`), stray
+  backslash-wrapped code spans, or unbalanced code fences/backticks.

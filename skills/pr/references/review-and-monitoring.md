@@ -128,6 +128,19 @@ rationale. Keep human threads open when they have questions. Replies do not
 replace resolution or merge gates. Any unsettled actionable concern blocks
 merge.
 
+For PR conversation comments and inline review replies, prefer native GitHub
+tools (`reply_to_review_thread`, `reply_and_resolve_review_thread`) when
+available. For CLI writes, post through
+`node <skill-dir>/scripts/gh-post.mjs` (`pr-comment` or `review-reply` with a
+UTF-8 `--body-file <path>` - preferred on Windows PowerShell 5.1 where piped
+stdin defaults to non-UTF-8 encoding - or a PowerShell single-quoted `@'...'@`
+here-string piped with UTF-8 encoding to `--body-stdin`), which validates
+Markdown and rejects control characters, escaped link closers, and
+shell-mangled backticks before calling GitHub. Never pass Markdown inside
+PowerShell double-quoted `gh ... --body "..."` or `--comment "..."` arguments
+(where backtick is the escape character and `` `a `` or `` `t `` corrupts
+commit links and code spans).
+
 ## Current-head gates
 
 Every new push invalidates head-specific checks and reviews. Verify an actual
