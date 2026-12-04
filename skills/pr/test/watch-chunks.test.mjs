@@ -2284,3 +2284,93 @@ for (const surface of ["ci", "single-pr", "multi-pr"]) {
     assert.ok(output.at(-1).events.some(green));
   });
 }
+
+test("persisted discovered human reviewers survive chunk relaunch, reject malformed data, and clear on credential change", async (t) => {
+  const dir = fixture(t);
+  const time = clock(t);
+  const output = capture(t);
+  const head = "a".repeat(40);
+  const olderHead = "b".repeat(40);
+  const argv = ["watch", "--repo", "fixture/repo", "--pr", "1", "--head", head, "--max-wait-sec", "1"];
+  const reviews = [
+    {
+      databaseId: 101,
+      state: "APPROVED",
+      submittedAt: "2026-12-03T10:00:00Z",
+      commit: { oid: olderHead },
+      author: { login: "Alice" },
+      body: "LGTM on old head",
+    },
+    {
+      databaseId: 102,
+      state: "COMMENTED",
+      submittedAt: "2026-12-04T10:00:00Z",
+      commit: { oid: head },
+      author: { login: "copilot-pull-request-reviewer" },
+      body: "### 🟢 Approval recommended\n\n**No open issues**",
+    },
+  ];
+  const makePr = (reviewRequestsNodes) => ({
+    ...prNode({ checks: "COMPLETED", reviews, head }),
+    reviewDecision: "APPROVED",
+    reviewRequests: { pageInfo: { hasNextPage: false }, nodes: reviewRequestsNodes },
+  });
+
+  // 1. Chunk 1 discovers live human User Alice and persists discoveredExpectedReviewersByHead across WATCH_CHUNK_TIMEOUT.
+  await runPr(argv, {
+    stateDir: dir,
+    sleep: time.sleep,
+    execFn: (args) => args[1] === "graphql"
+      ? graph(makePr([{ requestedReviewer: { __typename: "User", login: "Alice" } }]))
+      : json({ workflow_runs: [], total_count: 0 }),
+  });
+  assert.equal(output.at(-1).events[0].type, "WATCH_CHUNK_TIMEOUT");
+  assert.deepEqual(
+    loadPersistedPrSession("fixture/repo", dir).entries[1].watchState.discoveredExpectedReviewersByHead,
+    { [head]: ["Alice"] },
+  );
+
+  // 2. Chunk 2 reloads persisted state after Alice disappears from reviewRequests with only an older-head review:
+  // readiness must stay blocked instead of emitting PR_READY_TO_MERGE.
+  time.advance(15000);
+  await runPr(argv, {
+    stateDir: dir,
+    sleep: time.sleep,
+    execFn: (args) => args[1] === "graphql"
+      ? graph(makePr([]))
+      : json({ workflow_runs: [], total_count: 0 }),
+  });
+  assert.equal(output.at(-1).events[0].type, "WATCH_CHUNK_TIMEOUT");
+  assert.equal(output.at(-1).events.some((event) => event.type === "PR_READY_TO_MERGE"), false);
+  assert.deepEqual(output.at(-1).status.pendingReviewers, ["Alice"]);
+  assert.deepEqual(output.at(-1).status.expectedReviewers, ["Alice"]);
+
+  // 3. A changed credential identity clears cached discoveredExpectedReviewersByHead on relaunch.
+  time.advance(15000);
+  const changedScopeRequest = async (request) => ({
+    ok: true,
+    status: 200,
+    cacheScope: "different-account-scope",
+    headers: {},
+    data: request.kind === "graphql"
+      ? { data: { repository: { pullRequest: makePr([]) } } }
+      : { workflow_runs: [], total_count: 0 },
+  });
+  changedScopeRequest.cacheScope = async () => "different-account-scope";
+  await nativeRunPr(argv, { stateDir: dir, sleep: time.sleep, execFn: changedScopeRequest });
+  assert.equal(output.at(-1).events[0].type, "PR_READY_TO_MERGE");
+  assert.deepEqual(
+    loadPersistedPrSession("fixture/repo", dir).entries[1].watchState.discoveredExpectedReviewersByHead,
+    {},
+  );
+
+  // 4. Malformed discoveredExpectedReviewersByHead fails closed when loading persisted session state.
+  const sessionFile = path.join(dir, "fixture__repo.json");
+  for (const invalidValue of [["Alice"], { [head]: "Alice" }, { [head]: [""] }, { [head]: [123] }]) {
+    const raw = JSON.parse(readFileSync(sessionFile, "utf8"));
+    raw.entries[1].watchState.discoveredExpectedReviewersByHead = invalidValue;
+    writeFileSync(sessionFile, `${JSON.stringify(raw, null, 2)}\n`, "utf8");
+    assert.throws(() => loadPersistedPrSession("fixture/repo", dir), /Invalid PR watch state/);
+  }
+});
+
