@@ -147,7 +147,14 @@ cleanup are reported as pending rather than retried unconditionally or claimed d
 
 ## Bounded PR monitoring
 
-Direct `pr` and `go`-routed monitoring use the same watcher. Emit a 1-line
+Direct `pr` and `go`-routed monitoring use the same watcher. Rebuild
+`--expected-reviewers` from live `reviewRequests` plus prior human reviewers on
+every launch and relaunch, and relaunch `pr-watch-daemon.mjs watch` after every
+feedback disposition (including comment-only or thread-resolution rounds) until
+every requested reviewer finishes. Even when `--expected-reviewers` is omitted,
+the watcher automatically includes live pending human `reviewRequests` (such as
+CODEOWNERS) and surfaces remaining pending reviewers on `FEEDBACK_ACTION_NEEDED`.
+Emit a 1-line
 user-visible status update in `assistant.message.content` outside `<thought>` at
 every stage transition, report the PR URL and head SHA when submitted, and print
 the timestamped status table in visible `assistant.message.content` when launching

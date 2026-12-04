@@ -124,8 +124,16 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /submitted, non-dismissed review from every expected reviewer on the full current head/);
   assert.match(normalizedMonitoring, /`COMMENTED` counts as completed, not approved/);
   assert.match(normalizedSkill, /Always monitor with `pr-watch-daemon\.mjs watch`/);
+  assert.match(normalizedSkill, /rebuilding `--expected-reviewers <csv>` from live `reviewRequests` plus prior human reviewers on every launch and relaunch/);
+  assert.match(normalizedSkill, /relaunching on chunk timeouts, events, and after every feedback disposition/);
+  assert.match(normalizedSkill, /Print visible progress updates and a timestamped PR status table in `assistant\.message\.content` \(outside `<thought>`\) on launch, relaunch, and every poll\/wait/);
   assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
-  assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
+  assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any requested or expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
+  assert.match(normalizedSkill, /After every `FEEDBACK_ACTION_NEEDED` disposition \(including comment-only or thread-resolution rounds\), relaunch `pr-watch-daemon\.mjs watch`/);
+  assert.match(normalizedMonitoring, /Rebuild `--expected-reviewers <csv>` from live `reviewRequests` .* plus prior human reviewers on every watch launch and relaunch/);
+  assert.match(normalizedMonitoring, /automatically includes live pending human `reviewRequests`/);
+  assert.match(normalizedMonitoring, /after every feedback disposition \(including comment-only or thread-resolution rounds after `FEEDBACK_ACTION_NEEDED`\), handle it and relaunch `pr-watch-daemon\.mjs watch`/);
+  assert.match(normalizedMonitoring, /Send a visible progress update and a timestamped PR status table in `assistant\.message\.content`/);
   assert.match(normalizedMonitoring, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a current-head review - even if `reviewDecision` is `APPROVED`/);
   assert.match(normalizedMonitoring, /Always use `pr-watch-daemon\.mjs watch --expected-reviewers <csv>` rather than ad-hoc `Start-Sleep` or `gh pr checks` polling loops or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedMonitoring, /Pass an explicit architecture\/ownership lens: canonical state and reader consistency, layer boundaries, owner metadata\/provenance versus hardcoded bare-name lists, workspace safety\/domain primitive reuse/);
@@ -3509,6 +3517,584 @@ test("evaluatePrPollTick paginates statusCheckRollup.contexts and workflow_runs 
   assert.equal(pagedQuotaTick.nextIntervalSec, 90);
   assert.equal(quotaState.metrics.rateLimitRemaining, 120);
 });
+
+test("watch without --expected-reviewers auto-includes live pending human reviewRequests and surfaces remaining reviewers on FEEDBACK_ACTION_NEEDED", async () => {
+  const head = "a".repeat(40);
+  const makePrExec = ({
+    reviewRequestsNodes = [],
+    reviewsNodes = [],
+    threadsNodes = [],
+    copilotActive = false,
+  } = {}) => (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                state: "OPEN",
+                headRefOid: head,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                reviewDecision: "APPROVED",
+                autoMergeRequest: null,
+                reviewRequests: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: reviewRequestsNodes,
+                },
+                reviews: {
+                  pageInfo: { hasPreviousPage: false },
+                  nodes: reviewsNodes,
+                },
+                reviewThreads: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: threadsNodes,
+                },
+                comments: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+                commits: {
+                  nodes: [{
+                    commit: {
+                      statusCheckRollup: {
+                        state: "SUCCESS",
+                        contexts: {
+                          pageInfo: { hasNextPage: false },
+                          nodes: [
+                            { __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+                          ],
+                        },
+                      },
+                    },
+                  }],
+                },
+              },
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        total_count: copilotActive ? 1 : 0,
+        workflow_runs: copilotActive
+          ? [{ id: 501, name: "Copilot Code Review", head_sha: head, status: "in_progress", conclusion: null }]
+          : [],
+      }),
+      stderr: "",
+    };
+  };
+
+  // 1. Watch started WITHOUT --expected-reviewers while Copilot is actively reviewing AND CODEOWNERS
+  // human + team reviewRequests are live: surfaces human reviewers in status.expectedReviewers,
+  // status.pendingReviewers, and status.summary instead of waiting only on Copilot.
+  const argsNoExpected = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--pr",
+    "88",
+    "--head",
+    head,
+  ]);
+  assert.deepEqual(argsNoExpected.expectedReviewers, []);
+
+  const whileCopilotActive = await evaluatePrPollTick(
+    argsNoExpected,
+    makePrExec({
+      copilotActive: true,
+      reviewRequestsNodes: [
+        { requestedReviewer: { __typename: "Bot", login: "copilot-pull-request-reviewer" } },
+        { requestedReviewer: { __typename: "User", login: "Alice" } },
+        { requestedReviewer: { __typename: "Team", slug: "core-owners", name: "Core Owners" } },
+      ],
+    })
+  );
+  assert.equal(whileCopilotActive.events.length, 0);
+  assert.equal(whileCopilotActive.status.phase, "ci:passed|review:copilot-reviewing");
+  assert.equal(
+    whileCopilotActive.status.summary,
+    "CI passed (1/1) | Copilot is reviewing; waiting for reviewers (Alice, core-owners)"
+  );
+  assert.deepEqual(whileCopilotActive.status.pendingReviewers, [
+    "copilot-pull-request-reviewer",
+    "Alice",
+    "core-owners",
+  ]);
+  assert.deepEqual(whileCopilotActive.status.expectedReviewers, ["Alice"]);
+
+  // 2. Copilot finishes with an unresolved inline thread while Alice (User) and core-owners (Team)
+  // are still pending in reviewRequests: FEEDBACK_ACTION_NEEDED surfaces remaining pendingReviewers,
+  // expectedReviewers, relaunchRequired, actionable remediation, and status, and does not defer an
+  // immediate relaunch via state.nextPollAtMs.
+  const state = createPrWatchState();
+  const feedbackArgs = { ...argsNoExpected, respectPollInterval: true };
+  const feedbackWithPending = await evaluatePrPollTick(
+    feedbackArgs,
+    makePrExec({
+      reviewRequestsNodes: [
+        { requestedReviewer: { __typename: "User", login: "Alice" } },
+        { requestedReviewer: { __typename: "Team", slug: "core-owners", name: "Core Owners" } },
+      ],
+      reviewsNodes: [{
+        databaseId: 950,
+        state: "COMMENTED",
+        submittedAt: "2026-12-04T10:00:00Z",
+        commit: { oid: head },
+        author: { login: "copilot-pull-request-reviewer" },
+        body: "### 🟡 Changes recommended\n\n- [Check edge case](https://github.com/example-org/sample-repo/pull/88#discussion_r9501)",
+      }],
+      threadsNodes: [{
+        id: "PRRT_9501",
+        isResolved: false,
+        isOutdated: false,
+        path: "src/app.mjs",
+        line: 12,
+        comments: {
+          nodes: [{ databaseId: 9501, author: { login: "copilot-pull-request-reviewer" }, body: "Check edge case." }],
+        },
+      }],
+    }),
+    state
+  );
+  assert.equal(feedbackWithPending.events.length, 1);
+  const feedbackEvent = feedbackWithPending.events[0];
+  assert.equal(feedbackEvent.type, "FEEDBACK_ACTION_NEEDED");
+  assert.deepEqual(feedbackEvent.pendingReviewers, ["Alice", "core-owners"]);
+  assert.deepEqual(feedbackEvent.expectedReviewers, ["Alice"]);
+  assert.equal(feedbackEvent.relaunchRequired, true);
+  assert.match(feedbackEvent.remediation, /--expected-reviewers Alice/);
+  assert.match(feedbackEvent.remediation, /Alice, core-owners/);
+  assert.match(feedbackEvent.remediation, /relaunch/i);
+  assert.equal(feedbackWithPending.status?.phase, "ci:passed|review:waiting");
+  assert.deepEqual(feedbackWithPending.status?.pendingReviewers, ["Alice", "core-owners"]);
+  assert.deepEqual(feedbackWithPending.status?.expectedReviewers, ["Alice"]);
+  assert.equal(state.nextPollAtMs, null, "FEEDBACK_ACTION_NEEDED must not defer an immediate post-fix relaunch");
+
+  // 3. After Copilot feedback is resolved, immediate relaunch polls live (not deferred) and STILL
+  // blocks PR_READY_TO_MERGE while Alice and core-owners remain pending in reviewRequests.
+  const afterFixStillPending = await evaluatePrPollTick(
+    feedbackArgs,
+    makePrExec({
+      reviewRequestsNodes: [
+        { requestedReviewer: { __typename: "User", login: "Alice" } },
+        { requestedReviewer: { __typename: "Team", slug: "core-owners", name: "Core Owners" } },
+      ],
+      reviewsNodes: [{
+        databaseId: 950,
+        state: "COMMENTED",
+        submittedAt: "2026-12-04T10:00:00Z",
+        commit: { oid: head },
+        author: { login: "copilot-pull-request-reviewer" },
+        body: "### 🟡 Changes recommended\n\n- [Check edge case](https://github.com/example-org/sample-repo/pull/88#discussion_r9501)",
+      }],
+      threadsNodes: [{
+        id: "PRRT_9501",
+        isResolved: true,
+        isOutdated: false,
+        path: "src/app.mjs",
+        line: 12,
+        comments: {
+          nodes: [{ databaseId: 9501, author: { login: "copilot-pull-request-reviewer" }, body: "Check edge case." }],
+        },
+      }],
+    }),
+    state
+  );
+  assert.notEqual(afterFixStillPending.pollDeferred, true);
+  assert.equal(afterFixStillPending.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
+  assert.equal(afterFixStillPending.status?.phase, "ci:passed|review:waiting");
+  assert.deepEqual(afterFixStillPending.status?.pendingReviewers, ["Alice", "core-owners"]);
+  assert.deepEqual(afterFixStillPending.status?.expectedReviewers, ["Alice"]);
+
+  // 4. Once Alice approves on head (clearing Alice + core-owners from reviewRequests), PR_READY_TO_MERGE fires
+  // even when relaunched with --expected-reviewers Alice (verifying Team slug was not wrongly added to expectedReviewers).
+  const relaunchedArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--pr",
+    "88",
+    "--head",
+    head,
+    "--expected-reviewers",
+    "Alice",
+  ]);
+  const readyAfterHumanReview = await evaluatePrPollTick(
+    relaunchedArgs,
+    makePrExec({
+      reviewRequestsNodes: [],
+      reviewsNodes: [
+        {
+          databaseId: 950,
+          state: "COMMENTED",
+          submittedAt: "2026-12-04T10:00:00Z",
+          commit: { oid: head },
+          author: { login: "copilot-pull-request-reviewer" },
+          body: "### 🟡 Changes recommended\n\n- [Check edge case](https://github.com/example-org/sample-repo/pull/88#discussion_r9501)",
+        },
+        {
+          databaseId: 951,
+          state: "APPROVED",
+          submittedAt: "2026-12-04T10:10:00Z",
+          commit: { oid: head },
+          author: { login: "Alice" },
+          body: "LGTM",
+        },
+      ],
+      threadsNodes: [{
+        id: "PRRT_9501",
+        isResolved: true,
+        isOutdated: false,
+        path: "src/app.mjs",
+        line: 12,
+        comments: {
+          nodes: [{ databaseId: 9501, author: { login: "copilot-pull-request-reviewer" }, body: "Check edge case." }],
+        },
+      }],
+    })
+  );
+  assert.equal(readyAfterHumanReview.events[0]?.type, "PR_READY_TO_MERGE");
+
+  // 5. Mannequin and missing-login User fallback entries stay in pendingReviewers while live
+  // on GitHub, but are NOT promoted into expectedReviewers or --expected-reviewers remediation.
+  const nonUserPending = await evaluatePrPollTick(
+    argsNoExpected,
+    makePrExec({
+      reviewRequestsNodes: [
+        { requestedReviewer: { __typename: "Mannequin", login: "migrated-ghost" } },
+        { requestedReviewer: { __typename: "User" } },
+      ],
+      reviewsNodes: [{
+        databaseId: 952,
+        state: "COMMENTED",
+        submittedAt: "2026-12-04T10:20:00Z",
+        commit: { oid: head },
+        author: { login: "copilot-pull-request-reviewer" },
+        body: "### 🟡 Changes recommended\n\n- [Check fallback](https://github.com/example-org/sample-repo/pull/88#discussion_r9502)",
+      }],
+      threadsNodes: [{
+        id: "PRRT_9502",
+        isResolved: false,
+        isOutdated: false,
+        path: "src/app.mjs",
+        line: 20,
+        comments: {
+          nodes: [{ databaseId: 9502, author: { login: "copilot-pull-request-reviewer" }, body: "Check fallback." }],
+        },
+      }],
+    })
+  );
+  assert.equal(nonUserPending.events[0]?.type, "FEEDBACK_ACTION_NEEDED");
+  assert.deepEqual(nonUserPending.events[0]?.pendingReviewers, ["migrated-ghost", "User"]);
+  assert.deepEqual(nonUserPending.events[0]?.expectedReviewers, []);
+  assert.deepEqual(nonUserPending.status?.expectedReviewers, []);
+  assert.doesNotMatch(nonUserPending.events[0]?.remediation, /--expected-reviewers/);
+  assert.match(nonUserPending.events[0]?.remediation, /migrated-ghost, User/);
+
+  // 6. Auto-discovered human User reviewers stay retained in watchState for the same head across ticks:
+  // if Alice disappears from reviewRequests with only a stale older-head review, PR_READY_TO_MERGE stays blocked
+  // until Alice submits a current-head review.
+  const retainedState = createPrWatchState();
+  const olderHead = "b".repeat(40);
+  const firstObserved = await evaluatePrPollTick(
+    argsNoExpected,
+    makePrExec({
+      reviewRequestsNodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],
+      reviewsNodes: [
+        {
+          databaseId: 960,
+          state: "APPROVED",
+          submittedAt: "2026-12-03T10:00:00Z",
+          commit: { oid: olderHead },
+          author: { login: "Alice" },
+          body: "LGTM on old head",
+        },
+        {
+          databaseId: 961,
+          state: "COMMENTED",
+          submittedAt: "2026-12-04T10:00:00Z",
+          commit: { oid: head },
+          author: { login: "copilot-pull-request-reviewer" },
+          body: "### 🟢 Approval recommended\n\n**No open issues**",
+        },
+      ],
+    }),
+    retainedState
+  );
+  assert.deepEqual(firstObserved.status?.expectedReviewers, ["Alice"]);
+  assert.deepEqual(retainedState.discoveredExpectedReviewersByHead[head], ["Alice"]);
+
+  const disappearedWithStaleOnly = await evaluatePrPollTick(
+    argsNoExpected,
+    makePrExec({
+      reviewRequestsNodes: [],
+      reviewsNodes: [
+        {
+          databaseId: 960,
+          state: "APPROVED",
+          submittedAt: "2026-12-03T10:00:00Z",
+          commit: { oid: olderHead },
+          author: { login: "Alice" },
+          body: "LGTM on old head",
+        },
+        {
+          databaseId: 961,
+          state: "COMMENTED",
+          submittedAt: "2026-12-04T10:00:00Z",
+          commit: { oid: head },
+          author: { login: "copilot-pull-request-reviewer" },
+          body: "### 🟢 Approval recommended\n\n**No open issues**",
+        },
+      ],
+    }),
+    retainedState
+  );
+  assert.equal(disappearedWithStaleOnly.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
+  assert.deepEqual(disappearedWithStaleOnly.status?.pendingReviewers, ["Alice"]);
+  assert.deepEqual(disappearedWithStaleOnly.status?.expectedReviewers, ["Alice"]);
+
+  const completedOnCurrentHead = await evaluatePrPollTick(
+    argsNoExpected,
+    makePrExec({
+      reviewRequestsNodes: [],
+      reviewsNodes: [
+        {
+          databaseId: 961,
+          state: "COMMENTED",
+          submittedAt: "2026-12-04T10:00:00Z",
+          commit: { oid: head },
+          author: { login: "copilot-pull-request-reviewer" },
+          body: "### 🟢 Approval recommended\n\n**No open issues**",
+        },
+        {
+          databaseId: 962,
+          state: "APPROVED",
+          submittedAt: "2026-12-04T10:30:00Z",
+          commit: { oid: head },
+          author: { login: "Alice" },
+          body: "LGTM on current head",
+        },
+      ],
+    }),
+    retainedState
+  );
+  assert.equal(completedOnCurrentHead.events[0]?.type, "PR_READY_TO_MERGE");
+
+  // 7. In multi-PR watch without --expected-reviewers, auto-discovered reviewers stay isolated per PR.
+  const multiArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--prs",
+    `88:${head},89:${head}`,
+  ]);
+  const multiState = {};
+  const multiTick = await evaluateMultiPrPollTick(
+    multiArgs,
+    (ghArgs) => {
+      const isPr88 = ghArgs.includes("pr=88");
+      return makePrExec({
+        reviewRequestsNodes: isPr88
+          ? [{ requestedReviewer: { __typename: "User", login: "Alice" } }]
+          : [],
+        reviewsNodes: [{
+          databaseId: isPr88 ? 970 : 971,
+          state: "COMMENTED",
+          submittedAt: "2026-12-04T10:00:00Z",
+          commit: { oid: head },
+          author: { login: "copilot-pull-request-reviewer" },
+          body: "### 🟢 Approval recommended\n\n**No open issues**",
+        }],
+      })(ghArgs);
+    },
+    multiState
+  );
+  assert.equal(multiTick.events.some((e) => e.pr === 88 && e.type === "PR_READY_TO_MERGE"), false);
+  assert.equal(multiTick.events.some((e) => e.pr === 89 && e.type === "PR_READY_TO_MERGE"), true);
+  assert.deepEqual(multiState[88].watchState.discoveredExpectedReviewersByHead[head], ["Alice"]);
+  assert.deepEqual(multiState[89].watchState.discoveredExpectedReviewersByHead, {});
+
+  // 8. Even when explicit --expected-reviewers is passed, newly discovered live human User reviewers
+  // are still retained for the current head across ticks (and explicit args are not persisted into discovered state).
+  const explicitPlusDiscoveredArgs = parsePrWatchArgs([
+    "watch",
+    "--repo",
+    "example-org/sample-repo",
+    "--pr",
+    "90",
+    "--head",
+    head,
+    "--expected-reviewers",
+    "bob",
+  ]);
+  const explicitState = createPrWatchState();
+  const bobAndCopilotReviews = [
+    {
+      databaseId: 980,
+      state: "COMMENTED",
+      submittedAt: "2026-12-04T10:00:00Z",
+      commit: { oid: head },
+      author: { login: "copilot-pull-request-reviewer" },
+      body: "### 🟢 Approval recommended\n\n**No open issues**",
+    },
+    {
+      databaseId: 981,
+      state: "APPROVED",
+      submittedAt: "2026-12-04T10:05:00Z",
+      commit: { oid: head },
+      author: { login: "bob" },
+      body: "LGTM",
+    },
+  ];
+  const tick1Explicit = await evaluatePrPollTick(
+    explicitPlusDiscoveredArgs,
+    makePrExec({
+      reviewRequestsNodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],
+      reviewsNodes: bobAndCopilotReviews,
+    }),
+    explicitState
+  );
+  assert.deepEqual(tick1Explicit.status?.expectedReviewers, ["bob", "Alice"]);
+  assert.deepEqual(explicitState.discoveredExpectedReviewersByHead[head], ["Alice"]);
+
+  const tick2Explicit = await evaluatePrPollTick(
+    explicitPlusDiscoveredArgs,
+    makePrExec({
+      reviewRequestsNodes: [],
+      reviewsNodes: bobAndCopilotReviews,
+    }),
+    explicitState
+  );
+  assert.equal(tick2Explicit.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
+  assert.deepEqual(tick2Explicit.status?.pendingReviewers, ["Alice"]);
+
+  // 9. Polls that exit early on NEW_PR_COMMENTS or CI_FAILED still persist discovered live human User
+  // reviewers for the current head so a later same-head poll cannot emit PR_READY_TO_MERGE if that
+  // reviewer disappears from reviewRequests with only an older-head review.
+  for (const exitKind of ["NEW_PR_COMMENTS", "CI_FAILED"]) {
+    const earlyExitState = createPrWatchState();
+    const earlyArgs = parsePrWatchArgs([
+      "watch",
+      "--repo",
+      "example-org/sample-repo",
+      "--pr",
+      "91",
+      "--head",
+      head,
+      ...(exitKind === "NEW_PR_COMMENTS" ? ["--since-comment-id", "10"] : []),
+    ]);
+    const earlyTick = await evaluatePrPollTick(
+      earlyArgs,
+      (ghArgs) => {
+        if (ghArgs[1] === "graphql") {
+          return {
+            ok: true,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  pullRequest: {
+                    state: "OPEN",
+                    headRefOid: head,
+                    mergeable: "MERGEABLE",
+                    mergeStateStatus: "CLEAN",
+                    reviewDecision: "APPROVED",
+                    autoMergeRequest: null,
+                    reviewRequests: {
+                      pageInfo: { hasNextPage: false },
+                      nodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],
+                    },
+                    reviews: {
+                      pageInfo: { hasPreviousPage: false },
+                      nodes: [
+                        {
+                          databaseId: 990,
+                          state: "APPROVED",
+                          submittedAt: "2026-12-03T10:00:00Z",
+                          commit: { oid: olderHead },
+                          author: { login: "Alice" },
+                          body: "LGTM on old head",
+                        },
+                        {
+                          databaseId: 991,
+                          state: "COMMENTED",
+                          submittedAt: "2026-12-04T10:00:00Z",
+                          commit: { oid: head },
+                          author: { login: "copilot-pull-request-reviewer" },
+                          body: "### 🟢 Approval recommended\n\n**No open issues**",
+                        },
+                      ],
+                    },
+                    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+                    comments: {
+                      pageInfo: { hasPreviousPage: false },
+                      nodes: exitKind === "NEW_PR_COMMENTS"
+                        ? [{ databaseId: 11, createdAt: "2026-12-04T10:01:00Z", updatedAt: "2026-12-04T10:01:00Z", author: { login: "carol" }, body: "New comment" }]
+                        : [],
+                    },
+                    commits: {
+                      nodes: [{
+                        commit: {
+                          statusCheckRollup: {
+                            state: exitKind === "CI_FAILED" ? "FAILURE" : "SUCCESS",
+                            contexts: {
+                              pageInfo: { hasNextPage: false },
+                              nodes: [{
+                                __typename: "CheckRun",
+                                name: "ci",
+                                status: "COMPLETED",
+                                conclusion: exitKind === "CI_FAILED" ? "FAILURE" : "SUCCESS",
+                              }],
+                            },
+                          },
+                        },
+                      }],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      },
+      earlyExitState
+    );
+    assert.equal(earlyTick.events[0]?.type, exitKind);
+    assert.deepEqual(earlyExitState.discoveredExpectedReviewersByHead[head], ["Alice"]);
+
+    const followUpTick = await evaluatePrPollTick(
+      argsNoExpected,
+      makePrExec({
+        reviewRequestsNodes: [],
+        reviewsNodes: [
+          {
+            databaseId: 990,
+            state: "APPROVED",
+            submittedAt: "2026-12-03T10:00:00Z",
+            commit: { oid: olderHead },
+            author: { login: "Alice" },
+            body: "LGTM on old head",
+          },
+          {
+            databaseId: 991,
+            state: "COMMENTED",
+            submittedAt: "2026-12-04T10:00:00Z",
+            commit: { oid: head },
+            author: { login: "copilot-pull-request-reviewer" },
+            body: "### 🟢 Approval recommended\n\n**No open issues**",
+          },
+        ],
+      }),
+      earlyExitState
+    );
+    assert.equal(followUpTick.events.some((e) => e.type === "PR_READY_TO_MERGE"), false, exitKind);
+    assert.deepEqual(followUpTick.status?.pendingReviewers, ["Alice"], exitKind);
+  }
+});
+
 
 
 

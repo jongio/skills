@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # PR Workflow
@@ -77,23 +77,31 @@ support never blocks delivery.
    using [issue reconciliation](references/issue-reconciliation.md), including
    misleading closing keywords. A missing or incomplete inventory blocks merge.
 5. **Request reviews.** Verify repository owner and visibility. Expect Copilot
-   and required human reviewers unless an explicit opt-out applies. Keep prior
-   human reviewers in the roster across pushes. Request eligible reviews after
-   each push without waiting for CI. Read
+   and required human reviewers unless an explicit opt-out applies. Rebuild the
+   expected human reviewer roster from live `reviewRequests` plus prior human
+   reviewers across pushes. Request eligible reviews after each push without
+   waiting for CI. Read
    [review and monitoring rules](references/review-and-monitoring.md) before
    requesting, monitoring, or responding to reviews.
-6. **Monitor.** Always monitor with `pr-watch-daemon.mjs watch` (passing
-   `--expected-reviewers <csv>` with prior human reviewers retained,
-   relaunching on chunk timeouts or events) and the same reference for review
-   inventory, CI repair, feedback, and current-head verification; never
+6. **Monitor.** Always monitor with `pr-watch-daemon.mjs watch` (rebuilding
+   `--expected-reviewers <csv>` from live `reviewRequests` plus prior human
+   reviewers on every launch and relaunch, and relaunching on chunk timeouts,
+   events, and after every feedback disposition) and the same reference for
+   review inventory, CI repair, feedback, and current-head verification; never
    substitute ad-hoc polling loops (`Start-Sleep`, `gh pr checks`) or
    unpaginated `reviewThreads(last: N)` queries, and never downgrade to partial
-   polling if the watcher exits early. Keep checks and reviews pinned to the full PR head. Never stop monitoring, call
-   `task_complete`, or pause with "awaiting merge approval" while any expected
-   reviewer is still pending in `reviewRequests` or lacks a submitted,
-   non-dismissed review on the current full head - even if `reviewDecision` is
-   `APPROVED` (from a prior commit), CI is green, Copilot finished, and
-   `mergeStateStatus` is `CLEAN`. GitHub also removes a requested reviewer from
+   polling if the watcher exits early. Print visible progress updates and a
+   timestamped PR status table in `assistant.message.content` (outside
+   `<thought>`) on launch, relaunch, and every poll/wait. Keep checks and
+   reviews pinned to the full PR head. Never stop monitoring, call
+   `task_complete`, or pause with "awaiting merge approval" while any requested
+   or expected reviewer is still pending in `reviewRequests` or lacks a
+   submitted, non-dismissed review on the current full head - even if
+   `reviewDecision` is `APPROVED` (from a prior commit), CI is green, Copilot
+   finished, and `mergeStateStatus` is `CLEAN`. After every `FEEDBACK_ACTION_NEEDED`
+   disposition (including comment-only or thread-resolution rounds), relaunch
+   `pr-watch-daemon.mjs watch` until all checks pass and every requested
+   reviewer finishes. GitHub also removes a requested reviewer from
    `reviewRequests` the instant they submit a `COMMENTED` or
    `CHANGES_REQUESTED` review: never treat empty `reviewRequests` or `CLEAN`
    mergeability as proof feedback is clear; always re-fetch paginated `reviews`
