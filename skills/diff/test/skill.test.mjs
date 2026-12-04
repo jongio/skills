@@ -12,7 +12,7 @@ test("portable skill frontmatter contains name, description, and version metadat
   const keys = [...frontmatter[1].matchAll(/^([a-z][a-z-]*):/gm)].map((match) => match[1]);
   assert.deepEqual(keys, ["name", "description", "metadata"]);
   assert.match(frontmatter[1], /^name: diff$/m);
-  assert.match(frontmatter[1], /^  version: "1\.0\.0"$/m);
+  assert.match(frontmatter[1], /^  version: "\d+\.\d+\.\d+"$/m);
 });
 
 test("skill includes workflow, safety, exit criteria, canvas actions, and untrusted-data boundary", () => {

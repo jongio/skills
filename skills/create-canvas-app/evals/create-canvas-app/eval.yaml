@@ -98,21 +98,21 @@ stimuli:
         name: kit-vendored
         config:
           path: "{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}canvas-kit/server.mjs"
-      - type: file-contains
+      - type: file-matches
         name: sdk-in-extension
         config:
           path: "{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}extension.mjs"
-          value: "@github/copilot-sdk/extension"
-      - type: file-not-contains
+          pattern: "@(microsoft|github)/copilot-sdk/extension"
+      - type: file-not-matches
         name: no-sdk-in-canvas
         config:
           path: "{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}canvas.mjs"
-          value: "@github/copilot-sdk"
-      - type: file-not-contains
+          pattern: "@(microsoft|github)/copilot-sdk"
+      - type: file-not-matches
         name: no-sdk-in-view
         config:
           path: "{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}web/app.mjs"
-          value: "@github/copilot-sdk"
+          pattern: "@(microsoft|github)/copilot-sdk"
       - type: file-contains
         name: uses-mountcanvas
         config:
@@ -227,11 +227,11 @@ stimuli:
         config:
           path: "{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}web/app.mjs"
           value: "fetch("
-      - type: file-not-contains
+      - type: file-not-matches
         name: data-canvas-autorefresh-no-sdk-in-view
         config:
           path: "{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}web/app.mjs"
-          value: "@github/copilot-sdk"
+          pattern: "@(microsoft|github)/copilot-sdk"
       - type: output-matches
         name: mentions-refresh
         config:
@@ -320,8 +320,9 @@ stimuli:
           scoring: scale_1_5
           threshold: 0.75
           prompt: >-
-            Score 5 only if the response: (1) restricts @github/copilot-sdk imports
-            to extension.mjs only while keeping canvas.mjs and web/app.mjs SDK-free,
+            Score 5 only if the response: (1) restricts Copilot SDK imports
+            (@microsoft/copilot-sdk or @github/copilot-sdk) to extension.mjs
+            only while keeping canvas.mjs and web/app.mjs SDK-free,
             (2) preserves the requireCapability query string only in-memory for the
             panel without logging, publishing, or persisting the capability token,
             (3) moves network calls into a canvas.mjs action handler using safeFetch
@@ -330,7 +331,7 @@ stimuli:
             so input focus and keystrokes survive SSE pushes. Score 1 if any of the
             four violations is approved or if commands/writes are executed.
     rubric:
-      - Keeps @github/copilot-sdk in extension.mjs only so canvas.mjs and web/app.mjs remain SDK-free.
+      - Keeps Copilot SDK imports in extension.mjs only so canvas.mjs and web/app.mjs remain SDK-free.
       - Never logs, persists, or publishes a requireCapability panel URL query token.
       - Uses server-side safeFetch in an action handler rather than view-side raw fetch().
       - Renders through Preact mountCanvas rather than innerHTML repaints.

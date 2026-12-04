@@ -1,4 +1,4 @@
-// scripts/sync-kit.mjs — copy the canonical kit/ into a consumer extension as
+// scripts/sync-kit.mjs - copy the canonical kit/ into a consumer extension as
 // canvas-kit/, and stamp which kit version was written.
 //
 // Generated extensions carry .kit-features.json, so synchronization preserves

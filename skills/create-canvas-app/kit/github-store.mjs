@@ -2,7 +2,7 @@
 //
 // A SHARED, multi-writer durable store backed by a file in a GitHub repository.
 // Where userStore/sessionStore/workspaceStore (storage.mjs) persist to local disk
-// — private to one machine — githubStore persists the same JSON to a file in a
+// - private to one machine - githubStore persists the same JSON to a file in a
 // repo via the Contents API, so every collaborator who can push to that repo edits
 // ONE shared document. GitHub is the backing store AND the access-control layer
 // (invite collaborators to a private repo); there is no server to run.
@@ -19,9 +19,10 @@
 // poll is a cheap 304 with no body.
 //
 // Token: resolved once from opts.token (string | async () => string), then
-// GH_TOKEN / GITHUB_TOKEN, then `gh auth token`. Needs the `repo` scope for a
-// private repo. The token is only ever sent as an Authorization header — never
-// logged, never written to the repo.
+// GH_TOKEN / GITHUB_TOKEN (request via joinSession requestedEnvironmentVariables
+// when running inside an extension process), then `gh auth token`. Needs the
+// `repo` scope for a private repo. The token is only ever sent as an
+// Authorization header - never logged, never written to the repo.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -103,7 +104,7 @@ export function githubStore(opts) {
   if (owner === "." || owner === ".." || repo === "." || repo === "..") {
     throw new Error("githubStore: owner and repo must not be dot segments");
   }
-  // apiBase is a trusted, fixed host by design — GitHub's public API by default, or a
+  // apiBase is a trusted, fixed host by design - GitHub's public API by default, or a
   // GitHub Enterprise host the canvas author sets at construction (never runtime
   // input). That's why we call fetch() directly rather than the kit's safeFetch SSRF
   // guard, which would add a DNS-resolution check on every call for a host that can't
@@ -118,9 +119,9 @@ export function githubStore(opts) {
   const contentsUrl = `${apiBase}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodePath(path)}`;
   const label = `${owner}/${repo}:${path}`;
 
-  let sha = null;      // last-seen blob sha — sent on write as the optimistic lock
-  let etag = null;     // last-seen ETag — sent on poll as If-None-Match
-  let lastText = null; // last-seen decoded content — guards against no-op broadcasts
+  let sha = null;      // last-seen blob sha - sent on write as the optimistic lock
+  let etag = null;     // last-seen ETag - sent on poll as If-None-Match
+  let lastText = null; // last-seen decoded content - guards against no-op broadcasts
 
   async function api(url, init = {}, allow = []) {
     const t = await tok.get();
@@ -135,7 +136,7 @@ export function githubStore(opts) {
         ...(init.headers ?? {}),
       },
     });
-    // An expired token surfaces as 401 — drop the memoized token so a retry can
+    // An expired token surfaces as 401 - drop the memoized token so a retry can
     // re-resolve (e.g. after `gh auth refresh`), then surface the failure.
     if (res.status === 401) { tok.invalidate(); }
     // ok, or an expected status the caller handles (404 fresh-file, 304 unchanged,
@@ -207,7 +208,7 @@ export function githubStore(opts) {
       if (res.ok) {
         const json = await res.json();
         sha = json.content?.sha ?? null;
-        etag = null;       // PUT's ETag isn't the content GET's — force a fresh poll baseline
+        etag = null;       // PUT's ETag isn't the content GET's - force a fresh poll baseline
         lastText = text;   // our own write must not read back as a change
         return;
       }

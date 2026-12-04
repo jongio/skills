@@ -10,7 +10,7 @@ description: >-
   Do NOT use for non-canvas extensions (plain agent tools) or for shipping web
   apps unrelated to Copilot canvases.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Create Canvas App
@@ -47,51 +47,51 @@ use repaints the whole tree and loses keystrokes on every push. Don't do that.
 ## The model (read this before coding)
 
 ```text
-extension.mjs   ── the ONLY file that imports the Copilot SDK (thin adapter; also wires host AI)
-canvas.mjs      ── your canvas: id, schema, state load/save, action handlers (SDK-free)
+extension.json  ── lazy activation manifest (dormant until opened; omit for session scope or --eager)
+extension.mjs   ── the ONLY file that imports @microsoft/copilot-sdk/extension (thin adapter + host AI)
+canvas.mjs      ── your canvas: state load/save, action handlers (SDK-free)
 canvas-kit/     ── the template's feature-scoped kit (do not edit)
 web/index.html  ── shell: loads /kit/theme.css and ./app.mjs
 web/app.mjs     ── your Preact view
 ```
 
-- **State is shared and durable.** It's keyed by a *domain id* resolved from the
+- **Lazy activation (`extension.json`).** Project and user canvases ship an
+  `extension.json` (`{ "version": 1, "initialization": "module", "canvases": [...] }`)
+  so the runtime lists the canvas without starting a Node process until first
+  open or action. `canvas.mjs` imports `extension.json` as the single source of
+  truth so live declarations cannot drift. Omit `extension.json` (pass `--eager`)
+  for session-scoped extensions (`session-state/<id>/extensions/`) or canvases
+  that need eager startup (hooks, `session.on`, `systemMessage`).
+- **State is shared and durable.** Key state by a *domain id* resolved from the
   open input (`resolveDomainId`), **not** by `instanceId` - open the same domain
-  in two panels and they show the same data. Persistence goes through
-  `userStore(extName, file)` → `$COPILOT_HOME/extensions/<name>/artifacts/<domain>.json`.
-  Two more tiers exist in `kit/storage.mjs` for non-durable/scoped state:
-  `sessionStore(sessionId, extName, file)` (per-session scratch, discarded with
-  the session) and `workspaceStore(workspacePath, file)` (rooted at the session
-  workspace). All three write atomically (temp + rename) and **serialize
-  concurrent saves to the same file**, so a racing agent + UI save can't corrupt
-  or `EPERM` the durable file.
-- **Shared, multiplayer state (optional).** For a board multiple *people* edit,
-  swap the local tier for `githubStore({ owner, repo, path })` from
-  `kit/github-store.mjs`: it persists the same JSON to a file in a (private) repo
-  via the GitHub Contents API, so every collaborator with push access edits ONE
-  document - GitHub is both the store and the access control. Wire it as
-  `loadState`/`saveState`, and add `syncState: () => store.poll()` +
-  `syncIntervalMs` so the runtime polls for other people's edits (cheap ETag `304`
-  when unchanged) and adopts them live - but only while a panel is being viewed.
-  Writes are optimistic-locked by blob SHA (a conflicting commit re-reads +
-  retries; last-writer-wins by default, or pass a `merge(remote, mine)`). Token
-  comes from `GH_TOKEN`/`GITHUB_TOKEN` or `gh auth token` and is only ever sent as
-  an `Authorization` header.
+  in two panels and they show the same data, and recovery under a fresh
+  `instanceId` keeps the data intact. Persistence goes through
+  `userStore(extName, file)` (`$COPILOT_HOME/extensions/<name>/artifacts/<domain>.json`),
+  `sessionStore(sessionId, extName, file)` (per-session scratch), or
+  `workspaceStore(workspacePath, file)`. Note: in SDK callbacks,
+  `ctx.session?.workingDirectory` is the repo checkout while
+  `session.workspacePath` is `$COPILOT_HOME/session-state/<sessionId>`. All
+  three write atomically and serialize concurrent saves. For multi-user shared
+  boards, see `githubStore` in `references/advanced-patterns.md`.
 - **Agent and UI share handlers.** An action invoked by the agent and the same
   action invoked from a button run the identical handler and produce the identical
   state mutation. Write the logic once, in `canvas.mjs`.
 - **Live updates are automatic.** The kit serves `GET /state`, `GET /events`
   (SSE), and `POST /action`. `mountCanvas` wires them up; every state change fans
   out to all open panels.
-- **Loopback origin guards & optional capability.** Every panel server checks
-  `Host`, `Origin`, `Sec-Fetch-Site` (allowing initial `GET` HTML `iframe`/`document`
-  navigation from the host while rejecting cross-site data, action, and subresource
-  requests), `X-Content-Type-Options: nosniff`, and `Content-Type: application/json`
-  on `POST /action`. Set `requireCapability: true` in the canvas config for private
-  plans or reports so `/state`, `/events`, and `/action` also require a per-panel
-  capability token; preserve that URL's query string and never publish or persist
-  it as evidence.
+- **Loopback origin guards, CSP, & optional capability.** Every panel server
+  enforces `Host`, `Origin`, `Sec-Fetch-Site` (allowing initial `GET` HTML
+  `iframe`/`document` navigation while rejecting cross-site data, action, and
+  subresource requests), a strict default `Content-Security-Policy`
+  (configurable via `config.csp`), `X-Content-Type-Options: nosniff`, and
+  `Content-Type: application/json` on `POST /action`. Set
+  `requireCapability: true` for private plans or reports so `/state`, `/events`,
+  and `/action` also require a per-panel capability token; preserve that URL's
+  query string in memory only and never log, persist, or publish it.
 - **`server.mjs` is SDK-free** so the whole runtime is testable with plain Node
-  HTTP (see `test/http.test.mjs`). Keep SDK calls in `extension.mjs` only.
+  HTTP (see `test/http.test.mjs`). Keep `@microsoft/copilot-sdk/extension`
+  imports in `extension.mjs` only (using `joinSession({ canvases: { definitions: [canvas] } })`
+  with `ready` barrier, session check, and `SIGTERM`/`SIGINT` shutdown).
 
 ### Two kinds of state in the view - keep them separate
 
@@ -135,7 +135,7 @@ corrupt state. It's opt-in - omit it and any state shape is allowed.
 
 ## Icons - official GitHub Lucide, always
 
-The kit vendors the **exact Lucide set github-app ships** (`lucide-react@1.23.0`,
+The kit vendors the **exact Lucide set the Copilot App ships** (`lucide-react@1.52.0`,
 byte-identical). Use it for *every* icon; do not hand-write SVGs or pull a CDN.
 
 ```js
@@ -145,7 +145,7 @@ html`<${Icon} name="circle-check" size=${16} />`
 
 Contract: names are **kebab-case** (`circle-check`, `trash-2`, `list-todo`).
 `viewBox` is fixed `0 0 24 24`, `stroke-width` is `2` - **never** pass
-`strokeWidth`. Use sizes `12 · 14 · 16 · 20 · 24 · 32`. Match github-app's own
+`strokeWidth`. Use sizes `12 · 14 · 16 · 20 · 24 · 32`. Match the Copilot App's
 glyph choices when there's an obvious mapping (e.g. open=`circle-dot`,
 done=`circle-check`, bookmark=`bookmark`). `iconNames()` / `hasIcon(name)` are
 available if you need to validate.
@@ -153,15 +153,16 @@ available if you need to validate.
 ## Theme - Primer tokens, with fallbacks
 
 Link `/kit/theme.css` and build on its `ck-*` classes (`ck-card`, `ck-btn`,
-`ck-btn-primary`, `ck-input`, `ck-badge`, `ck-tabs`, `ck-status`, `ck-empty`, …).
+`ck-btn-primary`, `ck-input`, `ck-badge`, `ck-tabs`, `ck-status`, `ck-empty`, ...).
 They map to the Primer tokens the runtime injects onto the canvas document, each
-with a hardcoded GitHub-dark fallback, so a canvas looks right even if a token is
-missing. Add canvas-specific CSS on top; don't restyle the primitives.
+with light/dark fallbacks, and set `--status-bar-color: var(--ck-bg)` so the
+host panel header blends seamlessly with the canvas background. Add
+canvas-specific CSS on top; don't restyle the primitives.
 
 **Badges are generic.** Use the semantic variants `ck-badge-success`,
 `ck-badge-accent`, `ck-badge-muted`, `ck-badge-danger`, `ck-badge-attention` and
 map *your* statuses to them in the view (the reference does
-`open → success, decided → accent, parked → muted`). Don't add app-specific
+`open -> success, decided -> accent, parked -> muted`). Don't add app-specific
 status class names to the shared theme.
 
 **Loading & error primitives** (don't hand-roll these):
@@ -179,16 +180,17 @@ it per canvas - but do keep motion decorative, never the only signal.
 
 ## View API - hooks, helpers, fragments
 
-`/kit/client.mjs` re-exports the full vendored Preact hook set, not just
-`useState`: `useEffect`, `useRef`, `useMemo`, `useCallback`, `useReducer`,
-`useContext`, `useLayoutEffect`, `useImperativeHandle`. Call hooks
-unconditionally at the top of a component - **before** any early `return`
-(e.g. the `if (!state) return …` loading branch comes after your hooks).
+`/kit/core-client.mjs` (and the backward-compatible full barrel `/kit/client.mjs`)
+re-exports the full vendored Preact hook set, not just `useState`: `useEffect`,
+`useRef`, `useMemo`, `useCallback`, `useReducer`, `useContext`,
+`useLayoutEffect`, `useImperativeHandle`. Call hooks unconditionally at the top
+of a component - **before** any early `return` (e.g. the `if (!state) return ...`
+loading branch comes after your hooks).
 
 It also exports formatting + id helpers so you stop reinventing them:
 
 ```js
-import { nid, relativeTime, compactNumber, percent } from "/kit/client.mjs";
+import { nid, relativeTime, compactNumber, percent } from "/kit/core-client.mjs";
 nid();                       // "lq3k9f2a" - short unique id
 relativeTime(iso);           // "5m ago" / "3h ago" / "2d ago" / a date
 compactNumber(2_300_000);    // "2.3M"
@@ -197,15 +199,14 @@ percent(1.25);               // "+1.25%"
 
 `nid` is also importable server-side in `canvas.mjs` via
 `import { nid } from "./canvas-kit/format.mjs"` (the generator does this).
+Import optional modules directly from `/kit/icons.mjs` and `/kit/deeplinks.mjs`
+so scoped templates stay small.
 
 **The formatters are locale-aware** - `relativeTime` ends in a
 `toLocaleDateString()`, and `compactNumber`/`percent` go through
-`Number.prototype.toLocaleString`, so their output depends on the host locale
-(`"1.5K"` vs `"1,5 K"`, `2025-01-31` vs `31/01/2025`). Keep the **raw** values in
-durable state (an ISO string, a `Number`) and format **in the view**. Never store
-a formatted string and never parse one back - formatting is a presentation
-concern, and a value formatted under one locale can't be reliably re-read under
-another.
+`Number.prototype.toLocaleString`, so their output depends on the host locale.
+Keep the **raw** values in durable state (an ISO string, a `Number`) and format
+**in the view**. Never store a formatted string and never parse one back.
 
 **`Fragment` is NOT exported.** To return sibling nodes without a wrapper, use
 htm's built-in empty-tag syntax - `` html`<><${A} /><${B} /></>` `` - or just
@@ -272,7 +273,7 @@ refresh. The shape:
    a drop-in `useEffect` return:
 
    ```js
-   import { pollWhileVisible } from "/kit/client.mjs";
+   import { pollWhileVisible } from "/kit/core-client.mjs";
    // interval bound to durable state; rebuilds when it changes:
    useEffect(() => pollWhileVisible(() => invoke("refresh"), state.autoRefreshSec || 0),
              [state.autoRefreshSec]);
@@ -285,97 +286,63 @@ Stamp this whole shape with `node scripts/new-canvas.mjs <name> --template data`
 
 ## Workflow
 
-1. **Stamp it** (one working canvas, kit already nested, a smoke test included):
+1. **Stamp it** (one working canvas, kit already nested, lazy `extension.json` and a smoke test included):
    ```sh
    node scripts/new-canvas.mjs <name> --dir <target> --title "Display Name"
    ```
    Target `.github/extensions/<name>` for an in-repo extension (committed, shared
    with the team), `$COPILOT_HOME/extensions/<name>` for a personal one (local to
    you), or `$COPILOT_HOME/session-state/<sessionId>/extensions/<name>` for a
-   throwaway canvas scoped to just the current session - it's discovered like the
-   others (its `extensionId` is `session:<sessionId>:<name>`) and disappears when
-   the session does. Add `--template data` for an external-data canvas (fetch +
-   `refresh` + visibility-gated polling), or `--template ai` for a host-AI canvas
-   (`ctx.ai` silent generation + `ctx.askAgent` handoff), instead of the default
-   user-entered list.
-2. **Reload + open.** Run `extensions_reload`, then `open_canvas` with
-   `canvasId: "<name>"`. The list canvas works immediately.
-3. **Shape your data.** In `canvas.mjs`, edit `createInitialState`, the action
-   handlers (rename/replace `add_item`/`toggle_item`/`remove_item`/`list_items`),
-   and `statusLine`. Keep each handler pure: read `state`, call `set(next)`,
-   return a small result.
+   throwaway canvas scoped to just the current session (automatically omits
+   `extension.json`, or pass `--eager` explicitly). Add `--template data` for an
+   external-data canvas, or `--template ai` for a host-AI canvas (`ctx.ai` +
+   `ctx.askAgent`).
+2. **Reload + open.** Run `extensions_reload`, verify with `extensions_manage`
+   (`Status: dormant` before first open when `extension.json` is present), then
+   call `open_canvas` with `canvasId: "<name>"`.
+3. **Shape your data.** Update action declarations in `extension.json` (or
+   inline in `canvas.mjs` if eager) and edit `createInitialState`, action
+   handlers, and `statusLine` in `canvas.mjs`. Keep handlers pure and
+   idempotent: read `state`, call `set(next)`, return a small result.
 4. **Shape the view.** In `web/app.mjs`, render the shared state and call
    `invoke("<action>", input)` from controls. Keep drafts in `useState`.
 5. **Add an action both sides use.** Give the agent a verb (e.g. `add_item`) and
    wire the same verb to a button - one handler, two callers.
 
-If you prefer to hand-assemble instead of using the generator: copy `kit/` into
-your extension as `canvas-kit/`, then copy `reference/decision-log/extension.mjs`
-verbatim and adapt `canvas.mjs` + `web/` from the reference.
-
 ## Keeping your vendored kit in sync
 
 A generated extension vendors only the canonical files and icons required by its
 built-in template. `canvas-kit/.kit-features.json` records that exact selection.
-Older extensions without the manifest remain full-kit consumers. The kit version is still exported by `kit/version.mjs`, `/kit/core-client.mjs`,
-and the backward-compatible full-kit `/kit/client.mjs` barrel.
+Older extensions without the manifest remain full-kit consumers. The kit version
+is exported by `kit/version.mjs`, `/kit/core-client.mjs`, and `/kit/client.mjs`.
 
-- **Re-sync after a kit change.** Bump `KIT_VERSION` when you change any kit file,
-  then refresh each vendored copy:
-  ```sh
-  node scripts/sync-kit.mjs <extension-dir>
-  ```
-  For a generated scoped kit, this regenerates the files and icon names recorded
-  in `.kit-features.json`, overwrites changes, and prunes stale files. For an
-  older extension without that manifest, it preserves compatibility by writing
-  the complete kit. Both paths record the version in
-  `<extension-dir>/canvas-kit/.kit-version.json`.
-
-- **Gate drift in CI (offline).** Fail the build if any vendored kit has drifted
-  from `kit/` - by file set, by file contents, or by recorded version:
-  ```sh
-  node scripts/check-kit-freshness.mjs <extensions-dir>
-  ```
-  Point it at a folder of extensions (e.g. `.github/extensions`), a single
-  extension dir, or a `canvas-kit/` dir. Exit 0 = all fresh; exit 1 = drift, with
-  the offending files listed. It runs no network and needs no dependencies.
-
-Both `.kit-version.json` and `.kit-features.json` are metadata, not canonical kit
-files. The feature manifest is deterministic and fully lists the selected
-canonical files and icons.
-
-To reduce an older full-kit canvas, regenerate the matching built-in template
-and port the app-specific `canvas.mjs` and `web/` changes into it. Do not create a
-feature manifest by hand because a missing dependency could make the extension
-fail only at runtime.
-
-- **Re-vendor the Lucide glyphs (rare).** `kit/vendor/lucide.mjs` is
-  AUTO-GENERATED to match the exact `lucide-react` release the Copilot host app
-  ships, so canvases render the same glyphs the host does. When the host bumps its
-  Lucide version, regenerate the file deterministically rather than hand-editing:
-  ```sh
-  node scripts/vendor-lucide.mjs <version>
-  ```
-  Then bump `KIT_VERSION` and re-sync vendored copies. Pass `--icons-dir <path>`
-  to vendor from an existing install instead of fetching one.
+- **Re-sync after a kit change:** Bump `KIT_VERSION` when changing any kit file,
+  then run `node scripts/sync-kit.mjs <extension-dir>`.
+- **Gate drift in CI (offline):** `node scripts/check-kit-freshness.mjs <extensions-dir>`
+  (exit 0 = fresh, exit 1 = drift).
+- **Re-vendor Lucide glyphs (rare):** `node scripts/vendor-lucide.mjs <version>`,
+  then bump `KIT_VERSION` and re-sync vendored copies.
 
 ## References
 
-- `reference/decision-log/` - complete working canvas (`canvas-kit/` nested) demonstrating shared state, `ctx.ai` / `ctx.askAgent` host-model actions, and `ghapp://` deep-link builders.
-- `reference/deeplinks.md` - deep-link routes, parameter validation, and webview link handling.
+- `reference/kit-demo/` - all-features interactive demo and live self-verification canvas (also exposed in this repo as a dormant project extension at `.github/extensions/kit-demo/`).
+- `reference/decision-log/` - focused working canvas (`extension.json`, scoped `canvas-kit/`, host AI, and `ghapp://` deep-link builders).
+- `references/advanced-patterns.md` - host AI, deep links, shared `githubStore`, env var requests, Canvas Dev Mode, standalone limits, and failure isolation.
+- `references/deeplinks.md` - deep-link routes, parameter validation, and webview link handling.
 - `kit/` - canonical source of truth synced into extensions via `scripts/sync-kit.mjs`.
 
 ## Safety
 
-- Keep `@github/copilot-sdk` imports in `extension.mjs` only; `canvas.mjs` and `web/app.mjs` must stay SDK-free.
+- Keep `@microsoft/copilot-sdk/extension` (or legacy `@github/copilot-sdk/extension`) imports in `extension.mjs` only; `canvas.mjs` and `web/app.mjs` must stay SDK-free.
 - Fetch external URLs only inside `canvas.mjs` action handlers using `safeFetch` (SSRF guard + timeout), never from `web/app.mjs`, and render fetched text via Preact rather than `innerHTML`.
 - When `requireCapability: true` is set, preserve the panel URL query string in memory only; never log, persist, or publish capability tokens.
 - Pass `open_canvas` an `instanceId` matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`<=128` chars, alphanumeric start). Malformed handles fail with `Invalid canvas instance ID`.
 - Never call external model APIs with keys or spawn `client.createSession()` from an extension; use `ctx.ai(...)` for silent generation and `ctx.askAgent(...)` from interactive UI actions only (`askAgent` is rejected on agent-side `invokeFromAgent` calls).
 - Never hand-build `ghapp://` URLs or omit `target="_blank"`; always use the kit deep-link builders (`buildSessionDeepLink`, etc.) with `target="_blank"`.
+- Never use `console.log` in extension code (`stdout` is reserved for JSON-RPC).
 
 ## Exit Criteria
 
-1. Run `npm test` in the skill repo (and `node test/smoke.test.mjs` inside the stamped canvas folder) to verify HTTP routes, SSE pushes, action schemas, SSRF/origin guards, and kit freshness.
-2. Open the canvas in Playwright or the browser canvas, verify key controls render, and capture visual confirmation.
+1. Run `npm test` in the skill repo (and `node test/smoke.test.mjs` inside the stamped canvas folder) to verify HTTP routes, SSE pushes, action schemas, CSP/SSRF/origin guards, and kit freshness.
+2. Open the canvas in Playwright or the browser canvas (or Canvas Dev Mode), verify key controls render, and capture visual confirmation.
 3. Drive the same action from both the UI and the agent, confirming live SSE updates without losing input focus.

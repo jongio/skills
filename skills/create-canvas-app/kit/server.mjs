@@ -6,12 +6,12 @@
 // or Playwright. `extension.mjs` is the only file that talks to the SDK and it
 // drives this runtime through `openInstance` / `invokeFromAgent` / `closeInstance`.
 //
-// Design notes (grounded in github-app create-canvas/SKILL.md + ADR 0015):
+// Design notes (grounded in the Copilot App canvas contract):
 //   * The app renders the returned loopback URL in an isolated native webview
 //     (no IPC bridge), so the document is same-origin to its own server and we
 //     need no CORS. We still bind 127.0.0.1 only.
-//   * Durable state is keyed by a *domain id* derived from the open input — NOT
-//     by instanceId — so multiple panels of the same logical thing stay in sync
+//   * Durable state is keyed by a *domain id* derived from the open input - NOT
+//     by instanceId - so multiple panels of the same logical thing stay in sync
 //     and survive panel close/reopen.
 //   * Action handlers are shared: the same handler map backs both agent-invoked
 //     actions and UI POST /action calls. One source of truth.
@@ -24,6 +24,11 @@ import { fileURLToPath } from "node:url";
 import { validate } from "./validate.mjs";
 
 const KIT_DIR = fileURLToPath(new URL(".", import.meta.url));
+
+const DEFAULT_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data:; connect-src 'self'; frame-src 'none'; base-uri 'none'; " +
+  "form-action 'none'";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -59,6 +64,8 @@ export class CanvasKitError extends Error {
  * @param {Record<string,{description?:string,inputSchema?:object,handler:Function}>} config.actions
  * @param {object} [config.stateSchema]  optional JSON-Schema-subset for the durable state; when set, a mutation that violates it is rolled back and fails (500)
  * @param {boolean} [config.requireCapability]  protect data endpoints with a per-instance capability and Host/Origin checks
+ * @param {boolean} [config.pushOnRetarget]  when true, re-opening an existing instanceId on a different domainId pushes the new domain state to its SSE clients immediately
+ * @param {string|false} [config.csp]  optional Content-Security-Policy header value (defaults to strict loopback CSP; pass false to omit)
  * @param {string} config.assetsDir  absolute path to the canvas web/ folder
  * @param {(ctx:object,state:any)=>string} [config.statusLine]
  */
@@ -67,6 +74,7 @@ export function createCanvasRuntime(config) {
   if (!config?.actions) throw new Error("createCanvasRuntime: actions is required");
 
   const ASSETS_DIR = normalize(config.assetsDir);
+  const CSP_HEADER = config.csp === false ? null : (typeof config.csp === "string" ? config.csp : DEFAULT_CSP);
   const domains = new Map(); // domainId -> { state }
   const loading = new Map(); // domainId -> Promise<{ state }>  (in-flight cold loads)
   const instances = new Map(); // instanceId -> { server, url, domainId, clients:Set<res> }
@@ -87,7 +95,7 @@ export function createCanvasRuntime(config) {
     // domain share ONE record. Without this, each caller would await loadState
     // independently and publish its own { state } (last writer wins the map),
     // letting an in-flight invoke() mutate+persist an orphaned copy while the
-    // map and SSE fan-out show a different winner — silent persisted-vs-shown
+    // map and SSE fan-out show a different winner - silent persisted-vs-shown
     // divergence of the durable shared state this kit promises to keep in sync.
     let pending = loading.get(domainId);
     if (!pending) {
@@ -122,8 +130,8 @@ export function createCanvasRuntime(config) {
   // When config.syncState + config.syncIntervalMs are set, poll the durable
   // source on an interval and adopt+broadcast remote changes, so collaborators
   // editing a SHARED store (e.g. githubStore) see each other's edits live. We
-  // only poll a domain while at least one SSE client is watching it — no viewers,
-  // no network — so API usage stays proportional to real use. syncState returns
+  // only poll a domain while at least one SSE client is watching it - no viewers,
+  // no network - so API usage stays proportional to real use. syncState returns
   // { changed:boolean, state? }; a cheap unchanged poll (ETag 304) is changed:false.
   const syncing = new Set(); // domainIds with an in-flight poll (prevents overlap)
   let syncTimer = null;
@@ -136,7 +144,7 @@ export function createCanvasRuntime(config) {
   }
 
   async function syncDomain(domainId) {
-    if (syncing.has(domainId)) return; // last tick still in flight — skip
+    if (syncing.has(domainId)) return; // last tick still in flight - skip
     syncing.add(domainId);
     try {
       const out = await config.syncState(domainId);
@@ -150,7 +158,7 @@ export function createCanvasRuntime(config) {
           // shape that violates the schema; adopting it unvalidated would broadcast a
           // corrupt shape to every viewer AND poison the next invoke()'s rollback
           // baseline (structuredClone would snapshot the already-invalid state).
-          // Reject (skip) an invalid remote instead — the next valid write reconciles.
+          // Reject (skip) an invalid remote instead - the next valid write reconciles.
           if (config.stateSchema && validate(config.stateSchema, out.state, "sync-remote").length) {
             return;
           }
@@ -172,7 +180,7 @@ export function createCanvasRuntime(config) {
   }
 
   // Floor the poll cadence: a mistakenly tiny interval (e.g. 1ms) would hammer the
-  // durable source — for githubStore that means burning the GitHub API rate limit in
+  // durable source - for githubStore that means burning the GitHub API rate limit in
   // seconds. 2s is well below any real collaboration-latency need.
   const MIN_SYNC_INTERVAL_MS = 2000;
 
@@ -189,7 +197,7 @@ export function createCanvasRuntime(config) {
     if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
   }
 
-  // Core action invoker — the single code path behind both agent and UI actions.
+  // Core action invoker - the single code path behind both agent and UI actions.
   async function invoke(actionName, input, ctx) {
     // Own-property lookup: `config.actions[actionName]` via bracket access would
     // otherwise reach inherited members (e.g. "constructor", "toString"). The
@@ -205,7 +213,7 @@ export function createCanvasRuntime(config) {
     // Enforce the declared inputSchema at the boundary (agent OR ui). The schema
     // is a contract authors already write; validating it here turns "declared but
     // unchecked" into a typed boundary and stops a malformed/typo'd payload from
-    // reaching the handler. A shape violation is the CALLER's fault → invalid_input
+    // reaching the handler. A shape violation is the CALLER's fault -> invalid_input
     // (HTTP 400). Business rules ("title can't be blank") still live in the handler
     // and surface as a 500, so a schema-valid-but-empty string reaches the handler.
     if (action.inputSchema) {
@@ -216,17 +224,24 @@ export function createCanvasRuntime(config) {
     }
     const domainId = ctx?.domainId ?? "default";
     const d = await getDomain(domainId, ctx);
-    // Deep snapshot for stateSchema rollback: a handler may mutate state IN PLACE
-    // and return the same object, so a reference copy (prevState = d.state) would
-    // point at the same (now-corrupt) object and restore nothing. structuredClone
-    // gives a real pre-mutation copy. Durable state is JSON-shaped, so it clones
-    // cleanly. Only pay the clone when a stateSchema is actually configured.
-    const prevState = config.stateSchema ? structuredClone(d.state) : undefined;
     let mutated = false;
     const api = {
-      get state() { return d.state; },
+      // When stateSchema is configured, return a clone so in-place mutations on
+      // `api.state` cannot corrupt live state before set() validates them.
+      get state() { return config.stateSchema ? structuredClone(d.state) : d.state; },
       set(next) {
-        d.state = typeof next === "function" ? next(d.state) : next;
+        // When stateSchema is configured, pass a clone to functional updaters and
+        // validate BEFORE committing to d.state so a throwing or invalid updater
+        // can never corrupt live state or clobber concurrent async commits.
+        const current = config.stateSchema ? structuredClone(d.state) : d.state;
+        const candidate = typeof next === "function" ? next(current) : next;
+        if (config.stateSchema) {
+          const errs = validate(config.stateSchema, candidate, "state");
+          if (errs.length) {
+            throw new Error(`Action '${actionName}' produced invalid state: ${errs.join("; ")}`);
+          }
+        }
+        d.state = config.stateSchema ? structuredClone(candidate) : candidate;
         mutated = true;
       },
       input: input ?? {},
@@ -248,7 +263,7 @@ export function createCanvasRuntime(config) {
         return host.ai(question);
       },
       // askAgent(prompt) -> Promise<unknown>: hand a prompt to the MAIN agent in
-      // the user's conversation. Visible in chat and tool-capable — use for
+      // the user's conversation. Visible in chat and tool-capable - use for
       // "do X in the repo" actions, NOT silent canvas text generation (use ai).
       askAgent: (prompt) => {
         if (ctx?.source === "agent") {
@@ -267,21 +282,14 @@ export function createCanvasRuntime(config) {
         return host.askAgent(prompt);
       },
     };
-    const result = await action.handler(api);
-    if (mutated) {
-      // Optional stateSchema guards the durable shape: if a handler produced an
-      // invalid state, roll back the in-memory mutation and fail LOUD (a 500 —
-      // this is a handler bug, not caller input) instead of persisting/broadcasting
-      // corrupt state. Absent stateSchema, anything goes (opt-in).
-      if (config.stateSchema) {
-        const errs = validate(config.stateSchema, d.state, "state");
-        if (errs.length) {
-          d.state = prevState; // roll back so in-memory stays consistent
-          throw new Error(`Action '${actionName}' produced invalid state: ${errs.join("; ")}`);
-        }
+    let result;
+    try {
+      result = await action.handler(api);
+    } finally {
+      if (mutated) {
+        if (config.saveState) await config.saveState(domainId, d.state);
+        broadcast(domainId);
       }
-      if (config.saveState) await config.saveState(domainId, d.state);
-      broadcast(domainId);
     }
     return result === undefined ? { ok: true } : result;
   }
@@ -368,6 +376,9 @@ export function createCanvasRuntime(config) {
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Vary", "Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest");
+      if (CSP_HEADER) {
+        res.setHeader("Content-Security-Policy", CSP_HEADER);
+      }
       if (sensitive) {
         res.setHeader("Cache-Control", "no-store");
       }
@@ -393,18 +404,43 @@ export function createCanvasRuntime(config) {
         }
       }
 
-      // GET /state — current snapshot
+      // GET /state - current snapshot
       if (req.method === "GET" && path === "/state") {
-        const d = await getDomain(domainId);
-        res.writeHead(200, { "Content-Type": MIME[".json"] });
-        res.end(JSON.stringify(d.state));
+        try {
+          const d = await getDomain(domainId);
+          res.writeHead(200, { "Content-Type": MIME[".json"] });
+          res.end(JSON.stringify(d.state));
+        } catch {
+          if (!res.headersSent && !res.destroyed) {
+            res.writeHead(500, { "Content-Type": MIME[".json"] });
+            res.end(JSON.stringify({ ok: false, code: "load_failed", message: "Failed to load canvas state" }));
+          }
+        }
         return;
       }
 
-      // GET /events — Server-Sent Events stream of state
+      // GET /events - Server-Sent Events stream of state
       if (req.method === "GET" && path === "/events") {
         // Refuse once an instance is saturated, so subscribers can't grow without
         // bound (each holds a response handle + a keep-alive interval).
+        if (inst && inst.clients.size >= MAX_SSE_CLIENTS) {
+          res.writeHead(503, { "Content-Type": "text/plain", "Retry-After": "5" });
+          res.end("too many event subscribers");
+          return;
+        }
+        let d;
+        try {
+          d = await getDomain(domainId);
+        } catch {
+          if (!res.headersSent && !res.destroyed) {
+            res.writeHead(500, { "Content-Type": MIME[".json"] });
+            res.end(JSON.stringify({ ok: false, code: "load_failed", message: "Failed to load canvas state" }));
+          }
+          return;
+        }
+        if (req.destroyed || res.destroyed || !instances.has(instanceId)) {
+          return;
+        }
         if (inst && inst.clients.size >= MAX_SSE_CLIENTS) {
           res.writeHead(503, { "Content-Type": "text/plain", "Retry-After": "5" });
           res.end("too many event subscribers");
@@ -416,15 +452,23 @@ export function createCanvasRuntime(config) {
           Connection: "keep-alive",
         });
         res.write("retry: 1000\n\n");
-        const d = await getDomain(domainId);
         res.write(`data: ${JSON.stringify(d.state)}\n\n`);
         if (inst) inst.clients.add(res);
         const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 25000);
-        req.on("close", () => { clearInterval(ping); if (inst) inst.clients.delete(res); });
+        ping.unref?.();
+        let cleaned = false;
+        const cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          clearInterval(ping);
+          if (inst) inst.clients.delete(res);
+        };
+        req.on("close", cleanup);
+        res.on("close", cleanup);
         return;
       }
 
-      // POST /action — UI-invoked action (same handlers as agent)
+      // POST /action - UI-invoked action (same handlers as agent)
       if (req.method === "POST" && path === "/action") {
         if (!/^application\/json\b/i.test(String(req.headers["content-type"] || ""))) {
           res.writeHead(415, { "Content-Type": MIME[".json"] });
@@ -441,26 +485,28 @@ export function createCanvasRuntime(config) {
           // the connection is still writable (the unknown-action / handler-throw
           // paths reach here with a live socket).
           if (!res.headersSent && !res.destroyed) {
+            const code = typeof e?.code === "string" && e.code ? e.code : "error";
+            const message = typeof e?.message === "string" && e.message ? e.message : "Action failed";
             res.writeHead(e instanceof CanvasKitError ? 400 : 500, { "Content-Type": MIME[".json"] });
-            res.end(JSON.stringify({ ok: false, code: e?.code ?? "error", message: String(e?.message ?? e) }));
+            res.end(JSON.stringify({ ok: false, code, message }));
           }
         }
         return;
       }
 
-      // GET /favicon.ico — avoid a noisy 404 in the canvas console
+      // GET /favicon.ico - avoid a noisy 404 in the canvas console
       if (req.method === "GET" && path === "/favicon.ico") {
         res.writeHead(204).end();
         return;
       }
 
-      // GET /kit/* — kit client runtime, theme, vendored preact/htm
+      // GET /kit/* - kit client runtime, theme, vendored preact/htm
       if (req.method === "GET" && path.startsWith("/kit/")) {
         await serveFile(res, KIT_DIR, path.slice("/kit/".length));
         return;
       }
 
-      // GET / and everything else — canvas web assets
+      // GET / and everything else - canvas web assets
       if (req.method === "GET") {
         const rel = path === "/" ? "index.html" : path;
         await serveFile(res, ASSETS_DIR, rel);
@@ -494,11 +540,18 @@ export function createCanvasRuntime(config) {
     const domainId = config.resolveDomainId
       ? config.resolveDomainId(input ?? {}, ctx ?? {}) || "default"
       : "default";
-    await getDomain(domainId, ctx); // warm + load durable state
+    const d = await getDomain(domainId, ctx); // warm + load durable state
 
     let inst = instances.get(instanceId);
     if (inst) {
+      const changedDomain = inst.domainId !== domainId;
       inst.domainId = domainId; // re-target if reopened with new input
+      if (changedDomain && config.pushOnRetarget && inst.clients.size > 0) {
+        const payload = `data: ${JSON.stringify(d.state)}\n\n`;
+        for (const res of inst.clients) {
+          try { res.write(payload); } catch { /* dropped client */ }
+        }
+      }
     } else {
       const server = createServer();
       inst = { server, url: "", domainId, clients: new Set(), capability: config.requireCapability ? randomBytes(32).toString("hex") : null };
@@ -509,7 +562,6 @@ export function createCanvasRuntime(config) {
       if (inst.capability) inst.url += `?capability=${inst.capability}`;
     }
 
-    const d = await getDomain(domainId, ctx);
     return {
       url: inst.url,
       title: config.displayName,
@@ -520,9 +572,13 @@ export function createCanvasRuntime(config) {
   async function closeInstance(instanceId) {
     const inst = instances.get(instanceId);
     if (!inst) return;
-    for (const res of inst.clients) { try { res.end(); } catch {} }
-    await new Promise((r) => inst.server.close(() => r()));
     instances.delete(instanceId);
+    for (const res of inst.clients) { try { res.end(); } catch {} }
+    inst.clients.clear();
+    const closed = new Promise((r) => inst.server.close(() => r()));
+    inst.server.closeIdleConnections?.();
+    inst.server.closeAllConnections?.();
+    await closed;
   }
 
   async function shutdown() {

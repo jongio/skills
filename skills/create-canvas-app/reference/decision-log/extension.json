@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "decision-log",
+      "displayName": "Decision Log",
+      "description": "Track decisions for the current work as a shared open/decided/parked log. Both the agent and the user can add decisions, change their status, and attach notes; the canvas stays in sync live.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "Logical log to open (e.g. a feature or project name). Omit for the default log."
+          }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "add_decision",
+          "description": "Add a decision to the log.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "Short statement of the decision or question."
+              },
+              "note": {
+                "type": "string",
+                "description": "Optional context / rationale."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "decided",
+                  "parked"
+                ],
+                "description": "Initial status (default: open)."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_status",
+          "description": "Change a decision's status (open, decided, parked).",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "decided",
+                  "parked"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_note",
+          "description": "Set or replace the note on a decision.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "remove_decision",
+          "description": "Delete a decision from the log.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "list_decisions",
+          "description": "Return a text summary of the current decisions (for the agent).",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "decided",
+                  "parked"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_repo",
+          "description": "Set (or clear) the project repo (owner/repo) that this decision log opens Copilot App sessions in. Pass an empty string to clear it.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "description": "GitHub repo as owner/repo, or empty to clear."
+              }
+            },
+            "required": [
+              "repo"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "summarize",
+          "description": "Summarize the log with the host AI model (silent - not added to chat history) and store the result on the canvas.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "hand_to_agent",
+          "description": "Hand a decision to the MAIN agent (visible in chat, tool-capable) to act on or research it. Use for follow-up work, not silent text.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The decision to hand off."
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,302 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "kit-demo",
+      "displayName": "Canvas Kit Demo & Verifier",
+      "description": "Interactive showcase and self-verification canvas covering every Canvas Kit feature: live SSE, Preact focus safety, schema validation, storage tiers, SSRF-guarded fetch, host AI, deep links, Primer theme tokens, and Lucide icons.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "Logical state domain to open (default: default)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "add_item",
+          "description": "Add an item to the shared live list.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Item text."
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "success",
+                  "accent",
+                  "attention",
+                  "danger",
+                  "muted"
+                ],
+                "description": "Badge style variant."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "toggle_item",
+          "description": "Toggle an item's done state.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "remove_item",
+          "description": "Delete an item from the shared list.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "tick",
+          "description": "Increment the live SSE counter to verify real-time push updates and input focus preservation.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_poll_seconds",
+          "description": "Set the visibility-gated auto-poll cadence in seconds (0 disables).",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 300
+              }
+            },
+            "required": [
+              "seconds"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_metrics",
+          "description": "Update raw numeric values formatted in the view with compactNumber and percent.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "number"
+              },
+              "deltaPct": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_repo",
+          "description": "Set or clear the owner/repo used by the Copilot App deep-link builders.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "repo"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "check_url_safety",
+          "description": "Test a URL or IP against net.mjs SSRF guards (assertPublicUrl / isBlockedAddress) without connecting.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "fetch_source",
+          "description": "Fetch a JSON URL server-side via safeFetch (SSRF guard + timeout) and capture the status or error into state.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "save_scratch",
+          "description": "Write and read back a scratch note across sessionStore and (when available) workspaceStore.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tier": {
+                "type": "string",
+                "enum": [
+                  "session",
+                  "workspace"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "tier",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "validate_github_store",
+          "description": "Validate a githubStore configuration (owner/repo/path/apiBase) offline without making network calls.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "owner": {
+                "type": "string"
+              },
+              "repo": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "apiBase": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "owner",
+              "repo",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "ask_ai",
+          "description": "Run a silent host-AI query via ctx.ai (no tools, not added to chat) and store the result or offline fallback error.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "hand_to_agent",
+          "description": "Hand a prompt to the main conversation agent via ctx.askAgent (UI-only; rejected if called by the agent).",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "trigger_invalid_state",
+          "description": "Intentionally attempt a stateSchema-violating mutation to verify rollback preserves valid durable state.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "run_self_checks",
+          "description": "Run deterministic server-side verification checks across kit modules and record the report in state.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "get_summary",
+          "description": "Return a concise summary of current demo state and verification check results (for the agent).",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ]
+}

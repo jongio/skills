@@ -8,6 +8,7 @@
 //
 // Bump it whenever the kit's files or API surface change. An ISO date is the
 // convention (the skill ships as files, not an npm version); a commit short-sha
-// works too. Re-exported from client.mjs so a canvas can read it at runtime.
+// works too. Re-exported from core-client.mjs and client.mjs so a canvas can
+// read it at runtime.
 
-export const KIT_VERSION = "2026-11-12.3";
+export const KIT_VERSION = "2026-12-03.1";

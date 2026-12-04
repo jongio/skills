@@ -19,12 +19,12 @@ export { html };
 // SDK-free canvas.mjs). Re-exported here so views have one import site.
 export { nid, relativeTime, compactNumber, percent } from "./format.mjs";
 
-// Kit version stamp — lets a canvas (or the sync/freshness tooling) report which
+// Kit version stamp - lets a canvas (or the sync/freshness tooling) report which
 // kit snapshot it was built from.
 export { KIT_VERSION } from "./version.mjs";
 
 /**
- * Run `tick` on an interval, but only while the panel is visible — so a
+ * Run `tick` on an interval, but only while the panel is visible - so a
  * backgrounded canvas stops polling a (possibly rate-limited) upstream. Returns
  * a cleanup function, which makes it a drop-in `useEffect` return value:
  *
@@ -77,6 +77,11 @@ export function connectCanvas({ onState, onConnected, EventSourceImpl,
   capability = new URLSearchParams(globalThis.location?.search || "").get("capability") } = {}) {
   let state = null;
   let connected = false;
+  let closed = false;
+  let sseVersion = 0;
+  let fetchSeq = 0;
+  let appliedFetch = 0;
+  let es = null;
   const ES = EventSourceImpl || (typeof EventSource !== "undefined" ? EventSource : null);
   const endpoint = (name) => `./${name}${capability ? `?capability=${encodeURIComponent(capability)}` : ""}`;
 
@@ -86,24 +91,35 @@ export function connectCanvas({ onState, onConnected, EventSourceImpl,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ actionName, input: input ?? {} }),
     });
-    const data = await res.json().catch(() => ({ ok: false }));
+    const fallbackMsg = typeof res?.status === "number" ? `action failed (HTTP ${res.status})` : "action failed";
+    const data = await res.json().catch(() => ({ ok: false, message: fallbackMsg }));
     if (!data.ok) {
-      throw new CanvasActionError(data.code || "error", data.message || "action failed");
+      throw new CanvasActionError(data.code || "error", data.message || fallbackMsg);
     }
     return data.result;
   }
 
   async function refresh() {
+    const startedAt = sseVersion;
+    const myFetch = ++fetchSeq;
     try {
-      state = await (await fetch(endpoint("state"))).json();
+      const res = await fetch(endpoint("state"));
+      if (typeof res?.ok === "boolean" && !res.ok) return;
+      const next = await res.json();
+      if (closed) return;
+      // Do not let an in-flight /state fetch overwrite a newer SSE frame or a newer applied refresh().
+      if (sseVersion !== startedAt || myFetch < appliedFetch) return;
+      appliedFetch = myFetch;
+      state = next;
       onState?.(state, connected);
     } catch { /* offline; SSE will recover */ }
   }
 
   function connect() {
-    if (!ES) return; // no EventSource (e.g. a non-browser host); refresh() still works
-    const es = new ES(endpoint("events"));
+    if (!ES || closed) return; // no EventSource (e.g. a non-browser host); refresh() still works
+    es = new ES(endpoint("events"));
     es.onmessage = (e) => {
+      if (closed) return;
       let next;
       try {
         next = JSON.parse(e.data);
@@ -112,12 +128,21 @@ export function connectCanvas({ onState, onConnected, EventSourceImpl,
       }
       // Update OUTSIDE the try so a bug in onState surfaces as a real error
       // instead of being silently mislabeled a "malformed frame".
+      sseVersion++;
       state = next;
       connected = true;
       onState?.(state, connected);
     };
-    es.onopen = () => { connected = true; onConnected?.(connected); };
-    es.onerror = () => { connected = false; onConnected?.(connected); /* EventSource auto-reconnects */ };
+    es.onopen = () => { if (closed) return; connected = true; onConnected?.(connected); };
+    es.onerror = () => { if (closed) return; connected = false; onConnected?.(connected); /* EventSource auto-reconnects */ };
+  }
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    connected = false;
+    try { es?.close?.(); } catch { /* ignore */ }
+    es = null;
   }
 
   refresh();
@@ -126,6 +151,7 @@ export function connectCanvas({ onState, onConnected, EventSourceImpl,
   return {
     invoke,
     refresh,
+    close,
     get state() { return state; },
     get connected() { return connected; },
   };
@@ -140,12 +166,12 @@ export function connectCanvas({ onState, onConnected, EventSourceImpl,
  * @param {(state:any)=>void} [opts.onState]
  * @param {PollOptions} [opts.poll]   built-in fixed-interval visibility-gated auto-refresh.
  *        For an interval bound to live state, use `pollWhileVisible` in a useEffect instead.
- * @returns {{invoke:Function, refresh:Function, stopPoll:Function, get state():any}}
+ * @returns {{invoke:Function, refresh:Function, stopPoll:Function, close:Function, get state():any}}
  */
 export function mountCanvas({ view, mount, onState, poll } = {}) {
   const root = mount || document.getElementById("app") || document.body;
-  // Preact's render() diffs against — but does not clear — pre-existing DOM in
-  // the container, so a static no-JS placeholder (e.g. <p>Loading…</p> in the
+  // Preact's render() diffs against - but does not clear - pre-existing DOM in
+  // the container, so a static no-JS placeholder (e.g. <p>Loading...</p> in the
   // HTML shell) would linger as a sibling. Clear it once so Preact owns an empty
   // root; the view's own loading branch covers the gap until first state.
   root.replaceChildren();
@@ -197,6 +223,7 @@ export function mountCanvas({ view, mount, onState, poll } = {}) {
     invoke: client.invoke,
     refresh: client.refresh,
     stopPoll: () => stopPoll(),
+    close: () => { stopPoll(); client.close(); render(null, root); },
     get state() { return latestState; },
   };
 }

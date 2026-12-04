@@ -1,7 +1,7 @@
 /* canvas-kit/theme.css
  *
- * Baseline canvas styling built on the Primer design tokens the runtime injects
- * onto the canvas document (see github-app src/lib/extensionCanvasThemeContract.json).
+ * Baseline canvas styling built on the Primer design tokens the Copilot App
+ * injects onto the canvas document.
  *
  * Theme awareness. The tokens the host injects are computed from the *current*
  * user theme, so a light-theme user gets light values and a dark-theme user gets
@@ -10,10 +10,9 @@
  *   1. Never hardcode a dark-only color. Use a --ck-* alias, an injected token, or
  *      color-mix() of one so the value tracks the theme. (--ck-bg-inset derives
  *      itself from --ck-bg-muted + --ck-fg for exactly this reason.)
- *   2. The dark fallbacks below only apply when a token is missing. Because the
- *      host injects its theme *after* first paint, a light user would otherwise
- *      see a dark flash, so the block after :root follows the OS color scheme
- *      until the host takes over (it sets data-color-mode when it does).
+ *   2. The fallbacks below apply in standalone previews or before host tokens
+ *      attach. The media block follows the OS color scheme until the host sets
+ *      data-color-mode.
  */
 
 :root {
@@ -38,10 +37,16 @@
   --ck-border-muted: var(--border-color-muted, #21262d);
   --ck-focus: var(--color-focus-outline, var(--outline-color-focus-default, #1f6feb));
 
+  /* Tell the host header to match the canvas background seamlessly. */
+  --status-bar-color: var(--ck-bg);
+
   --ck-font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif);
+  --ck-font-display: var(--font-sans-display, var(--ck-font));
   --ck-mono: var(--font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace);
   --ck-fs: var(--text-body-medium, 14px);
   --ck-lh: var(--leading-body-medium, 1.5);
+  --ck-fs-ui: var(--text-body-ui, 13px);
+  --ck-lh-ui: var(--leading-body-ui, 1.45);
   --ck-fw-medium: var(--font-weight-medium, 500);
   --ck-fw-semibold: var(--font-weight-semibold, 600);
 
@@ -49,14 +54,11 @@
   --ck-gap: 12px;
 }
 
-/* Theme-aware fallback (see header note 2). The host injects its Primer tokens
-   only after first paint. Until then (and in any non-app context that never
-   injects) follow the webview's OS color scheme instead of forcing dark. Both
-   rules are gated on :not([data-color-mode]): the host sets that attribute
-   alongside its tokens and explicit color-scheme, so the instant it themes the
-   canvas these back off and the host is fully in control. --ck-bg-inset is
-   omitted on purpose; it derives from --ck-bg-muted + --ck-fg, which are
-   redefined here, so it tracks the light values automatically. */
+/* Theme-aware fallback for standalone previews or pre-injection frames.
+   Gated on :not([data-color-mode]): once the host sets data-color-mode and its
+   tokens, these fallbacks back off completely. --ck-bg-inset and
+   --status-bar-color derive from --ck-bg / --ck-bg-muted / --ck-fg, so they
+   track light values automatically. */
 :root:not([data-color-mode]) { color-scheme: light dark; }
 
 @media (prefers-color-scheme: light) {
@@ -91,11 +93,16 @@ html, body {
 
 body { padding: 16px; }
 
+::selection {
+  background: var(--text-selection-background, color-mix(in srgb, var(--ck-accent) 28%, transparent));
+  color: var(--text-selection-foreground, inherit);
+}
+
 a { color: var(--ck-link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 h1, h2, h3 { margin: 0 0 8px; line-height: var(--leading-title-medium, 1.25); }
-h1 { font-size: var(--text-title-large, 1.5rem); font-weight: var(--ck-fw-semibold); }
+h1 { font-family: var(--ck-font-display); font-size: var(--text-title-large, 1.5rem); font-weight: var(--ck-fw-semibold); }
 h2 { font-size: var(--text-title-medium, 1.25rem); font-weight: var(--ck-fw-semibold); }
 h3 { font-size: var(--text-title-small, 1rem); font-weight: var(--ck-fw-semibold); }
 
@@ -131,8 +138,8 @@ h3 { font-size: var(--text-title-small, 1rem); font-weight: var(--ck-fw-semibold
   color: var(--text-color-button-default-rest, var(--ck-fg));
   cursor: pointer;
 }
-.ck-btn:hover { background: var(--background-color-button-default-hover, #30363d); }
-.ck-btn:active { background: var(--background-color-button-default-active, #282e33); }
+.ck-btn:hover { background: var(--background-color-button-default-hover, color-mix(in srgb, var(--ck-bg-inset) 88%, var(--ck-fg) 12%)); }
+.ck-btn:active { background: var(--background-color-button-default-active, color-mix(in srgb, var(--ck-bg-inset) 82%, var(--ck-fg) 18%)); }
 .ck-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .ck-btn-primary {
@@ -148,7 +155,10 @@ h3 { font-size: var(--text-title-small, 1rem); font-weight: var(--ck-fw-semibold
   color: var(--text-color-button-danger-rest, var(--ck-danger));
   border-color: transparent;
 }
-.ck-btn-danger:hover { background: var(--background-color-button-danger-hover, #da3633); color: #fff; }
+.ck-btn-danger:hover {
+  background: var(--background-color-button-danger-hover, var(--background-color-danger-emphasis, #da3633));
+  color: var(--text-color-button-danger-hover, #ffffff);
+}
 
 .ck-btn-sm { padding: 2px 8px; font-size: var(--text-caption, 12px); }
 
@@ -189,20 +199,23 @@ h3 { font-size: var(--text-title-small, 1rem); font-weight: var(--ck-fw-semibold
 /* Generic semantic badge variants (map your own statuses to these in the view;
    e.g. open -> ck-badge-success, decided -> ck-badge-accent). Do NOT add
    app-specific status names here; this is the shared kit theme. */
-.ck-badge-success { color: var(--ck-success); border-color: var(--border-color-success-emphasis, #238636); }
-.ck-badge-accent { color: var(--text-color-accent, #a371f7); border-color: var(--border-color-accent-emphasis, #8957e5); }
-.ck-badge-danger { color: var(--ck-danger); border-color: var(--border-color-danger-emphasis, #da3633); }
-.ck-badge-attention { color: var(--ck-attention); border-color: var(--border-color-attention-emphasis, #9e6a03); }
+.ck-badge-success { color: var(--ck-success); border-color: var(--border-color-success-emphasis, var(--ck-success)); }
+.ck-badge-accent { color: var(--ck-accent); border-color: var(--border-color-accent-emphasis, var(--ck-accent)); }
+.ck-badge-danger { color: var(--ck-danger); border-color: var(--border-color-danger-emphasis, var(--ck-danger)); }
+.ck-badge-attention { color: var(--ck-attention); border-color: var(--border-color-attention-emphasis, var(--ck-attention)); }
 .ck-badge-muted { color: var(--ck-muted); border-color: var(--ck-border); }
 
 /* ---- segmented tabs ------------------------------------------------------ */
-.ck-tabs { display: inline-flex; gap: 2px; background: var(--ck-bg-inset); padding: 2px; border-radius: var(--ck-radius); border: 1px solid var(--ck-border); }
+.ck-tabs { display: inline-flex; gap: 2px; background: var(--background-color-segmentedControl-bg-rest, var(--ck-bg-inset)); padding: 2px; border-radius: var(--ck-radius); border: 1px solid var(--ck-border); }
 .ck-tab {
   font: inherit; font-size: var(--text-caption, 12px);
   border: 0; background: transparent; color: var(--ck-muted);
   padding: 3px 10px; border-radius: 4px; cursor: pointer;
 }
-.ck-tab[aria-selected="true"] { background: var(--background-color-button-default-hover, #30363d); color: var(--ck-fg); }
+.ck-tab[aria-selected="true"] {
+  background: var(--background-color-segmentedControl-button-bg-rest, var(--background-color-button-default-hover, var(--ck-bg)));
+  color: var(--ck-fg);
+}
 
 /* ---- connection pill ----------------------------------------------------- */
 .ck-status { font-size: var(--text-caption, 12px); color: var(--ck-muted); display: inline-flex; align-items: center; gap: 6px; }
@@ -222,7 +235,7 @@ h3 { font-size: var(--text-title-small, 1rem); font-weight: var(--ck-fw-semibold
 .ck-skeleton {
   position: relative;
   overflow: hidden;
-  background: var(--ck-bg-muted);
+  background: var(--background-color-skeleton, var(--ck-bg-muted));
   border-radius: var(--ck-radius);
   min-height: 14px;
 }

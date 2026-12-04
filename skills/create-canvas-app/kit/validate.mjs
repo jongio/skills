@@ -2,7 +2,7 @@
 //
 // A tiny, dependency-free JSON-Schema-*subset* validator. It exists so the
 // runtime can ENFORCE the action `inputSchema` (and an optional `stateSchema`)
-// that authors already declare — turning the iframe↔extension / agent↔extension
+// that authors already declare - turning the iframe<->extension / agent<->extension
 // contract from "declared but unchecked" into "validated at the boundary". No
 // npm dependency (the kit ships vendored, no install step), and it only covers
 // the JSON Schema features the kit's schemas actually use:
@@ -20,8 +20,8 @@
 //
 // It is intentionally forgiving: an absent/empty schema validates anything, and
 // unknown keywords are ignored (so a richer schema never hard-fails here). The
-// goal is to catch the shape mistakes that actually break canvases — wrong type,
-// missing required field, unknown/typo'd property, out-of-enum value — not to be
+// goal is to catch the shape mistakes that actually break canvases - wrong type,
+// missing required field, unknown/typo'd property, out-of-enum value - not to be
 // a complete JSON Schema implementation.
 
 function typeOf(value) {

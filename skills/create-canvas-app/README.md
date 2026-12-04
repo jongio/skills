@@ -48,13 +48,15 @@ to your request, and validates it visually before handing it back.
   file in a private repo, so collaborators edit one live document and see each
   other's changes within seconds (poll + adopt); GitHub handles access control.
 - **Primer theming** - `ck-*` classes mapped to the host theme tokens with
-  GitHub-dark fallbacks.
-- **Official GitHub icons** - the exact Lucide set github-app ships
-  (`lucide-react@1.23.0`), vendored and byte-identical.
+  light/dark fallbacks and `--status-bar-color` for seamless panel header tinting.
+- **Official GitHub icons** - the exact Lucide set the Copilot App ships
+  (`lucide-react@1.52.0`), vendored and byte-identical.
+- **Lazy activation (`extension.json`)** - project and user canvases stay
+  dormant until opened, avoiding idle Node processes across sessions.
 - **Host AI in a handler** - call the Copilot app's own model from an action with
   `ctx.ai(question)` (silent, no keys, no history) or hand work to the main agent
   with `ctx.askAgent(prompt)`. No API keys, no model picker, no external `fetch`.
-- **Deep links into github-app** - build a validated `ghapp://` URL (open a
+- **Deep links into the Copilot App** - build a validated `ghapp://` URL (open a
   session, jump to a surface) with the kit's deep-link builders and render it as a
   `target="_blank"` link; the canvas webview routes it into the app's
   confirmation-gated deeplink pipeline. No OS launcher, no IPC, no SDK.
@@ -112,12 +114,6 @@ enter `jongio/skills`, then click **Install** on `create-canvas-app`. The
 [root README](../../README.md#add-as-a-marketplace-or-install-as-a-plugin) has a
 screenshot walkthrough. Or install every skill at once with
 `copilot plugin install jongio/skills`.
-
-**Local install (no network)** - clone, then run the bundled installer:
-
-```sh
-pwsh -File scripts/install-local.ps1
-```
 
 **Manual install** - copy this whole folder to
 `$COPILOT_HOME/skills/create-canvas-app/` (`~/.copilot/skills/create-canvas-app/`
@@ -210,48 +206,46 @@ kit/                          The canonical kit - copy into your extension as ca
   validate.mjs                Dependency-free JSON-Schema-subset validator (enforces action inputSchema + stateSchema)
   net.mjs                     Server-side egress guard: assertPublicUrl / isBlockedAddress / safeFetch (SSRF-safe fetch + timeout)
   format.mjs                  nid + relativeTime / compactNumber / percent helpers
-  deeplinks.mjs               github-app deep-link builders (ghapp://) + safe URL / prompt helpers
-  theme.css                   Primer-token styling (ck-* classes)
+  deeplinks.mjs               Copilot App deep-link builders (ghapp://) + safe URL / prompt helpers
+  theme.css                   Primer-token styling (ck-* classes + --status-bar-color)
   icons.mjs                   Lucide Icon component + helpers
   version.mjs                 KIT_VERSION stamp - sync + freshness tooling
   vendor/                     Vendored Preact+htm and the Lucide glyph data
+reference/kit-demo/           All-features interactive demo & self-verification canvas
+                              (also loaded lazily in this repo via .github/extensions/kit-demo/)
 reference/decision-log/       Complete working canvas in the real installed shape
-                              (CRUD + host AI + an "Open in github-app" card that
-                              demonstrates every ghapp:// deep-link builder)
-reference/deeplinks.md        Deep-link schema reference (routes, params, validation)
+                              (lazy extension.json, scoped canvas-kit, host AI, and
+                              every ghapp:// deep-link builder)
+references/advanced-patterns.md  Host AI, deep links, githubStore, env vars, Dev Mode, limits
+references/deeplinks.md       Deep-link schema reference (routes, params, validation)
 scripts/
-  new-canvas.mjs              Generator - stamp a new canvas (--template list|data|ai)
+  new-canvas.mjs              Generator - stamp a new canvas (--template list|data|ai [--eager])
+  templates/                  Modular template definitions for new-canvas.mjs
   kit-features.mjs            Strict feature manifest, icon subset, and size-budget helpers
   sync-kit.mjs                Sync a manifest subset or a legacy full kit, then stamp the version
   check-kit-freshness.mjs     Offline drift gate for scoped and full vendored kits
   vendor-lucide.mjs           Rebuild kit/vendor/lucide.mjs from a pinned lucide-react release
-  install-local.ps1           Install this skill into $COPILOT_HOME/skills
 test/
   http.test.mjs               Boots the runtime over real HTTP and checks the contract
+  kit-demo.test.mjs           End-to-end verification of the all-features kit-demo canvas and lazy loader
   client.test.mjs             Unit-tests the DOM-free client transport (connectCanvas): /state, SSE, invoke
-  kit-parity.test.mjs         Asserts kit/ == reference canvas-kit/ (no drift)
+  kit-parity.test.mjs         Asserts freshness across all in-repo vendored kit consumers
   deeplinks.test.mjs          Checks the ghapp:// builders: validation, encoding, injection resistance
   generator.test.mjs          Stamps the list/data/ai templates, runs their smoke tests, checks the kit API
   tooling.test.mjs            Exercises the version stamp, sync-kit, and the freshness drift gate
   vendor-lucide.test.mjs      Checks the Lucide vendoring generator (sorting, key-strip, determinism)
-  kit-runtime.test.mjs        Checks input/state schema validation, the net.mjs SSRF guard, concurrency-safe storage, the githubStore shared store, and the server sync loop
+  kit-runtime.test.mjs        Checks input/state schema validation, CSP, net.mjs SSRF guard, storage, githubStore, and sync loop
+  fixtures.test.mjs           Validates eval spec guard invariants
 ```
 
 ## Run the tests
 
 ```sh
-node test/http.test.mjs
-node test/client.test.mjs
-node test/kit-parity.test.mjs
-node test/deeplinks.test.mjs
-node test/generator.test.mjs
-node test/tooling.test.mjs
-node test/vendor-lucide.test.mjs
-node test/kit-runtime.test.mjs
+npm test
 ```
 
 No dependencies to install - everything is vendored. Node 18+ (developed on 24).
-`npm test` runs all eight in sequence.
+`npm test` runs all ten test files with `node --test`.
 
 ## License
 

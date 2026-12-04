@@ -1,20 +1,19 @@
-// test/kit-parity.test.mjs — the canonical kit/ and the copy bundled inside the
-// reference extension (reference/decision-log/canvas-kit/) must be byte-identical.
-//
-// The repo ships the kit twice on purpose: kit/ is the source of truth users copy
-// into their own extension, and reference/decision-log/canvas-kit/ shows the real
-// installed shape. This test guarantees they never silently drift.
-//
-// Run: node test/kit-parity.test.mjs
+// test/kit-parity.test.mjs - verifies canonical kit/ hygiene and freshness
+// across every in-repo vendored Canvas Kit consumer.
 
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
+import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { KIT_VERSION } from "../kit/version.mjs";
+import { VERSION_MARKER } from "../scripts/sync-kit.mjs";
+import { FEATURE_MANIFEST } from "../scripts/kit-features.mjs";
+import { checkOne } from "../scripts/check-kit-freshness.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const A = join(ROOT, "kit");
-const B = join(ROOT, "reference", "decision-log", "canvas-kit");
+const REPO_ROOT = join(ROOT, "..", "..");
+const KIT = join(ROOT, "kit");
 
 async function walk(dir) {
   const out = [];
@@ -26,56 +25,33 @@ async function walk(dir) {
   return out.sort();
 }
 
-// scripts/sync-kit.mjs records the synced kit version in this out-of-band marker.
-// It is metadata, not a kit file, so it is excluded from the byte-parity contract.
-const VERSION_MARKER = ".kit-version.json";
-
-let passed = 0;
-async function test(name, fn) {
-  await fn();
-  passed++;
-  console.log(`  ok  ${name}`);
+async function exists(p) {
+  try { await stat(p); return true; } catch { return false; }
 }
 
-async function main() {
-  console.log("kit/ <-> reference canvas-kit/ parity");
-
-  const aRaw = (await walk(A)).map((p) => relative(A, p).replace(/\\/g, "/"));
-  const bRaw = (await walk(B)).map((p) => relative(B, p).replace(/\\/g, "/"));
-
-  await test("canonical kit/ does not contain the vendored-only version marker", () => {
-    assert.ok(!aRaw.includes(VERSION_MARKER), `kit/ must not contain ${VERSION_MARKER} (it belongs only in vendored copies)`);
-  });
-
-  const aFiles = aRaw.filter((f) => f !== VERSION_MARKER);
-  const bFiles = bRaw.filter((f) => f !== VERSION_MARKER);
-
-  await test("same file list in both kit copies", () => {
-    assert.deepEqual(aFiles, bFiles);
-  });
-
-  await test("version.mjs is part of the kit and exports KIT_VERSION", async () => {
-    assert.ok(aFiles.includes("version.mjs"), "kit/version.mjs must exist");
-    assert.ok(bFiles.includes("version.mjs"), "reference canvas-kit/version.mjs must exist");
-    const { KIT_VERSION } = await import(new URL("../kit/version.mjs", import.meta.url));
-    assert.equal(typeof KIT_VERSION, "string");
-    assert.ok(KIT_VERSION.length > 0, "KIT_VERSION must be a non-empty string");
-  });
-
-  for (const rel of aFiles) {
-    await test(`identical contents: ${rel}`, async () => {
-      const [a, b] = await Promise.all([
-        readFile(join(A, rel)),
-        readFile(join(B, rel)),
-      ]);
-      assert.ok(a.equals(b), `${rel} differs between kit/ and reference canvas-kit/`);
-    });
-  }
-
-  console.log(`\n${passed} checks passed`);
-}
-
-main().catch((e) => {
-  console.error(`FAIL  ${e.message}`);
-  process.exit(1);
+test("canonical kit/ does not contain vendored-only metadata markers", async () => {
+  const kitFiles = (await walk(KIT)).map((p) => relative(KIT, p).replace(/\\/g, "/"));
+  assert.ok(!kitFiles.includes(VERSION_MARKER), `kit/ must not contain ${VERSION_MARKER}`);
+  assert.ok(!kitFiles.includes(FEATURE_MANIFEST), `kit/ must not contain ${FEATURE_MANIFEST}`);
+  assert.ok(kitFiles.includes("version.mjs"), "kit/version.mjs must exist");
+  assert.equal(typeof KIT_VERSION, "string");
+  assert.ok(KIT_VERSION.length > 0, "KIT_VERSION must be a non-empty string");
 });
+
+const CONSUMERS = [
+  ["reference/decision-log", join(ROOT, "reference", "decision-log", "canvas-kit")],
+  ["reference/kit-demo", join(ROOT, "reference", "kit-demo", "canvas-kit")],
+  ["skills/diff/runtime", join(REPO_ROOT, "skills", "diff", "runtime", "canvas-kit")],
+  ["skills/create-session-board-canvas/runtime", join(REPO_ROOT, "skills", "create-session-board-canvas", "runtime", "canvas-kit")],
+];
+
+for (const [label, dir] of CONSUMERS) {
+  test(`vendored consumer stays fresh against canonical kit/: ${label}`, async () => {
+    if (!(await exists(dir))) {
+      assert.ok(!label.startsWith("reference/"), `${label}/canvas-kit must exist`);
+      return;
+    }
+    const { problems } = await checkOne(dir, KIT);
+    assert.deepEqual(problems, [], `${label} drifted from kit/: ${problems.join("; ")}`);
+  });
+}

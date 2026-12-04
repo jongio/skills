@@ -1,16 +1,15 @@
 // canvas-kit/icons.mjs
 //
-// Lucide icons for canvases — the SAME icon set and version github-app uses
-// (lucide-react@1.23.0, catalogued in github-app src/lib/icons.tsx). The full
-// set is vendored offline in vendor/lucide.mjs (no CDN, no build) and rendered
-// as inline SVG with stroke="currentColor", so icons inherit the surrounding
-// theme-token text color automatically.
+// Lucide icons for canvases - matching the official GitHub Copilot App icon
+// set. The full set is vendored offline in vendor/lucide.mjs (no CDN, no build)
+// and rendered as inline SVG with stroke="currentColor", so icons inherit the
+// surrounding theme-token text color automatically.
 //
 // Names are Lucide kebab-case (e.g. "circle-check", "trash-2", "plus") exactly
 // as on lucide.dev. Deprecated/alternate names resolve via the alias map.
 //
 // Two entry points:
-//   Icon({ name })     Preact component (htm/Preact canvases) — the default
+//   Icon({ name })     Preact component (htm/Preact canvases) - the default
 //   lucideSVG(name)    SVG string (vanilla-JS canvases / innerHTML)
 
 import { html } from "./vendor/preact-htm-standalone.mjs";

@@ -53,10 +53,10 @@ export function relativeTime(when, { now = Date.now(), fallback = "" } = {}) {
  * @param {number|null|undefined} v
  * @param {object} [opts]
  * @param {number} [opts.digits=2]   max fraction digits
- * @param {string} [opts.fallback="—"]
+ * @param {string} [opts.fallback="-"]
  * @returns {string}
  */
-export function compactNumber(v, { digits = 2, fallback = "—" } = {}) {
+export function compactNumber(v, { digits = 2, fallback = "-" } = {}) {
   if (v == null || !Number.isFinite(Number(v))) return fallback;
   return Number(v).toLocaleString(undefined, {
     notation: "compact",
@@ -71,10 +71,10 @@ export function compactNumber(v, { digits = 2, fallback = "—" } = {}) {
  * @param {object} [opts]
  * @param {boolean} [opts.signed=true]  prefix "+" for non-negative values
  * @param {number} [opts.digits=2]
- * @param {string} [opts.fallback="—"]
+ * @param {string} [opts.fallback="-"]
  * @returns {string}
  */
-export function percent(v, { signed = true, digits = 2, fallback = "—" } = {}) {
+export function percent(v, { signed = true, digits = 2, fallback = "-" } = {}) {
   if (v == null || !Number.isFinite(Number(v))) return fallback;
   const n = Number(v);
   const sign = signed && n >= 0 ? "+" : "";

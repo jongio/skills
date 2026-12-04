@@ -1,4 +1,4 @@
-// web/app.mjs — Preact view for the Decision Log canvas.
+// web/app.mjs - Preact view for the Decision Log canvas.
 //
 // Two kinds of state, deliberately separated:
 //   * SHARED domain state (the decisions) arrives over /events (SSE) and is the
@@ -6,7 +6,7 @@
 //   * LOCAL UI state (the new-decision draft + the active filter) lives in
 //     Preact useState. Because Preact DIFFS the DOM instead of replacing
 //     innerHTML, a live state push does NOT clobber the text you're typing or
-//     move your caret — the core fix over the hand-rolled innerHTML canvases.
+//     move your caret - the core fix over the hand-rolled innerHTML canvases.
 
 import {
   html,
@@ -30,12 +30,11 @@ import {
 
 const FILTERS = ["all", "open", "decided", "parked"];
 
-// Semantic status -> Lucide name (same glyphs github-app maps these to:
-// IssueOpenIcon=CircleDot, CheckCircleIcon=CircleCheck, BookmarkIcon=Bookmark).
+// Semantic status -> Lucide name (matching Copilot App icon mappings).
 const STATUS_ICON = { open: "circle-dot", decided: "circle-check", parked: "bookmark" };
 
 // Map this canvas's statuses to the kit's generic badge variants. The kit theme
-// ships semantic classes (ck-badge-success/accent/muted/…), not app-specific
+// ships semantic classes (ck-badge-success/accent/muted/...), not app-specific
 // status names, so each canvas owns its own status -> variant mapping here.
 const STATUS_BADGE = { open: "success", decided: "accent", parked: "muted" };
 
@@ -45,7 +44,7 @@ function Badge({ status }) {
   </span>`;
 }
 
-// Build the kickoff prompt for a decision handed to a NEW github-app session.
+// Build the kickoff prompt for a decision handed to a NEW Copilot App session.
 // Untrusted fields (title, note) are wrapped with quoteUntrusted so they read as
 // data, not instructions, to the agent on the other side of the deep link.
 function sessionPromptFor(d) {
@@ -73,7 +72,7 @@ function LinkButton({ href, icon, label, title, small = true }) {
       </button>`;
 }
 
-// Showcase of EVERY github-app deep-link builder the kit ships (kit/deeplinks.mjs).
+// Showcase of EVERY Copilot App deep-link builder the kit ships (kit/deeplinks.mjs).
 // Each link is built + validated by the kit and rendered by LinkButton as a
 // target="_blank" anchor; the canvas webview routes the click into the app's
 // confirmation-gated deeplink pipeline. The "web links" toggle wraps each link in
@@ -133,7 +132,7 @@ function AppIntegrations({ state, invoke }) {
       <div class="ck-spread">
         <div class="ck-row" style="gap:6px">
           <${Icon} name="external-link" size=${16} />
-          <span class="dl-item-title">Open in github-app</span>
+          <span class="dl-item-title">Open in Copilot App</span>
         </div>
         <label class="ck-row ck-caption" style="gap:6px; cursor:pointer" title="Wrap links in the hosted launcher so they open from a browser too">
           <input type="checkbox" checked=${web} onChange=${(e) => setWeb(e.target.checked)} />
@@ -179,8 +178,8 @@ function AppIntegrations({ state, invoke }) {
           value=${itemNo}
           onInput=${(e) => setItemNo(e.target.value)}
         />
-        <${LinkButton} href=${issueUrl} icon="circle-dot" label="Open issue" title=${repoHint ?? "Open this issue in github-app"} />
-        <${LinkButton} href=${prUrl} icon="git-pull-request" label="Open PR" title=${repoHint ?? "Open this pull request in github-app"} />
+        <${LinkButton} href=${issueUrl} icon="circle-dot" label="Open issue" title=${repoHint ?? "Open this issue in the Copilot App"} />
+        <${LinkButton} href=${prUrl} icon="git-pull-request" label="Open PR" title=${repoHint ?? "Open this pull request in the Copilot App"} />
       </div>
 
       <div class="ck-caption ck-muted" style="margin-top:4px">Open an existing session</div>
@@ -245,7 +244,7 @@ function NewDecision({ invoke }) {
 function DecisionItem({ d, repo, invoke }) {
   const others = ["open", "decided", "parked"].filter((s) => s !== d.status);
   const [handing, setHanding] = useState(false);
-  // A github-app deep link that opens a NEW session in the project repo, seeded
+  // A Copilot App deep link that opens a NEW session in the project repo, seeded
   // with this decision. Built by the kit (validated + encoded) and rendered as a
   // target="_blank" anchor so the canvas webview routes it into the app's
   // deeplink pipeline. Null when no valid repo is set, so we hide the control.
@@ -293,7 +292,7 @@ function DecisionItem({ d, repo, invoke }) {
               href=${sessionUrl}
               target="_blank"
               rel="noopener noreferrer"
-              title=${`Open a NEW github-app session in ${repo}`}
+              title=${`Open a NEW Copilot App session in ${repo}`}
             >
               <${Icon} name="rocket" size=${14} />Open in session
             </a>`
@@ -311,7 +310,7 @@ function DecisionItem({ d, repo, invoke }) {
 }
 
 // Host-AI summary panel. The model call lives in the "summarize" handler
-// (canvas.mjs) — this only TRIGGERS it and renders the derived state it writes
+// (canvas.mjs) - this only TRIGGERS it and renders the derived state it writes
 // back (state.summary / state.summaryError), exactly like any shared field.
 function Summary({ state, invoke }) {
   const [busy, setBusy] = useState(false);
