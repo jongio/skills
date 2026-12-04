@@ -400,7 +400,7 @@ test("decision-log kit runtime over standalone HTTP", async (t) => {
       const sBody = await sRes.json();
       assert.equal(sBody.ok, false);
       assert.equal(sBody.code, "load_failed");
-      assert.match(sBody.message, /corrupt store/);
+      assert.equal(sBody.message, "Failed to load canvas state");
 
       const eRes = await fetch(new URL("/events", panel.url));
       assert.equal(eRes.status, 500);

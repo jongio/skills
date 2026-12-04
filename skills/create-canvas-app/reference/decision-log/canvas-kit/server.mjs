@@ -410,10 +410,10 @@ export function createCanvasRuntime(config) {
           const d = await getDomain(domainId);
           res.writeHead(200, { "Content-Type": MIME[".json"] });
           res.end(JSON.stringify(d.state));
-        } catch (e) {
+        } catch {
           if (!res.headersSent && !res.destroyed) {
             res.writeHead(500, { "Content-Type": MIME[".json"] });
-            res.end(JSON.stringify({ ok: false, code: "load_failed", message: String(e?.message ?? e) }));
+            res.end(JSON.stringify({ ok: false, code: "load_failed", message: "Failed to load canvas state" }));
           }
         }
         return;
@@ -431,10 +431,10 @@ export function createCanvasRuntime(config) {
         let d;
         try {
           d = await getDomain(domainId);
-        } catch (e) {
+        } catch {
           if (!res.headersSent && !res.destroyed) {
             res.writeHead(500, { "Content-Type": MIME[".json"] });
-            res.end(JSON.stringify({ ok: false, code: "load_failed", message: String(e?.message ?? e) }));
+            res.end(JSON.stringify({ ok: false, code: "load_failed", message: "Failed to load canvas state" }));
           }
           return;
         }

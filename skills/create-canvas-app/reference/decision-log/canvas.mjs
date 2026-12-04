@@ -4,13 +4,15 @@
 // through the SAME action handlers. State is durable per-user and keyed by a
 // "domain" resolved from the open input (defaults to "default").
 
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { userStore } from "./canvas-kit/storage.mjs";
 import { nid } from "./canvas-kit/format.mjs";
 import { isRepoFullName } from "./canvas-kit/deeplinks.mjs";
-import manifest from "./extension.json" with { type: "json" };
 
-const [declaration] = manifest.canvases;
+const [declaration] = JSON.parse(
+  readFileSync(new URL("./extension.json", import.meta.url), "utf8")
+).canvases;
 const EXT_NAME = "decision-log";
 
 function fileFor(domainId) {

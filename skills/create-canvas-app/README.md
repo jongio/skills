@@ -242,7 +242,7 @@ npm test
 ```
 
 No dependencies to install - everything is vendored. Node 18+ (developed on 24).
-`npm test` runs `node --test test/*.test.mjs`.
+`npm test` runs `node --test test`.
 
 ## License
 

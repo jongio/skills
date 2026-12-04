@@ -50,9 +50,9 @@ const ACTIONS = [
 
 function canvasSource(lazy) {
   const declarationSetup = lazy
-    ? `import manifest from "./extension.json" with { type: "json" };
+    ? `import { readFileSync } from "node:fs";
 
-const [declaration] = manifest.canvases;`
+const [declaration] = JSON.parse(readFileSync(new URL("./extension.json", import.meta.url), "utf8")).canvases;`
     : `const declaration = {
   id: "{{name}}",
   displayName: {{titleJs}},
