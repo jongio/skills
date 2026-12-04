@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
 ---
 
 # Go
@@ -102,7 +102,11 @@ stop and say which step and why.
    selected merge mode and its authorization, and board identity when present.
    `pr` owns documentation checks, commit, publication, reviews, CI, and merge.
    Do not repeat those stages. Unverified material effect paths block handoff
-   unless proved irrelevant or explicitly accepted as unverified.
+   unless proved irrelevant or explicitly accepted as unverified. During PR
+   monitoring under `pr`, rebuild `--expected-reviewers` from live
+   `reviewRequests` plus prior human reviewers, relaunch
+   `pr-watch-daemon.mjs watch` after every feedback disposition, and never stop
+   or complete while any requested reviewer is still pending.
 
 ## Session board and updates
 
@@ -113,7 +117,9 @@ Report progress in text if canvas support is missing.
 
 At each stage change and before a blocking wait or synchronous sub-agent call,
 send a one-line visible status update. Before Test Doctor, also show the plan
-and acceptance criteria. Never rely on hidden `<thought>` text or send an empty
+and acceptance criteria. While monitoring a PR, send visible progress updates
+and a timestamped PR status table on watcher launch, relaunch, and every
+poll/wait. Never rely on hidden `<thought>` text or send an empty
 `assistant.message`.
 
 ## Safety

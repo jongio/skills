@@ -61,20 +61,35 @@ Run the watcher in a bounded async shell:
 node <skill-dir>/scripts/pr-watch-daemon.mjs watch --repo <owner/repo> --pr <number> --head <full-head-OID> --expected-reviewers <csv> [--no-copilot] --since-comment-id <latestCommentId>
 ```
 
+Rebuild `--expected-reviewers <csv>` from live `reviewRequests` (individual
+human logins, including auto-assigned CODEOWNERS) plus prior human reviewers on
+every watch launch and relaunch. Pending team `reviewRequests` stay tracked live
+by the watcher until cleared on GitHub; when `--expected-reviewers` is omitted,
+the watcher also automatically includes live pending human `reviewRequests`.
 Pass `--no-copilot` whenever any Copilot exception above applies, and keep it
 on every relaunch; otherwise never pass it. Always use
 `pr-watch-daemon.mjs watch --expected-reviewers <csv>` rather than ad-hoc
 `Start-Sleep` or `gh pr checks` polling loops or unpaginated
-`reviewThreads(last: N)` queries. On chunk timeout or a material event, handle
-it and relaunch with `--last-phase` and the latest `--since-comment-id` cursor.
-For multi-PR watches, retain the cursor per PR. Do not use a recurring prompt
-schedule or tight polling.
+`reviewThreads(last: N)` queries. On chunk timeout, after handling `FEEDBACK_ACTION_NEEDED` or another
+recoverable watch exit, or after every feedback disposition (including
+comment-only or thread-resolution rounds after `FEEDBACK_ACTION_NEEDED`),
+handle it and relaunch `pr-watch-daemon.mjs watch` with the rebuilt
+`--expected-reviewers <csv>`, `--last-phase`, and the latest
+`--since-comment-id` cursor (proceeding to merge only on `PR_READY_TO_MERGE`
+after live recheck, and stopping on `PR_CLOSED_OR_MERGED` or unrecoverable
+blockers). Never stop or claim
+completion while any requested or expected reviewer is still pending (check
+`pendingReviewers` and `expectedReviewers` surfaced by `FEEDBACK_ACTION_NEEDED`
+and live `reviewRequests`). For multi-PR watches, retain the cursor per PR. Do
+not use a recurring prompt schedule or tight polling.
 
 During long work, report stage, elapsed time, last result, and next event at
-least every 60 seconds. Use a one-line visible status update at stage changes,
-before blocking waits, and whenever launching or relaunching the watcher.
-Distinguish active checks, external CI/review waits, and approval blockers.
-Wall-clock wait is not active execution; never invent an ETA.
+least every 60 seconds. Send a visible progress update and a timestamped PR
+status table in `assistant.message.content` (outside `<thought>`) at stage
+changes, before blocking waits, when launching or relaunching the watcher, and
+on every monitoring poll/wait. Distinguish active checks, external CI/review
+waits, and approval blockers. Wall-clock wait is not active execution; never
+invent an ETA.
 
 ## Base and CI changes
 

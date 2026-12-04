@@ -314,11 +314,18 @@ Copilot review is expected by default. Request or re-request Copilot via
 so superseded `Running Copilot Code Review` runs on the PR branch are cancelled
 and existing `@copilot` requests are toggled before re-requesting. During `watch`
 (supporting single `--pr <number>` or multi-PR `--prs <p1[:head1],p2[:head2]>`),
-transient `Copilot encountered an error` reviews are automatically retried up to
+even when `--expected-reviewers` is omitted the watcher automatically includes
+live pending human `reviewRequests` (such as CODEOWNERS users and teams) in
+status and readiness checks, surfaces remaining `pendingReviewers`,
+`expectedReviewers`, `relaunchRequired`, and `remediation` on
+`FEEDBACK_ACTION_NEEDED` without deferring an immediate relaunch, automatically
+retries transient `Copilot encountered an error` reviews up to
 `--max-copilot-retries <n>` (default `2`) per head SHA (`COPILOT_REVIEW_RETRIED`),
 `action_required` workflow runs on bot-authored PRs surface `actionRequiredRuns`
 with approval/rerun commands, and live stdout status emits on phase/summary
-transitions and 60s heartbeats.
+transitions and 60s heartbeats. Rebuild `--expected-reviewers` from live
+`reviewRequests` plus prior human reviewers on every watch launch and relaunch,
+and relaunch `pr-watch-daemon.mjs watch` after every feedback disposition.
 Only `--no-copilot` (or `"copilotReview": false` from `.github/repo-maintain.json` / `repo-maintain`, or explicit user instruction to skip Copilot review) or an explicit user-authorized exception for a verified private repository with the exact allowed
 owner skips requesting and waiting, including already-pending requests. When `--no-copilot` is active, any auto-triggered in-flight `Copilot Code Review` workflow run is cancelled so zero Actions minutes are billed. Posted
 feedback and other required reviews still apply.

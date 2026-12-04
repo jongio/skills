@@ -29,6 +29,11 @@ messages, `go` requires a 1-line user-visible status update
 in `assistant.message.content` outside `<thought>` alongside the tool call (and
 outputs the Step 1 plan and acceptance criteria in visible `assistant.message.content`
 before invoking `test-doctor`) so sessions never stall on silent `"Working..."` turns.
+During PR monitoring under `pr`, rebuild `--expected-reviewers` from live
+`reviewRequests` plus prior human reviewers, relaunch `pr-watch-daemon.mjs watch`
+after every feedback disposition, never stop while any requested reviewer is
+still pending, and send visible progress updates with a timestamped PR status
+table on watcher launch, relaunch, and every poll/wait.
 
 When explicitly requested by the user, `go` opens or reuses the session progress
 canvas (`create-session-board-canvas`): kanban, actual primary/subagent team,

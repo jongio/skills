@@ -249,26 +249,30 @@ export function computePrPhase({
   const nonCopilotPendingReviewers = Array.isArray(otherPendingReviewers)
     ? otherPendingReviewers
     : pendingReviewers.filter((id) => !isCopilotBotLogin(id));
+  const otherPendingSuffix =
+    nonCopilotPendingReviewers.length > 0
+      ? `; waiting for reviewers (${nonCopilotPendingReviewers.join(", ")})`
+      : "";
   let reviewPhase = "review:none";
   let reviewLabel = "No review pending";
   if (expectCopilot) {
     if (copilotWorkflowActive) {
       reviewPhase = "review:copilot-reviewing";
-      reviewLabel = "Copilot is reviewing";
+      reviewLabel = `Copilot is reviewing${otherPendingSuffix}`;
     } else if (copilotRequested) {
       reviewPhase = "review:copilot-queued";
-      reviewLabel = "Copilot review queued";
+      reviewLabel = `Copilot review queued${otherPendingSuffix}`;
     } else if (validHeadCopilotReviewsCount > 0) {
       if (nonCopilotPendingReviewers.length > 0) {
         reviewPhase = "review:waiting";
-        reviewLabel = `Copilot review completed; waiting for reviewers (${nonCopilotPendingReviewers.join(", ")})`;
+        reviewLabel = `Copilot review completed${otherPendingSuffix}`;
       } else {
         reviewPhase = "review:copilot-done";
         reviewLabel = "Copilot review completed";
       }
     } else {
       reviewPhase = "review:copilot-waiting";
-      reviewLabel = "Waiting for Copilot review";
+      reviewLabel = `Waiting for Copilot review${otherPendingSuffix}`;
     }
   } else if (pendingReviewers.length > 0) {
     reviewPhase = "review:waiting";
@@ -495,6 +499,7 @@ export function createPrWatchState() {
     consecutiveUnchangedPolls: 0,
     copilotErrorRetriesByHead: {},
     retriedCopilotReviewIds: [],
+    discoveredExpectedReviewersByHead: {},
     cooldownUntilMs: null,
     metrics: {
       apiCalls: 0,
@@ -548,6 +553,12 @@ function readPrSession(filePath, host) {
           Object.values(retries).some((count) => !Number.isSafeInteger(count) || count < 0))) {
         throw new Error("Invalid retry counters");
       }
+      const discovered = entry?.watchState?.discoveredExpectedReviewersByHead;
+      if (discovered !== undefined && (!discovered || typeof discovered !== "object" || Array.isArray(discovered) ||
+          Object.values(discovered).some((list) => !Array.isArray(list) ||
+            list.some((id) => typeof id !== "string" || !id.trim())))) {
+        throw new Error("Invalid discovered expected reviewers");
+      }
     }
     return parsed;
   } catch (cause) {
@@ -568,6 +579,9 @@ function hydrateWatchState(raw) {
   }
   if (Array.isArray(raw.retriedCopilotReviewIds)) {
     base.retriedCopilotReviewIds = raw.retriedCopilotReviewIds;
+  }
+  if (raw.discoveredExpectedReviewersByHead && typeof raw.discoveredExpectedReviewersByHead === "object") {
+    base.discoveredExpectedReviewersByHead = raw.discoveredExpectedReviewersByHead;
   }
   if (raw.pendingRetryReviewId !== undefined) {
     base.pendingRetryReviewId = raw.pendingRetryReviewId;
@@ -722,6 +736,7 @@ function resetPrObservations(state, scope) {
   state.cacheScope = scope;
   state.nextPollAtMs = null;
   state.consecutiveUnchangedPolls = 0;
+  state.discoveredExpectedReviewersByHead = {};
   state.metrics = createPrWatchState().metrics;
 }
 
@@ -729,7 +744,8 @@ async function verifyCachedPrStatuses(entries, execFn, args) {
   const cached = entries.filter(Boolean);
   if (!cached.some((entry) => entry.lastStatus || entry.lastPhase ||
       entry.watchState.cacheScope || entry.watchState.nextPollAtMs ||
-      Object.keys(entry.watchState.etags || {}).length)) return;
+      Object.keys(entry.watchState.etags || {}).length ||
+      Object.keys(entry.watchState.discoveredExpectedReviewersByHead || {}).length)) return;
   let scope;
   try {
     scope = await chunkExec(execFn, args.chunkDeadlineMs ?? Infinity).cacheScope?.({ target: args.repo });
@@ -1267,7 +1283,8 @@ export async function evaluatePrPollTick(args, execFn = defaultRequest, state = 
     const tick = await evaluatePrPollTickInner(args, chunkExec(execFn, args.chunkDeadlineMs ?? Infinity), state);
     const polledHead = tick.status?.headRefOid || tick.events?.find((event) => event.type === "PR_READY_TO_MERGE")?.headRefOid;
     const isAutoMergeBlocked = tick.events?.some((event) => event.type === "AUTO_MERGE_ENABLED");
-    if (args.respectPollInterval && state && polledHead && !isAutoMergeBlocked && !tick.error && !tick.rateLimited && !tick.chunkTimedOut) {
+    const isFeedbackActionNeeded = tick.events?.some((event) => event.type === "FEEDBACK_ACTION_NEEDED");
+    if (args.respectPollInterval && state && polledHead && !isAutoMergeBlocked && !isFeedbackActionNeeded && !tick.error && !tick.rateLimited && !tick.chunkTimedOut) {
       state.nextPollAtMs = Date.now() + (tick.nextIntervalSec || args.intervalSec) * 1000;
       state.metrics.nextPollHeadOid = polledHead;
     }
@@ -2095,9 +2112,10 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     .map((n) => {
       const rr = n?.requestedReviewer;
       if (!rr) return null;
-      const id = rr.login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
-      const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(rr.login);
-      return { id, kind: rr.__typename || "", isCopilotBot };
+      const login = typeof rr.login === "string" ? rr.login.trim() : "";
+      const id = login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
+      const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(login);
+      return { id, login, kind: rr.__typename || "", isCopilotBot };
     })
     .filter(Boolean);
   const activePendingReviewerEntries = args.expectCopilot
@@ -2121,6 +2139,80 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   );
   const validHeadCopilotReviews = allHeadCopilotReviews.filter((r) => !isErroredCopilotReview(r));
   const latestHeadCopilotReview = allHeadCopilotReviews.at(-1);
+
+  const headReviewerLogins = new Set(
+    headReviews.map((r) => normalizeReviewerLogin(r.author?.login)).filter(Boolean)
+  );
+  const nonExemptExpectedReviewers = (args.expectedReviewers || []).filter(
+    (login) => args.expectCopilot || !isCopilotBotLogin(login)
+  );
+  const effectiveExpectedReviewers = [];
+  const seenExpectedReviewerKeys = new Set();
+  const addExpectedReviewer = (id) => {
+    const trimmed = String(id || "").trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower) return;
+    const key = isCopilotBotLogin(lower) ? "bot:copilot-pull-request-reviewer" : `user:${lower}`;
+    if (seenExpectedReviewerKeys.has(key)) return;
+    seenExpectedReviewerKeys.add(key);
+    effectiveExpectedReviewers.push(trimmed);
+  };
+  for (const login of nonExemptExpectedReviewers) {
+    addExpectedReviewer(login);
+  }
+  const retainedForHead = state?.discoveredExpectedReviewersByHead?.[headOid];
+  const discoveredUserLogins = [];
+  const seenDiscoveredKeys = new Set();
+  const addDiscoveredUser = (id) => {
+    const trimmed = String(id || "").trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower || isCopilotBotLogin(lower)) return;
+    const key = `user:${lower}`;
+    if (seenDiscoveredKeys.has(key)) return;
+    seenDiscoveredKeys.add(key);
+    discoveredUserLogins.push(trimmed);
+    addExpectedReviewer(trimmed);
+  };
+  if (Array.isArray(retainedForHead)) {
+    for (const login of retainedForHead) {
+      addDiscoveredUser(login);
+    }
+  }
+  for (const entry of activePendingReviewerEntries) {
+    if (entry.kind === "User" && entry.login && !isCopilotBotLogin(entry.login)) {
+      addDiscoveredUser(entry.login);
+    }
+  }
+  if (state && headOid && discoveredUserLogins.length > 0) {
+    state.discoveredExpectedReviewersByHead = { [headOid]: discoveredUserLogins };
+  }
+  const missingExpectedReviewers = effectiveExpectedReviewers.filter(
+    (login) => !headReviewerLogins.has(normalizeReviewerLogin(login))
+  );
+  const seenPendingReviewers = new Set();
+  const combinedPendingReviewers = [];
+  const nonCopilotPendingReviewers = [];
+  const addPendingReviewer = (id, key, isCopilotBot) => {
+    if (!id || !key || seenPendingReviewers.has(key)) return;
+    seenPendingReviewers.add(key);
+    combinedPendingReviewers.push(id);
+    if (!isCopilotBot) nonCopilotPendingReviewers.push(id);
+  };
+  for (const entry of activePendingReviewerEntries) {
+    const key = entry.isCopilotBot
+      ? "bot:copilot-pull-request-reviewer"
+      : `${entry.kind === "Team" ? "team" : "user"}:${String(entry.id).trim().toLowerCase()}`;
+    addPendingReviewer(entry.id, key, entry.isCopilotBot);
+  }
+  for (const reviewer of missingExpectedReviewers) {
+    const lower = String(reviewer).trim().toLowerCase();
+    if (!lower) continue;
+    if (isCopilotBotLogin(lower)) {
+      addPendingReviewer(reviewer, "bot:copilot-pull-request-reviewer", true);
+    } else if (!seenPendingReviewers.has(`user:${lower}`) && !seenPendingReviewers.has(`team:${lower}`)) {
+      addPendingReviewer(reviewer, `user:${lower}`, false);
+    }
+  }
 
   if (
     state &&
@@ -2150,7 +2242,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     const totalChecksCount = retainedContextsCount;
     const passedChecksCount = totalChecksCount - pendingChecks.length - failedChecks.length;
     const queuedPendingReviewers = [
-      ...new Set([...pendingReviewers, "copilot-pull-request-reviewer"]),
+      ...new Set([...combinedPendingReviewers, "copilot-pull-request-reviewer"]),
     ];
     const retryPhaseInfo = computePrPhase({
       totalChecksCount,
@@ -2162,6 +2254,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       copilotRequested: true,
       validHeadCopilotReviewsCount: 0,
       pendingReviewers: queuedPendingReviewers,
+      otherPendingReviewers: nonCopilotPendingReviewers,
     });
     if (
       alreadyRetriedThisReview &&
@@ -2185,6 +2278,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           pendingChecks,
           activeWorkflowRuns,
           pendingReviewers: queuedPendingReviewers,
+          expectedReviewers: effectiveExpectedReviewers,
           copilotWorkflowActive: false,
           validHeadCopilotReviewsCount: 0,
           unresolvedThreadsCount: 0,
@@ -2241,6 +2335,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
             pendingChecks,
             activeWorkflowRuns,
             pendingReviewers: queuedPendingReviewers,
+            expectedReviewers: effectiveExpectedReviewers,
             copilotWorkflowActive: false,
             validHeadCopilotReviewsCount: 0,
             unresolvedThreadsCount: 0,
@@ -2300,17 +2395,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     resolvedCommentIds
   );
 
-  // Verify every non-exempt expected reviewer has a non-dismissed, non-errored submitted review on headOid
-  const headReviewerLogins = new Set(
-    headReviews.map((r) => normalizeReviewerLogin(r.author?.login)).filter(Boolean)
-  );
-  const nonExemptExpectedReviewers = (args.expectedReviewers || []).filter(
-    (login) => args.expectCopilot || !isCopilotBotLogin(login)
-  );
-  const missingExpectedReviewers = nonExemptExpectedReviewers.filter(
-    (login) => !headReviewerLogins.has(normalizeReviewerLogin(login))
-  );
-
   const copilotReviewPending = args.expectCopilot && (copilotWorkflowActive || copilotRequested);
   const copilotReviewComplete =
     !args.expectCopilot || (!copilotReviewPending && validHeadCopilotReviews.length > 0);
@@ -2319,7 +2403,53 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     copilotReviewComplete &&
     missingExpectedReviewers.length === 0;
 
+  const totalChecksCount = retainedContextsCount;
+  const passedChecksCount = totalChecksCount - pendingChecks.length - failedChecks.length;
+  const nowIso = new Date().toISOString();
+  const phaseInfo = computePrPhase({
+    totalChecksCount,
+    passedChecksCount,
+    pendingChecks,
+    activeWorkflowRuns,
+    expectCopilot: args.expectCopilot,
+    copilotWorkflowActive,
+    copilotRequested,
+    validHeadCopilotReviewsCount: validHeadCopilotReviews.length,
+    pendingReviewers: combinedPendingReviewers,
+    otherPendingReviewers: nonCopilotPendingReviewers,
+  });
+  const statusPayload = {
+    timestamp: nowIso,
+    headRefOid: headOid,
+    latestCommentId,
+    autoMergeEnabled: Boolean(pr.autoMergeRequest),
+    phase: phaseInfo.phase,
+    summary: phaseInfo.summary,
+    totalChecksCount,
+    passedChecksCount,
+    pendingChecksCount: pendingChecks.length,
+    pendingChecks,
+    activeWorkflowRuns,
+    pendingReviewers: combinedPendingReviewers,
+    expectedReviewers: effectiveExpectedReviewers,
+    copilotWorkflowActive,
+    validHeadCopilotReviewsCount: validHeadCopilotReviews.length,
+    unresolvedThreadsCount: unresolvedThreads.length,
+    bodyFindingsCount: bodyFindings.length,
+    ...(cancelledCopilotRunIds.length > 0 ? { cancelledCopilotRunIds } : {}),
+  };
+
   if (!copilotReviewPending && (unresolvedThreads.length > 0 || bodyFindings.length > 0)) {
+    const expectedFlagHint =
+      effectiveExpectedReviewers.length > 0
+        ? ` with --expected-reviewers ${effectiveExpectedReviewers.join(",")}`
+        : "";
+    const pendingNote =
+      combinedPendingReviewers.length > 0
+        ? ` Reviewers still pending (${combinedPendingReviewers.join(", ")}); relaunch watch and do not stop or pause for merge approval.`
+        : !copilotReviewComplete
+          ? " Copilot review on the current head is still pending; relaunch watch and do not stop or pause for merge approval."
+          : "";
     return {
       events: [
         {
@@ -2328,8 +2458,17 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           latestCommentId,
           unresolvedThreads,
           bodyFindings,
+          pendingReviewers: combinedPendingReviewers,
+          expectedReviewers: effectiveExpectedReviewers,
+          relaunchRequired: true,
+          remediation:
+            `Address or disposition the reported feedback, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`,
         },
       ],
+      status: {
+        ...statusPayload,
+        ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
+      },
     };
   }
 
@@ -2362,65 +2501,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       ],
     };
   }
-
-  const totalChecksCount = retainedContextsCount;
-  const passedChecksCount = totalChecksCount - pendingChecks.length - failedChecks.length;
-  const nowIso = new Date().toISOString();
-  const seenPendingReviewers = new Set();
-  const combinedPendingReviewers = [];
-  const nonCopilotPendingReviewers = [];
-  const addPendingReviewer = (id, key, isCopilotBot) => {
-    if (!id || !key || seenPendingReviewers.has(key)) return;
-    seenPendingReviewers.add(key);
-    combinedPendingReviewers.push(id);
-    if (!isCopilotBot) nonCopilotPendingReviewers.push(id);
-  };
-  for (const entry of activePendingReviewerEntries) {
-    const key = entry.isCopilotBot
-      ? "bot:copilot-pull-request-reviewer"
-      : `${entry.kind === "Team" ? "team" : "user"}:${String(entry.id).trim().toLowerCase()}`;
-    addPendingReviewer(entry.id, key, entry.isCopilotBot);
-  }
-  for (const reviewer of missingExpectedReviewers) {
-    const lower = String(reviewer).trim().toLowerCase();
-    if (!lower) continue;
-    if (isCopilotBotLogin(lower)) {
-      addPendingReviewer(reviewer, "bot:copilot-pull-request-reviewer", true);
-    } else if (!seenPendingReviewers.has(`user:${lower}`) && !seenPendingReviewers.has(`team:${lower}`)) {
-      addPendingReviewer(reviewer, `user:${lower}`, false);
-    }
-  }
-  const phaseInfo = computePrPhase({
-    totalChecksCount,
-    passedChecksCount,
-    pendingChecks,
-    activeWorkflowRuns,
-    expectCopilot: args.expectCopilot,
-    copilotWorkflowActive,
-    copilotRequested,
-    validHeadCopilotReviewsCount: validHeadCopilotReviews.length,
-    pendingReviewers: combinedPendingReviewers,
-    otherPendingReviewers: nonCopilotPendingReviewers,
-  });
-  const statusPayload = {
-    timestamp: nowIso,
-    headRefOid: headOid,
-    latestCommentId,
-    autoMergeEnabled: Boolean(pr.autoMergeRequest),
-    phase: phaseInfo.phase,
-    summary: phaseInfo.summary,
-    totalChecksCount,
-    passedChecksCount,
-    pendingChecksCount: pendingChecks.length,
-    pendingChecks,
-    activeWorkflowRuns,
-    pendingReviewers: combinedPendingReviewers,
-    copilotWorkflowActive,
-    validHeadCopilotReviewsCount: validHeadCopilotReviews.length,
-    unresolvedThreadsCount: unresolvedThreads.length,
-    bodyFindingsCount: bodyFindings.length,
-    ...(cancelledCopilotRunIds.length > 0 ? { cancelledCopilotRunIds } : {}),
-  };
 
   const phaseTransitioned = Boolean(args.lastPhase && phaseInfo.phase !== args.lastPhase);
   const phaseChanged = Boolean(args.emitPhaseChanges && phaseTransitioned);
