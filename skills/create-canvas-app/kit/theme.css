@@ -156,7 +156,7 @@ h3 { font-size: var(--text-title-small, 1rem); font-weight: var(--ck-fw-semibold
   border-color: transparent;
 }
 .ck-btn-danger:hover {
-  background: var(--background-color-button-danger-hover, var(--ck-danger));
+  background: var(--background-color-button-danger-hover, var(--background-color-danger-emphasis, #da3633));
   color: var(--text-color-button-danger-hover, #ffffff);
 }
 
