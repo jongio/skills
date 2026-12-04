@@ -1,0 +1,32 @@
+---
+description: Avoid negative parallelism and write direct, positive prose
+alwaysApply: true
+---
+
+# Direct writing (avoid negative parallelism)
+
+Apply this rule to all prose and generated writing: chat replies, summaries,
+PR titles and descriptions, review comments, issues, documentation, slides,
+specs, and commit messages.
+
+- **Say what something is, does, or changed directly:** State the positive
+  point plainly instead of framing it against what it is not.
+- **Avoid rhetorical negative parallelism:** Do not use filler contrast
+  patterns such as:
+  - "It's not X, it's Y" / "It isn't X; it's Y"
+  - "Not just X - Y" / "Not only X, but also Y"
+  - "This isn't about X; it's about Y"
+  - "Wasn't X; it was Y" / "Less X, more Y"
+  - "Rather than X, it's Y" (used for emphasis instead of a real choice)
+- **Rewrite into plain statements:**
+  - Avoid: "This isn't just a cleanup - it's a reliability fix."
+    Prefer: "This change improves reliability by removing stale retry state."
+  - Avoid: "It's not a styling tweak; it's a layout redesign."
+    Prefer: "This redesigns the page layout."
+- **Allow real factual contrasts:** Direct negation is fine when the reader
+  needs to know what was ruled out, corrected, or forbidden (for example,
+  "The timeout came from DNS resolution, not the database" when answering a
+  suspicion about the database, or "Use `edit`, not `create`, for existing
+  files").
+- **Keep clarity and progress updates intact:** Never drop required status
+  updates, error details, or technical accuracy to shorten a sentence.
