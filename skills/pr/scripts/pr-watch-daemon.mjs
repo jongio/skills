@@ -1727,6 +1727,50 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     };
   }
 
+  const headOid = pr.headRefOid;
+  const rawPendingReviewerEntries = (pr.reviewRequests?.nodes || [])
+    .map((n) => {
+      const rr = n?.requestedReviewer;
+      if (!rr) return null;
+      const login = typeof rr.login === "string" ? rr.login.trim() : "";
+      const id = login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
+      const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(login);
+      return { id, login, kind: rr.__typename || "", isCopilotBot };
+    })
+    .filter(Boolean);
+  const activePendingReviewerEntries = args.expectCopilot
+    ? rawPendingReviewerEntries
+    : rawPendingReviewerEntries.filter((entry) => !entry.isCopilotBot);
+  const pendingReviewers = activePendingReviewerEntries.map((entry) => entry.id);
+  const copilotRequested =
+    args.expectCopilot && rawPendingReviewerEntries.some((entry) => entry.isCopilotBot);
+
+  const retainedForHead = state?.discoveredExpectedReviewersByHead?.[headOid];
+  const discoveredUserLogins = [];
+  const seenDiscoveredKeys = new Set();
+  const addDiscoveredUser = (id) => {
+    const trimmed = String(id || "").trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower || isCopilotBotLogin(lower)) return;
+    const key = `user:${lower}`;
+    if (seenDiscoveredKeys.has(key)) return;
+    seenDiscoveredKeys.add(key);
+    discoveredUserLogins.push(trimmed);
+  };
+  if (Array.isArray(retainedForHead)) {
+    for (const login of retainedForHead) {
+      addDiscoveredUser(login);
+    }
+  }
+  for (const entry of activePendingReviewerEntries) {
+    if (entry.kind === "User" && entry.login && !isCopilotBotLogin(entry.login)) {
+      addDiscoveredUser(entry.login);
+    }
+  }
+  if (state && headOid && discoveredUserLogins.length > 0) {
+    state.discoveredExpectedReviewersByHead = { [headOid]: discoveredUserLogins };
+  }
+
   const allComments = pr.comments?.nodes || [];
   const latestCommentId = allComments.reduce(
     (maxId, c) => (Number.isSafeInteger(c?.databaseId) && c.databaseId > maxId ? c.databaseId : maxId),
@@ -1751,7 +1795,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     };
   }
 
-  const headOid = pr.headRefOid;
   const contexts = allRollupContexts;
   const failedChecks = [];
   const pendingChecks = [];
@@ -2108,23 +2151,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     };
   }
 
-  const rawPendingReviewerEntries = (pr.reviewRequests?.nodes || [])
-    .map((n) => {
-      const rr = n?.requestedReviewer;
-      if (!rr) return null;
-      const login = typeof rr.login === "string" ? rr.login.trim() : "";
-      const id = login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
-      const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(login);
-      return { id, login, kind: rr.__typename || "", isCopilotBot };
-    })
-    .filter(Boolean);
-  const activePendingReviewerEntries = args.expectCopilot
-    ? rawPendingReviewerEntries
-    : rawPendingReviewerEntries.filter((entry) => !entry.isCopilotBot);
-  const pendingReviewers = activePendingReviewerEntries.map((entry) => entry.id);
-  const copilotRequested =
-    args.expectCopilot && rawPendingReviewerEntries.some((entry) => entry.isCopilotBot);
-
   const isSubmittedReview = (r) =>
     Boolean(r && r.state !== "DISMISSED" && r.state !== "PENDING" && r.submittedAt);
 
@@ -2160,31 +2186,8 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   for (const login of nonExemptExpectedReviewers) {
     addExpectedReviewer(login);
   }
-  const retainedForHead = state?.discoveredExpectedReviewersByHead?.[headOid];
-  const discoveredUserLogins = [];
-  const seenDiscoveredKeys = new Set();
-  const addDiscoveredUser = (id) => {
-    const trimmed = String(id || "").trim();
-    const lower = trimmed.toLowerCase();
-    if (!lower || isCopilotBotLogin(lower)) return;
-    const key = `user:${lower}`;
-    if (seenDiscoveredKeys.has(key)) return;
-    seenDiscoveredKeys.add(key);
-    discoveredUserLogins.push(trimmed);
-    addExpectedReviewer(trimmed);
-  };
-  if (Array.isArray(retainedForHead)) {
-    for (const login of retainedForHead) {
-      addDiscoveredUser(login);
-    }
-  }
-  for (const entry of activePendingReviewerEntries) {
-    if (entry.kind === "User" && entry.login && !isCopilotBotLogin(entry.login)) {
-      addDiscoveredUser(entry.login);
-    }
-  }
-  if (state && headOid && discoveredUserLogins.length > 0) {
-    state.discoveredExpectedReviewersByHead = { [headOid]: discoveredUserLogins };
+  for (const login of discoveredUserLogins) {
+    addExpectedReviewer(login);
   }
   const missingExpectedReviewers = effectiveExpectedReviewers.filter(
     (login) => !headReviewerLogins.has(normalizeReviewerLogin(login))

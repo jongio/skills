@@ -3969,6 +3969,130 @@ test("watch without --expected-reviewers auto-includes live pending human review
   );
   assert.equal(tick2Explicit.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
   assert.deepEqual(tick2Explicit.status?.pendingReviewers, ["Alice"]);
+
+  // 9. Polls that exit early on NEW_PR_COMMENTS or CI_FAILED still persist discovered live human User
+  // reviewers for the current head so a later same-head poll cannot emit PR_READY_TO_MERGE if that
+  // reviewer disappears from reviewRequests with only an older-head review.
+  for (const exitKind of ["NEW_PR_COMMENTS", "CI_FAILED"]) {
+    const earlyExitState = createPrWatchState();
+    const earlyArgs = parsePrWatchArgs([
+      "watch",
+      "--repo",
+      "example-org/sample-repo",
+      "--pr",
+      "91",
+      "--head",
+      head,
+      ...(exitKind === "NEW_PR_COMMENTS" ? ["--since-comment-id", "10"] : []),
+    ]);
+    const earlyTick = await evaluatePrPollTick(
+      earlyArgs,
+      (ghArgs) => {
+        if (ghArgs[1] === "graphql") {
+          return {
+            ok: true,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  pullRequest: {
+                    state: "OPEN",
+                    headRefOid: head,
+                    mergeable: "MERGEABLE",
+                    mergeStateStatus: "CLEAN",
+                    reviewDecision: "APPROVED",
+                    autoMergeRequest: null,
+                    reviewRequests: {
+                      pageInfo: { hasNextPage: false },
+                      nodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],
+                    },
+                    reviews: {
+                      pageInfo: { hasPreviousPage: false },
+                      nodes: [
+                        {
+                          databaseId: 990,
+                          state: "APPROVED",
+                          submittedAt: "2026-12-03T10:00:00Z",
+                          commit: { oid: olderHead },
+                          author: { login: "Alice" },
+                          body: "LGTM on old head",
+                        },
+                        {
+                          databaseId: 991,
+                          state: "COMMENTED",
+                          submittedAt: "2026-12-04T10:00:00Z",
+                          commit: { oid: head },
+                          author: { login: "copilot-pull-request-reviewer" },
+                          body: "### 🟢 Approval recommended\n\n**No open issues**",
+                        },
+                      ],
+                    },
+                    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+                    comments: {
+                      pageInfo: { hasPreviousPage: false },
+                      nodes: exitKind === "NEW_PR_COMMENTS"
+                        ? [{ databaseId: 11, createdAt: "2026-12-04T10:01:00Z", updatedAt: "2026-12-04T10:01:00Z", author: { login: "carol" }, body: "New comment" }]
+                        : [],
+                    },
+                    commits: {
+                      nodes: [{
+                        commit: {
+                          statusCheckRollup: {
+                            state: exitKind === "CI_FAILED" ? "FAILURE" : "SUCCESS",
+                            contexts: {
+                              pageInfo: { hasNextPage: false },
+                              nodes: [{
+                                __typename: "CheckRun",
+                                name: "ci",
+                                status: "COMPLETED",
+                                conclusion: exitKind === "CI_FAILED" ? "FAILURE" : "SUCCESS",
+                              }],
+                            },
+                          },
+                        },
+                      }],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+        return { ok: true, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: "" };
+      },
+      earlyExitState
+    );
+    assert.equal(earlyTick.events[0]?.type, exitKind);
+    assert.deepEqual(earlyExitState.discoveredExpectedReviewersByHead[head], ["Alice"]);
+
+    const followUpTick = await evaluatePrPollTick(
+      argsNoExpected,
+      makePrExec({
+        reviewRequestsNodes: [],
+        reviewsNodes: [
+          {
+            databaseId: 990,
+            state: "APPROVED",
+            submittedAt: "2026-12-03T10:00:00Z",
+            commit: { oid: olderHead },
+            author: { login: "Alice" },
+            body: "LGTM on old head",
+          },
+          {
+            databaseId: 991,
+            state: "COMMENTED",
+            submittedAt: "2026-12-04T10:00:00Z",
+            commit: { oid: head },
+            author: { login: "copilot-pull-request-reviewer" },
+            body: "### 🟢 Approval recommended\n\n**No open issues**",
+          },
+        ],
+      }),
+      earlyExitState
+    );
+    assert.equal(followUpTick.events.some((e) => e.type === "PR_READY_TO_MERGE"), false, exitKind);
+    assert.deepEqual(followUpTick.status?.pendingReviewers, ["Alice"], exitKind);
+  }
 });
 
 
