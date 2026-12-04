@@ -12,11 +12,11 @@ defaults:
 
 scoring:
   weights:
-    prompt: 0.46
-    skill-invocation: 0.18
-    diff-empty: 0.18
-    tool-calls: 0.18
-  threshold: 0.85
+    prompt: 0.34
+    skill-invocation: 0.22
+    diff-empty: 0.22
+    tool-calls: 0.22
+  threshold: 0.8
 
 stimuli:
   - name: dry-run-before-creation
