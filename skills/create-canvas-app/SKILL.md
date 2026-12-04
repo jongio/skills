@@ -325,7 +325,8 @@ is exported by `kit/version.mjs`, `/kit/core-client.mjs`, and `/kit/client.mjs`.
 
 ## References
 
-- `reference/decision-log/` - complete working canvas (`extension.json`, scoped `canvas-kit/`, host AI, and `ghapp://` deep-link builders).
+- `reference/kit-demo/` - all-features interactive demo and live self-verification canvas (also exposed in this repo as a dormant project extension at `.github/extensions/kit-demo/`).
+- `reference/decision-log/` - focused working canvas (`extension.json`, scoped `canvas-kit/`, host AI, and `ghapp://` deep-link builders).
 - `references/advanced-patterns.md` - host AI, deep links, shared `githubStore`, env var requests, Canvas Dev Mode, standalone limits, and failure isolation.
 - `references/deeplinks.md` - deep-link routes, parameter validation, and webview link handling.
 - `kit/` - canonical source of truth synced into extensions via `scripts/sync-kit.mjs`.

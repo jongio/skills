@@ -211,6 +211,8 @@ kit/                          The canonical kit - copy into your extension as ca
   icons.mjs                   Lucide Icon component + helpers
   version.mjs                 KIT_VERSION stamp - sync + freshness tooling
   vendor/                     Vendored Preact+htm and the Lucide glyph data
+reference/kit-demo/           All-features interactive demo & self-verification canvas
+                              (also loaded lazily in this repo via .github/extensions/kit-demo/)
 reference/decision-log/       Complete working canvas in the real installed shape
                               (lazy extension.json, scoped canvas-kit, host AI, and
                               every ghapp:// deep-link builder)
@@ -225,6 +227,7 @@ scripts/
   vendor-lucide.mjs           Rebuild kit/vendor/lucide.mjs from a pinned lucide-react release
 test/
   http.test.mjs               Boots the runtime over real HTTP and checks the contract
+  kit-demo.test.mjs           End-to-end verification of the all-features kit-demo canvas and lazy loader
   client.test.mjs             Unit-tests the DOM-free client transport (connectCanvas): /state, SSE, invoke
   kit-parity.test.mjs         Asserts freshness across all in-repo vendored kit consumers
   deeplinks.test.mjs          Checks the ghapp:// builders: validation, encoding, injection resistance
@@ -242,7 +245,7 @@ npm test
 ```
 
 No dependencies to install - everything is vendored. Node 18+ (developed on 24).
-`npm test` runs all nine test files with `node --test`.
+`npm test` runs all ten test files with `node --test`.
 
 ## License
 

@@ -5,7 +5,7 @@
   "description": "Dev tooling for the create-canvas-app skill (tests + Vally eval). Shipped canvases never get a package.json; this is for the skill repo only.",
   "license": "MIT",
   "scripts": {
-    "test": "node --test test/client.test.mjs test/deeplinks.test.mjs test/fixtures.test.mjs test/generator.test.mjs test/http.test.mjs test/kit-parity.test.mjs test/kit-runtime.test.mjs test/tooling.test.mjs test/vendor-lucide.test.mjs",
+    "test": "node --test test/client.test.mjs test/deeplinks.test.mjs test/fixtures.test.mjs test/generator.test.mjs test/http.test.mjs test/kit-demo.test.mjs test/kit-parity.test.mjs test/kit-runtime.test.mjs test/tooling.test.mjs test/vendor-lucide.test.mjs",
     "eval:lint": "vally lint --eval-spec evals/create-canvas-app/eval.yaml --strict",
     "eval": "vally eval --eval-spec evals/create-canvas-app/eval.yaml --skill-dir ."
   },

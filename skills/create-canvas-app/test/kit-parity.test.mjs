@@ -40,6 +40,7 @@ test("canonical kit/ does not contain vendored-only metadata markers", async () 
 
 const CONSUMERS = [
   ["reference/decision-log", join(ROOT, "reference", "decision-log", "canvas-kit")],
+  ["reference/kit-demo", join(ROOT, "reference", "kit-demo", "canvas-kit")],
   ["skills/diff/runtime", join(REPO_ROOT, "skills", "diff", "runtime", "canvas-kit")],
   ["skills/create-session-board-canvas/runtime", join(REPO_ROOT, "skills", "create-session-board-canvas", "runtime", "canvas-kit")],
 ];
@@ -47,7 +48,7 @@ const CONSUMERS = [
 for (const [label, dir] of CONSUMERS) {
   test(`vendored consumer stays fresh against canonical kit/: ${label}`, async () => {
     if (!(await exists(dir))) {
-      assert.notEqual(label, "reference/decision-log", "reference/decision-log/canvas-kit must exist");
+      assert.ok(!label.startsWith("reference/"), `${label}/canvas-kit must exist`);
       return;
     }
     const { problems } = await checkOne(dir, KIT);
