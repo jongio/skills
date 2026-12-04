@@ -242,7 +242,7 @@ npm test
 ```
 
 No dependencies to install - everything is vendored. Node 18+ (developed on 24).
-`npm test` runs `node --test test`.
+`npm test` runs all nine test files with `node --test`.
 
 ## License
 
