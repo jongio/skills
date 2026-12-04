@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.5.6"
+      "version": "2.6.0"
     },
     {
       "name": "statuslines",

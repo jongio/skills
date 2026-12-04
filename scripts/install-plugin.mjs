@@ -20,15 +20,23 @@ const REPO_ROOT = resolve(HERE, "..");
 const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPO_SLUG = "jongio/skills";
 const PLUGIN_SPEC = "jongio-skills@jongio-skills";
-export const GLOBAL_RULE_SOURCE_RELATIVE = join(
-  "com.github.copilot",
-  "rules",
-  "public-repo-confidentiality.mdc",
-);
-export const GLOBAL_RULE_START_MARKER =
-  "<!-- jongio-skills:public-repo-confidentiality:start -->";
-export const GLOBAL_RULE_END_MARKER =
-  "<!-- jongio-skills:public-repo-confidentiality:end -->";
+export const GLOBAL_RULES = Object.freeze([
+  Object.freeze({
+    id: "public-repo-confidentiality",
+    sourceRelative: join("com.github.copilot", "rules", "public-repo-confidentiality.mdc"),
+    startMarker: "<!-- jongio-skills:public-repo-confidentiality:start -->",
+    endMarker: "<!-- jongio-skills:public-repo-confidentiality:end -->",
+  }),
+  Object.freeze({
+    id: "no-negative-parallelism",
+    sourceRelative: join("com.github.copilot", "rules", "no-negative-parallelism.mdc"),
+    startMarker: "<!-- jongio-skills:no-negative-parallelism:start -->",
+    endMarker: "<!-- jongio-skills:no-negative-parallelism:end -->",
+  }),
+]);
+export const GLOBAL_RULE_SOURCE_RELATIVE = GLOBAL_RULES[0].sourceRelative;
+export const GLOBAL_RULE_START_MARKER = GLOBAL_RULES[0].startMarker;
+export const GLOBAL_RULE_END_MARKER = GLOBAL_RULES[0].endMarker;
 
 const GLOBAL_RULE_PLATFORM_FILES = Object.freeze({
   claude: [".claude", "CLAUDE.md"],
@@ -268,8 +276,8 @@ function isLeafSymlink(candidatePath) {
   }
 }
 
-export function loadCanonicalGlobalRuleBlock(repoRoot = REPO_ROOT) {
-  const rulePath = join(resolve(repoRoot), GLOBAL_RULE_SOURCE_RELATIVE);
+function loadGlobalRuleBlock(rule, repoRoot = REPO_ROOT) {
+  const rulePath = join(resolve(repoRoot), rule.sourceRelative);
   if (!existsSync(rulePath)) {
     throw new Error(`Canonical global rule file not found: ${rulePath}`);
   }
@@ -278,19 +286,34 @@ export function loadCanonicalGlobalRuleBlock(repoRoot = REPO_ROOT) {
   if (!stripped) {
     throw new Error(`Canonical global rule file is empty: ${rulePath}`);
   }
-  return `${GLOBAL_RULE_START_MARKER}\n${stripped}\n${GLOBAL_RULE_END_MARKER}`;
+  return `${rule.startMarker}\n${stripped}\n${rule.endMarker}`;
 }
 
-function findManagedRuleSpan(content, targetPath) {
-  const startIndex = content.indexOf(GLOBAL_RULE_START_MARKER);
-  const endIndex = content.indexOf(GLOBAL_RULE_END_MARKER);
+export function loadCanonicalGlobalRuleBlock(repoRoot = REPO_ROOT, ruleId = GLOBAL_RULES[0].id) {
+  const rule = GLOBAL_RULES.find((entry) => entry.id === ruleId);
+  if (!rule) {
+    throw new Error(`Unknown canonical global rule: ${ruleId}`);
+  }
+  return loadGlobalRuleBlock(rule, repoRoot);
+}
+
+export function loadCanonicalGlobalRuleBlocks(repoRoot = REPO_ROOT) {
+  return GLOBAL_RULES.map((rule) => ({
+    ...rule,
+    block: loadGlobalRuleBlock(rule, repoRoot),
+  }));
+}
+
+function findManagedRuleSpan(content, rule, targetPath) {
+  const startIndex = content.indexOf(rule.startMarker);
+  const endIndex = content.indexOf(rule.endMarker);
   if (startIndex === -1 && endIndex === -1) return null;
   const duplicateStart =
     startIndex !== -1 &&
-    content.indexOf(GLOBAL_RULE_START_MARKER, startIndex + GLOBAL_RULE_START_MARKER.length) !== -1;
+    content.indexOf(rule.startMarker, startIndex + rule.startMarker.length) !== -1;
   const duplicateEnd =
     endIndex !== -1 &&
-    content.indexOf(GLOBAL_RULE_END_MARKER, endIndex + GLOBAL_RULE_END_MARKER.length) !== -1;
+    content.indexOf(rule.endMarker, endIndex + rule.endMarker.length) !== -1;
   if (
     startIndex === -1 ||
     endIndex === -1 ||
@@ -302,7 +325,24 @@ function findManagedRuleSpan(content, targetPath) {
       `Malformed jongio-skills global rule markers in ${targetPath}; refusing to modify file.`,
     );
   }
-  return { startIndex, endIndex };
+  return { startIndex, endIndex: endIndex + rule.endMarker.length };
+}
+
+function validateManagedRuleSpans(content, rules, targetPath) {
+  const spans = [];
+  for (const rule of rules) {
+    const span = findManagedRuleSpan(content, rule, targetPath);
+    if (span) spans.push(span);
+  }
+  spans.sort((a, b) => a.startIndex - b.startIndex);
+  for (let index = 1; index < spans.length; index++) {
+    if (spans[index].startIndex < spans[index - 1].endIndex) {
+      throw new Error(
+        `Malformed jongio-skills global rule markers in ${targetPath}; refusing to modify file.`,
+      );
+    }
+  }
+  return spans;
 }
 
 function assertSafeGlobalRulePath(targetPath) {
@@ -316,56 +356,62 @@ function assertSafeGlobalRulePath(targetPath) {
   }
 }
 
-function planManagedRuleFile(targetPath, mode, managedBlock) {
+function planManagedRuleFile(targetPath, mode, managedRules) {
   assertSafeGlobalRulePath(targetPath);
   const exists = existsSync(targetPath);
 
   if (!exists) {
-    return mode === "install"
-      ? { path: targetPath, action: "create", nextContent: `${managedBlock}\n` }
-      : null;
+    if (mode !== "install") return null;
+    const combined = managedRules.map((rule) => rule.block).join("\n\n");
+    return { path: targetPath, action: "create", nextContent: `${combined}\n` };
   }
 
   const existing = readFileSync(targetPath, "utf8");
   const eol = existing.includes("\r\n") ? "\r\n" : "\n";
-  const span = findManagedRuleSpan(existing, targetPath);
+  const initialSpans = validateManagedRuleSpans(existing, managedRules, targetPath);
 
   if (mode === "remove") {
-    if (!span) return null;
-    const before = existing.slice(0, span.startIndex);
-    const after = existing.slice(span.endIndex + GLOBAL_RULE_END_MARKER.length);
-    if (before.trim() === "" && after.trim() === "") {
+    if (initialSpans.length === 0) return null;
+    let current = existing;
+    for (const rule of managedRules) {
+      const span = findManagedRuleSpan(current, rule, targetPath);
+      if (!span) continue;
+      const before = current.slice(0, span.startIndex);
+      const after = current.slice(span.endIndex);
+      if (before.trim() === "" && after.trim() === "") {
+        current = "";
+      } else if (before.trim() === "") {
+        current = after.replace(/^(?:\r?\n)+/, "");
+      } else if (after.trim() === "") {
+        current = `${before.replace(/(?:\r?\n)+$/, "")}${eol}`;
+      } else {
+        current = `${before.replace(/(?:\r?\n)+$/, "")}${eol}${eol}${after.replace(/^(?:\r?\n)+/, "")}`;
+      }
+    }
+    if (current.trim() === "") {
       return { path: targetPath, action: "delete", nextContent: null };
     }
-    let nextContent;
-    if (before.trim() === "") {
-      nextContent = after.replace(/^(?:\r?\n)+/, "");
-    } else if (after.trim() === "") {
-      nextContent = `${before.replace(/(?:\r?\n)+$/, "")}${eol}`;
+    return { path: targetPath, action: "remove", nextContent: current };
+  }
+
+  let current = existing;
+  for (const rule of managedRules) {
+    const blockWithEol = eol === "\r\n" ? rule.block.replaceAll("\n", "\r\n") : rule.block;
+    const span = findManagedRuleSpan(current, rule, targetPath);
+    if (!span) {
+      const trimmedEnd = current.replace(/(?:\r?\n)+$/, "");
+      current =
+        trimmedEnd.trim().length === 0
+          ? `${blockWithEol}${eol}`
+          : `${trimmedEnd}${eol}${eol}${blockWithEol}${eol}`;
     } else {
-      nextContent = `${before.replace(/(?:\r?\n)+$/, "")}${eol}${eol}${after.replace(/^(?:\r?\n)+/, "")}`;
+      current = current.slice(0, span.startIndex) + blockWithEol + current.slice(span.endIndex);
     }
-    return { path: targetPath, action: "remove", nextContent };
   }
-
-  const blockWithEol = eol === "\r\n" ? managedBlock.replaceAll("\n", "\r\n") : managedBlock;
-  if (!span) {
-    const trimmedEnd = existing.replace(/(?:\r?\n)+$/, "");
-    const nextContent =
-      trimmedEnd.length === 0
-        ? `${blockWithEol}${eol}`
-        : `${trimmedEnd}${eol}${eol}${blockWithEol}${eol}`;
-    return { path: targetPath, action: "update", nextContent };
-  }
-
-  const nextContent =
-    existing.slice(0, span.startIndex) +
-    blockWithEol +
-    existing.slice(span.endIndex + GLOBAL_RULE_END_MARKER.length);
   return {
     path: targetPath,
-    action: nextContent === existing ? "unchanged" : "update",
-    nextContent,
+    action: current === existing ? "unchanged" : "update",
+    nextContent: current,
   };
 }
 
@@ -660,12 +706,12 @@ function buildInstallPlan(options = {}) {
   const globalRuleOps = [];
   if (installGlobalRules || removeGlobalRules) {
     const mode = removeGlobalRules ? "remove" : "install";
-    const managedBlock =
-      mode === "install" ? loadCanonicalGlobalRuleBlock(resolvedRepoRoot) : null;
+    const managedRules =
+      mode === "install" ? loadCanonicalGlobalRuleBlocks(resolvedRepoRoot) : GLOBAL_RULES;
     const targets = resolveGlobalRuleTargets(resolvedHome, platformFilter, detectedClis, mode);
-    globalRuleContext = { mode, managedBlock, targets };
+    globalRuleContext = { mode, managedRules, targets };
     for (const targetPath of targets) {
-      const op = planManagedRuleFile(targetPath, mode, managedBlock);
+      const op = planManagedRuleFile(targetPath, mode, managedRules);
       if (op) globalRuleOps.push(op);
     }
   }
@@ -768,7 +814,7 @@ export function applyPluginInstall({
       const op = planManagedRuleFile(
         targetPath,
         globalRuleContext.mode,
-        globalRuleContext.managedBlock,
+        globalRuleContext.managedRules,
       );
       if (!op) continue;
       finalGlobalRuleActions.push({ path: op.path, action: op.action });
@@ -813,16 +859,16 @@ function formatSummary(result) {
 
   if (result.installGlobalRules || result.removeGlobalRules) {
     if (result.globalRuleActions.length > 0) {
-      lines.push(`\nGlobal confidentiality rule updates (${result.globalRuleActions.length}):`);
+      lines.push(`\nGlobal rule updates (${result.globalRuleActions.length}):`);
       for (const item of result.globalRuleActions) {
         lines.push(`  - [${item.action}] ${item.path}`);
       }
     } else if (result.installGlobalRules) {
       lines.push(
-        "\nNo external global instruction files targeted (Copilot loads the plugin rule natively from com.github.copilot/rules/).",
+        "\nNo external global instruction files targeted (Copilot loads the plugin rules natively from com.github.copilot/rules/).",
       );
     } else {
-      lines.push("\nNo managed global confidentiality rule blocks found.");
+      lines.push("\nNo managed global rule blocks found.");
     }
   }
 
@@ -843,10 +889,10 @@ async function main() {
         "  --platform <id[,...]>  Target specific platform CLI(s): copilot, claude, codex, gemini (alias: --agent)",
         "  --clean-only           Only remove conflicting raw global skill copies",
         "  --clean-shared         Allow removing shared ~/.agents/skills entries even if unmigrated consumers exist",
-        "  --install-global-rules Opt in to appending/updating the marked public-repo confidentiality rule in",
-        "                         ~/.agents/AGENTS.md and targeted non-Copilot global instruction files",
-        "                         (Copilot loads the rule automatically from com.github.copilot/rules/)",
-        "  --remove-global-rules  Remove only the marked public-repo confidentiality block from global instruction files",
+        "  --install-global-rules Opt in to appending/updating the marked global rules (public-repo-confidentiality,",
+        "                         no-negative-parallelism) in ~/.agents/AGENTS.md and targeted non-Copilot global",
+        "                         instruction files (Copilot loads rules automatically from com.github.copilot/rules/)",
+        "  --remove-global-rules  Remove only the marked global rule blocks from global instruction files",
         "  --dry-run              Preview planned cleanup, rule updates, and native CLI plugin commands without executing",
         "  --json                 Emit machine-readable JSON output",
         "  -h, --help             Show this help message",

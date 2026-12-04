@@ -20,7 +20,9 @@ import {
   discoverCanonicalSkills,
   GLOBAL_RULE_END_MARKER,
   GLOBAL_RULE_START_MARKER,
+  GLOBAL_RULES,
   loadCanonicalGlobalRuleBlock,
+  loadCanonicalGlobalRuleBlocks,
   parseInstallPluginArgs,
   PLATFORM_TARGETS,
 } from "../scripts/install-plugin.mjs";
@@ -456,27 +458,37 @@ test("global confidentiality rules are opt-in, append without overwriting, updat
       availableClis: new Set(["copilot", "claude", "codex", "gemini"]),
       commandRunner: okRunner,
     });
-    const canonicalBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT);
+    const canonicalBlocks = loadCanonicalGlobalRuleBlocks(REPO_ROOT)
+      .map((rule) => rule.block)
+      .join("\n\n");
+    const confidentialityBlock = loadCanonicalGlobalRuleBlock(
+      REPO_ROOT,
+      "public-repo-confidentiality",
+    );
+    const noNegParallelismBlock = loadCanonicalGlobalRuleBlock(
+      REPO_ROOT,
+      "no-negative-parallelism",
+    );
     assert.deepEqual(summarizeGlobalRuleActions(installed), [
       [".agents/AGENTS.md", "create"],
       [".claude/CLAUDE.md", "update"],
       [".codex/AGENTS.md", "create"],
       [".gemini/GEMINI.md", "create"],
     ]);
-    assert.equal(readFileSync(agentsMd, "utf8"), `${canonicalBlock}\n`);
+    assert.equal(readFileSync(agentsMd, "utf8"), `${canonicalBlocks}\n`);
     assert.equal(
       readFileSync(claudeMd, "utf8"),
-      `# Personal Claude rules\n\nKeep answers short.\n\n${canonicalBlock}\n`,
+      `# Personal Claude rules\n\nKeep answers short.\n\n${canonicalBlocks}\n`,
     );
-    assert.equal(readFileSync(codexMd, "utf8"), `${canonicalBlock}\n`);
-    assert.equal(readFileSync(geminiMd, "utf8"), `${canonicalBlock}\n`);
+    assert.equal(readFileSync(codexMd, "utf8"), `${canonicalBlocks}\n`);
+    assert.equal(readFileSync(geminiMd, "utf8"), `${canonicalBlocks}\n`);
     assert.equal(
       readFileSync(copilotMd, "utf8"),
       "# Personal Copilot instructions\n",
-      "Copilot loads the plugin .mdc rule natively and must not be duplicated into copilot-instructions.md",
+      "Copilot loads the plugin .mdc rules natively and must not be duplicated into copilot-instructions.md",
     );
 
-    // 4. Re-running is idempotent and preserves surrounding user content
+    // 4. Re-running is idempotent, upgrades legacy single-rule files in place, and preserves surrounding user content
     writeFileSync(
       claudeMd,
       `# Before\n\n${GLOBAL_RULE_START_MARKER}\nold block\n${GLOBAL_RULE_END_MARKER}\n\n# After\n`,
@@ -497,8 +509,23 @@ test("global confidentiality rules are opt-in, append without overwriting, updat
     ]);
     assert.equal(
       readFileSync(claudeMd, "utf8"),
-      `# Before\n\n${canonicalBlock}\n\n# After\n`,
+      `# Before\n\n${confidentialityBlock}\n\n# After\n\n${noNegParallelismBlock}\n`,
     );
+
+    // Re-running again after upgrading is completely idempotent
+    const third = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      installGlobalRules: true,
+      availableClis: new Set(["copilot", "claude", "codex", "gemini"]),
+      commandRunner: okRunner,
+    });
+    assert.deepEqual(summarizeGlobalRuleActions(third), [
+      [".agents/AGENTS.md", "unchanged"],
+      [".claude/CLAUDE.md", "unchanged"],
+      [".codex/AGENTS.md", "unchanged"],
+      [".gemini/GEMINI.md", "unchanged"],
+    ]);
 
     // 5. Remove strips only the managed block, preserves surrounding text, and deletes empty managed-only files
     const calls = [];
@@ -525,8 +552,55 @@ test("global confidentiality rules are opt-in, append without overwriting, updat
     assert.equal(
       readFileSync(claudeMd, "utf8"),
       "# Before\n\n# After\n",
-      "user content before and after the managed block is preserved",
+      "user content before and after the managed blocks is preserved",
     );
+
+    // Legacy single-rule removal strips only the present block cleanly
+    writeFileSync(
+      claudeMd,
+      `# Before\n\n${confidentialityBlock}\n\n# After\n`,
+      "utf8",
+    );
+    const legacyRemoved = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      removeGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: okRunner,
+    });
+    assert.deepEqual(summarizeGlobalRuleActions(legacyRemoved), [
+      [".claude/CLAUDE.md", "remove"],
+    ]);
+    assert.equal(readFileSync(claudeMd, "utf8"), "# Before\n\n# After\n");
+
+    // Installing into an existing whitespace-only file writes clean blocks without leading blank lines
+    writeFileSync(claudeMd, "   \n\n", "utf8");
+    const fromEmpty = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      installGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: okRunner,
+    });
+    assert.deepEqual(summarizeGlobalRuleActions(fromEmpty), [
+      [".claude/CLAUDE.md", "update"],
+    ]);
+    assert.equal(readFileSync(claudeMd, "utf8"), `${canonicalBlocks}\n`);
+
+    // Removing when no managed blocks exist is a no-op
+    writeFileSync(claudeMd, "# Unmanaged file\n", "utf8");
+    const unmanagedRemoved = applyPluginInstall({
+      home,
+      repoRoot: REPO_ROOT,
+      platforms: ["claude"],
+      removeGlobalRules: true,
+      availableClis: new Set(),
+      commandRunner: okRunner,
+    });
+    assert.deepEqual(summarizeGlobalRuleActions(unmanagedRemoved), []);
+    assert.equal(readFileSync(claudeMd, "utf8"), "# Unmanaged file\n");
   });
 });
 
@@ -534,11 +608,14 @@ test("global confidentiality rule installer fails closed on malformed markers an
   withTempHome((home) => {
     const claudeMd = path.join(home, ".claude", "CLAUDE.md");
     mkdirSync(path.dirname(claudeMd), { recursive: true });
+    const secondRule = GLOBAL_RULES[1];
     const malformedFixtures = [
       `# Keep me\n${GLOBAL_RULE_START_MARKER}\nmissing end marker\n`,
       `# Keep me\n${GLOBAL_RULE_END_MARKER}\n${GLOBAL_RULE_START_MARKER}\n`,
       `# Keep me\n${GLOBAL_RULE_START_MARKER}\nfirst\n${GLOBAL_RULE_START_MARKER}\n${GLOBAL_RULE_END_MARKER}\n`,
       `# Keep me\n${GLOBAL_RULE_START_MARKER}\nfirst\n${GLOBAL_RULE_END_MARKER}\n${GLOBAL_RULE_END_MARKER}\n`,
+      `# Keep me\n${secondRule.startMarker}\nmissing end marker for second rule\n`,
+      `# Keep me\n${GLOBAL_RULE_START_MARKER}\nouter\n${secondRule.startMarker}\noverlapping\n${GLOBAL_RULE_END_MARKER}\n${secondRule.endMarker}\n`,
     ];
     for (const corrupt of malformedFixtures) {
       writeFileSync(claudeMd, corrupt, "utf8");
@@ -564,7 +641,10 @@ test("global confidentiality rule installer fails closed on malformed markers an
     }
 
     // Preserve CRLF line endings across append, idempotent update, and remove
-    const crlfBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT).replaceAll("\n", "\r\n");
+    const crlfBlocks = loadCanonicalGlobalRuleBlocks(REPO_ROOT)
+      .map((rule) => rule.block)
+      .join("\n\n")
+      .replaceAll("\n", "\r\n");
     writeFileSync(claudeMd, "# Windows file\r\n\r\nKeep CRLF.\r\n", "utf8");
     const claudeScopedInstall = applyPluginInstall({
       home,
@@ -589,7 +669,7 @@ test("global confidentiality rule installer fails closed on malformed markers an
     );
     assert.equal(
       readFileSync(claudeMd, "utf8"),
-      `# Windows file\r\n\r\nKeep CRLF.\r\n\r\n${crlfBlock}\r\n`,
+      `# Windows file\r\n\r\nKeep CRLF.\r\n\r\n${crlfBlocks}\r\n`,
     );
     applyPluginInstall({
       home,
@@ -659,7 +739,9 @@ test("global confidentiality rule installer re-reads live edits made during CLI 
       chmodSync(claudeMd, 0o600);
     }
 
-    const canonicalBlock = loadCanonicalGlobalRuleBlock(REPO_ROOT);
+    const canonicalBlocks = loadCanonicalGlobalRuleBlocks(REPO_ROOT)
+      .map((rule) => rule.block)
+      .join("\n\n");
     const result = applyPluginInstall({
       home,
       repoRoot: REPO_ROOT,
@@ -687,7 +769,7 @@ test("global confidentiality rule installer re-reads live edits made during CLI 
     );
     assert.equal(
       readFileSync(claudeMd, "utf8"),
-      `# Original Claude rules\n\nAdded while CLI ran.\n\n${canonicalBlock}\n`,
+      `# Original Claude rules\n\nAdded while CLI ran.\n\n${canonicalBlocks}\n`,
       "edits written during plugin CLI execution must be preserved",
     );
     if (process.platform !== "win32") {
