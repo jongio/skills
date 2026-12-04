@@ -11,7 +11,7 @@ description: >-
   create-skills-repo), editing one existing skill instruction without registration work (use
   skill-authoring), creating an agent persona.
 metadata:
-  version: "1.1.1"
+  version: "1.2.0"
 ---
 
 > [!CAUTION]
@@ -47,7 +47,8 @@ Collect only missing values:
 3. Specific `USE FOR` phrases that users will type.
 4. Specific `DO NOT USE FOR` boundaries and the sibling workflow that should win.
 5. Copyright holder, when repository conventions do not identify one.
-6. Art choice: Azure OpenAI GPT Image 2, OpenAI Images, custom workflow, or placeholder.
+6. Art choice: Copilot image generation (`image_generation` tool, preferred when available), Azure
+   OpenAI GPT Image 2, OpenAI Images, custom workflow, or placeholder.
 
 Search installed and repository skills for overlapping triggers before creation. If another skill
 already owns the same job, stop and propose extending it.
@@ -98,6 +99,33 @@ Creation includes:
 ### 5. Choose art
 
 The initial placeholder is deliberate and deterministic. Replace it only when requested.
+
+#### Copilot image generation (preferred when available)
+
+When the host provides Copilot's native `image_generation` tool and the user asks for thumbnail
+art, prefer it over separate Azure OpenAI or OpenAI API keys.
+
+1. Compose a 1024x1024 flat-vector prompt following the repository's thumbnail house style
+   (`docs/thumbnail-prompts.md` when present, otherwise `defaultArtPrompt`).
+2. Preview the exact generation action (tool: `image_generation`, exact prompt, `size: "1024x1024"`,
+   `quality: "high"`, target paths, credit usage, one attempt, no automatic retry or fallback) and
+   obtain approval before invoking `image_generation`.
+3. Call `image_generation` once with `size: "1024x1024"` and `quality: "high"`. Never automatically
+   retry failures, cancellations, or timeouts, and never switch providers without asking.
+4. Copy the PNG from `saved_to` to a temporary repository-relative regular file inside the
+   workspace, preview ingestion, approve its single-use token, apply, and delete the temporary copy:
+
+```text
+node <skill-dir>/scripts/create-skill.mjs art <name> \
+  --provider copilot \
+  --prompt "<exact prompt>" \
+  --input "<repository-relative PNG>" \
+  --dry-run
+```
+
+Then repeat with `--approve <token>`. The `--provider copilot` path runs on bare Node with no
+external SDK install, enforces the same strict 1024x1024 PNG validation, and records prompt and
+provider provenance in `docs/thumbnail-prompts.md` when present.
 
 #### Built-in providers
 

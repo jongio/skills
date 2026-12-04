@@ -3,14 +3,18 @@
 Every art path returns one 1024x1024 PNG Buffer plus non-secret provenance. Providers never write
 files directly.
 
-## Built-in network boundaries
+## Providers and network boundaries
 
-| Provider | Allowed origin | Model | Redirects | Retries |
+| Provider | Execution | Model | Redirects | Retries |
 | --- | --- | --- | --- | --- |
-| Azure OpenAI | Exact configured `https://<resource>.openai.azure.com` origin | `gpt-image-2` | Disabled | Zero |
-| OpenAI Images | Exact `https://api.openai.com` origin | `gpt-image-2` by default | Disabled | Zero |
-| Placeholder | None | `deterministic-local-v1` | Not applicable | Not applicable |
+| Copilot image generation (`copilot`) | Host `image_generation` tool, ingested via repository-relative PNG | `copilot-image-generation` | Managed by host | Zero automatic retries |
+| Azure OpenAI (`azure-openai`) | Exact configured `https://<resource>.openai.azure.com` origin | `gpt-image-2` | Disabled | Zero |
+| OpenAI Images (`openai`) | Exact `https://api.openai.com` origin | `gpt-image-2` by default | Disabled | Zero |
+| Placeholder (`placeholder`) | Local deterministic encoder | `deterministic-local-v1` | Not applicable | Not applicable |
 
+Prefer Copilot's native `image_generation` tool when available; it requires no separate API keys
+or SDK installs in `create-skill` and flows through the same strict 1024x1024 PNG validator and
+provenance writer via `--provider copilot --input <repository-relative PNG>`.
 Azure uses `DefaultAzureCredential` and the Cognitive Services scope. OpenAI uses
 `OPENAI_API_KEY`. Credential values never enter action previews or provenance.
 

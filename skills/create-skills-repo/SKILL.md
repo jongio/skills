@@ -10,7 +10,7 @@ description: >-
   create-skill), creating an unrelated GitHub Pages site (use
   create-gh-pages-site), or general repository health files (use repo-ready).
 metadata:
-  version: "1.1.2"
+  version: "1.1.3"
 ---
 
 # Create Skills Repository

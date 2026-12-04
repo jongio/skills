@@ -159,6 +159,48 @@ test("custom art accepts only a validated regular repository file", async () => 
   }
 });
 
+test("copilot art validates a repository-relative PNG and records copilot provenance", async () => {
+  const root = mkdtempSync(join(tmpdir(), "create-skill-copilot-art-"));
+  try {
+    writeFileSync(join(root, "copilot-thumb.png"), encodeDeterministicPlaceholderPng());
+    const preview = buildArtActionPreview({
+      name: manifest.name,
+      provider: "copilot",
+      prompt: "Exact Copilot prompt",
+      targets: ["skills/image-helper/thumbnail.png"],
+      input: "copilot-thumb.png",
+      inputDigest: "b".repeat(64),
+    });
+    assert.equal(preview.provider, "copilot");
+    assert.equal(preview.model, "copilot-image-generation");
+    assert.equal(preview.delivery, "Copilot image_generation tool");
+    assert.equal(preview.billed, true);
+    assert.equal(preview.attempts, 1);
+    assert.equal(preview.fallback, "none");
+    assert.throws(
+      () =>
+        buildArtActionPreview({
+          name: manifest.name,
+          provider: "copilot",
+          prompt: "Exact Copilot prompt",
+          targets: ["thumbnail.png"],
+        }),
+      /validated delivered PNG/,
+    );
+    const result = await createArtResult("copilot", {
+      root,
+      inputPath: "copilot-thumb.png",
+      prompt: "Exact Copilot prompt",
+    });
+    validatePng(result.bytes);
+    assert.equal(result.provenance.provider, "copilot-image-generation");
+    assert.equal(result.provenance.model, "copilot-image-generation");
+    assert.equal(result.provenance.delivery, "Copilot image_generation tool");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("placeholder art uses the shared validator", async () => {
   const result = await createArtResult("placeholder", { prompt: "Placeholder prompt" });
   validatePng(result.bytes);
