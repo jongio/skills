@@ -485,8 +485,10 @@ export function createCanvasRuntime(config) {
           // the connection is still writable (the unknown-action / handler-throw
           // paths reach here with a live socket).
           if (!res.headersSent && !res.destroyed) {
+            const code = typeof e?.code === "string" && e.code ? e.code : "error";
+            const message = typeof e?.message === "string" && e.message ? e.message : "Action failed";
             res.writeHead(e instanceof CanvasKitError ? 400 : 500, { "Content-Type": MIME[".json"] });
-            res.end(JSON.stringify({ ok: false, code: e?.code ?? "error", message: String(e?.message ?? e) }));
+            res.end(JSON.stringify({ ok: false, code, message }));
           }
         }
         return;
