@@ -1,4 +1,4 @@
-// scripts/check-kit-freshness.mjs — OFFLINE parity/freshness gate for vendored
+// scripts/check-kit-freshness.mjs - OFFLINE parity/freshness gate for vendored
 // kits. Point it at a directory that holds one or more extensions (or a single
 // extension / canvas-kit dir) and it fails if any full or feature-scoped
 // canvas-kit/ has drifted by file set, file contents, selected icons, manifest,
@@ -109,7 +109,7 @@ export async function checkOne(canvasKitDir, kitDir = KIT) {
     }
   }
 
-  // Version marker — distinguish a genuinely absent file from a corrupt one.
+  // Version marker - distinguish a genuinely absent file from a corrupt one.
   let raw = null;
   try {
     raw = await readFile(join(canvasKitDir, VERSION_MARKER), "utf8");
@@ -149,7 +149,7 @@ async function main() {
   const kits = await findVendoredKits(root);
 
   if (kits.length === 0) {
-    console.log(`No vendored canvas-kit/ found under ${root} — nothing to check.`);
+    console.log(`No vendored canvas-kit/ found under ${root} - nothing to check.`);
     process.exit(0);
   }
 

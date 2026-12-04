@@ -1,10 +1,10 @@
-// scripts/vendor-lucide.mjs — regenerate kit/vendor/lucide.mjs from a pinned
+// scripts/vendor-lucide.mjs - regenerate kit/vendor/lucide.mjs from a pinned
 // lucide-react release, byte-faithfully.
 //
 // kit/vendor/lucide.mjs is AUTO-GENERATED: it mirrors the exact icon geometry of
 // the lucide-react version the Copilot host app ships, so a canvas renders the
 // same glyphs the host does. This script reproduces that file deterministically
-// from an installed lucide-react package — no hand-editing, no drift. Run it when
+// from an installed lucide-react package - no hand-editing, no drift. Run it when
 // the host bumps its Lucide version, then re-sync vendored copies and bump
 // kit/version.mjs.
 //
@@ -34,8 +34,8 @@ const DEFAULT_OUT = join(ROOT, "kit", "vendor", "lucide.mjs");
 //   icons:   name -> iconNode array of [tag, attrs] (the lucide `key` stripped,
 //            source attr order preserved), canonical names sorted.
 //   aliases: deprecated/alternate name -> canonical name, sorted by alias.
-// This mirrors the lucide-react package layout: a canonical icon module defines
-// `__iconNode`; an alias module simply re-exports `from './<canonical>.mjs'`.
+// Supports both lucide-react's legacy `__iconNode` export and newer `__iconData`
+// (`{ name, size, node }`) export; an alias module re-exports `from './<canonical>.mjs'`.
 export async function generateIconData(iconsDir) {
   const files = (await readdir(iconsDir)).filter((f) => f.endsWith(".mjs") && !f.endsWith(".mjs.map"));
 
@@ -45,10 +45,11 @@ export async function generateIconData(iconsDir) {
   for (const f of files) {
     const name = f.replace(/\.mjs$/, "");
     const src = await readFile(join(iconsDir, f), "utf8");
-    if (src.includes("__iconNode")) {
+    if (src.includes("__iconNode") || src.includes("__iconData")) {
       const mod = await import(pathToFileURL(join(iconsDir, f)).href);
-      if (mod.__iconNode) {
-        icons[name] = mod.__iconNode.map(([tag, attrs]) => {
+      const rawNode = mod.__iconNode ?? mod.__iconData?.node;
+      if (Array.isArray(rawNode)) {
+        icons[name] = rawNode.map(([tag, attrs]) => {
           const { key, ...rest } = attrs || {};
           return [tag, rest];
         });
@@ -77,7 +78,7 @@ export function renderVendorFile({ icons, aliases }, version) {
   const header =
     "// AUTO-GENERATED. Do not edit by hand.\n" +
     `// Vendored Lucide icon geometry from lucide-react@${version} (ISC license),\n` +
-    "// the same icon set and version used by github-app (src/lib/icons.tsx).\n" +
+    "// matching the GitHub Copilot App icon set.\n" +
     "// Each entry: name -> iconNode array of [tag, attrs] on a 0 0 24 24 viewBox.\n" +
     "// `aliases` maps deprecated/alternate names to their canonical icon name.\n";
   return (
@@ -114,7 +115,7 @@ function npmCmd() {
 }
 
 // Running npm.cmd on Windows requires shell:true, so the version is validated to a
-// strict semver charset before it ever reaches the shell — no spaces or shell
+// strict semver charset before it ever reaches the shell - no spaces or shell
 // metacharacters can slip into the install command.
 const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?$/;
 export function assertSafeVersion(version) {

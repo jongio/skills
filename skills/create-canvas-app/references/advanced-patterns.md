@@ -53,37 +53,40 @@ Stamp this whole shape - an `ask_ai` handler (silent `ctx.ai`), a `hand_to_agent
 handler (`ctx.askAgent`), model errors captured into state, and an offline smoke
 test that wires a stub host - with `node scripts/new-canvas.mjs <name> --template ai`.
 
-## Deep links: open a session in github-app
+## Deep links: open a session in the Copilot App
 
-A canvas often needs to push work OUT to the app it runs in: open a new session on
-a repo, jump to Chats, pre-fill an automation. Do it with a **deep link**. The kit
-builds a validated `ghapp://` URL and you render it as an ordinary anchor.
+A canvas often needs to push work OUT to the host app: open a new session on a
+repo (or a repo-free session), jump to Chats, or pre-fill an automation. Build a
+validated `ghapp://` URL with the kit and render it as an ordinary anchor.
 
 **How it reaches the app.** The canvas webview intercepts a trusted click on an
-`<a target="_blank" href="ghapp://…">` and routes it into the app's deeplink
-pipeline, which shows a confirmation before it clones a repo or creates a session.
-A canvas only has to BUILD the URL (no OS launcher, no IPC, no SDK). The
-`target="_blank"` is required: without it the webview will not route the click.
+`<a target="_blank" href="ghapp://...">` and routes it into the app's
+confirmation-gated deep-link pipeline. A canvas only builds the URL (no OS
+launcher, no IPC, no SDK). The `target="_blank"` attribute is required. Plain
+`https://github.com/<owner>/<repo>/issues/<n>` and `/pull/<n>` links with
+`target="_blank"` also open natively in-app (Cmd/Ctrl-click or right-click opens
+externally or copies the link).
 
-**Build links with the kit, never by hand.** The builders (re-exported from
-`/kit/client.mjs` for the view, and importable from `./canvas-kit/deeplinks.mjs` in
-SDK-free `canvas.mjs`) validate inputs the same way github-app does and encode every
-param with `URLSearchParams`, so attacker-influenced text (a title, a fetched value)
-can neither inject an extra query key nor change the target route:
+**Build links with the kit, never by hand.** Import from `/kit/deeplinks.mjs` in
+the view (or `/kit/client.mjs` for legacy full-kit views) and from
+`./canvas-kit/deeplinks.mjs` in SDK-free `canvas.mjs`:
 
 ```js
-import { buildSessionDeepLink, quoteUntrusted } from "/kit/client.mjs";
+import { buildSessionDeepLink, quoteUntrusted } from "/kit/deeplinks.mjs";
 
-// Open a NEW session on a repo, seeded with a prompt. Returns null when the repo
-// is invalid, so you can withhold the control instead of rendering a dead link.
 const href = buildSessionDeepLink({
-  repo: "owner/repo",                              // required, validated owner/repo
+  repo: "example-org/sample-repo",                 // optional for repo-free sessions
   prompt: `Work on ${quoteUntrusted(item.title)}`, // wrap untrusted text
   mode: "interactive",                             // plan | interactive | autopilot
-  // pr: 42                   -> a PR number (excludes branch / sourceBranch)
-  // branch: "main"           -> base ref for a NEW worktree branch (excludes pr / sourceBranch)
-  // sourceBranch: "feat/x"   -> open an EXISTING branch directly (excludes pr / branch)
-  // parent: "abc-123"        -> nest under an existing session (excludes pr / sourceBranch)
+  // pr: 42                   -> a PR number (excludes issue / branch / sourceBranch)
+  // issue: 12                -> an issue number (excludes pr / branch / sourceBranch / parent / canvas)
+  // branch: "main"           -> base ref for a NEW worktree branch
+  // sourceBranch: "feat/x"   -> open an EXISTING branch directly
+  // parent: "abc-123"        -> nest under an existing session
+  // canvas: "my-canvas"      -> open a repo canvas after checkout
+  // workspace: "worktree"    -> worktree | checkout
+  // host: "ghe.example.com"  -> bare GitHub host
+  // model: "auto"            -> model id or "auto" (optional reasoningEffort)
 });
 
 href && html`<a class="ck-btn ck-btn-sm" href=${href} target="_blank" rel="noopener noreferrer">
@@ -92,49 +95,28 @@ href && html`<a class="ck-btn ck-btn-sm" href=${href} target="_blank" rel="noope
 ```
 
 **The full builder set** (each validates its input and returns a normalized
-`ghapp://` URL, or null on bad input):
+`ghapp://` URL, or `null` on bad input):
 
-- `buildSessionDeepLink({ repo, prompt, pr, branch, sourceBranch, parent, mode })`: `session/new`, the primary one. The three branch selectors (`pr`/`branch`/`sourceBranch`) are mutually exclusive; `sourceBranch` opens an existing branch for collaboration, `parent` nests the new session under an existing one.
-- `buildSessionDetailDeepLink(sessionId)`: open an existing session.
-- `buildChatsDeepLink()`: the Chats surface.
-- `buildNewChatDeepLink({ prompt })`: create a new chat and send `prompt` (required, non-empty; confirmation-gated).
-- `buildNewAutomationDeepLink({ name, prompt, trigger, time, day })`: pre-fill the new-automation dialog.
+- `buildSessionDeepLink({ repo, prompt, pr, issue, branch, sourceBranch, parent, canvas, workspace, host, agent, model, reasoningEffort, mode })`: `session/new` (repo-backed or repo-free).
+- `buildSessionDetailDeepLink(sessionId)` and `buildSessionRestartDeepLink(sessionId)`.
+- `buildChatsDeepLink()` and `buildNewChatDeepLink({ prompt, send, agent, model, reasoningEffort })`.
+- `buildNewAutomationDeepLink({ name, prompt, trigger, time, day, mode })`.
 - `buildIssueDeepLink({ owner, repo, number })` and `buildPullRequestDeepLink({ owner, repo, number })`.
 
-Plus the primitives: `isRepoFullName(s)` (validate a repo before offering a link;
-the reference's `set_repo` action uses it), `safeDeepLinkUrl(raw)` (validate and
-normalize any app-scheme URL), `quoteUntrusted(text)` (wrap untrusted prompt text so
-it reads as data), and `APP_DEEP_LINK_SCHEME` (`"ghapp"`).
-
-**From a web surface, wrap it in the hosted launcher.** A canvas inside the app can
-link `ghapp://` directly. If a link might instead be opened in a browser, wrap it so
-dotcom handles retry, fallback, and an app-missing install prompt:
-
-```js
-import { hostedLauncherUrl } from "/kit/client.mjs";
-const url = hostedLauncherUrl(href, { entryPoint: "my_canvas" });
-// -> https://github.com/copilot/app/launch?entry_point=my_canvas&open=<encoded ghapp://…>
-```
+Plus the primitives: `isRepoFullName(s)`, `safeDeepLinkUrl(raw)`,
+`quoteUntrusted(text)`, `hostedLauncherUrl(href, { entryPoint })`, and
+`APP_DEEP_LINK_SCHEME` (`"ghapp"`).
 
 **Rules:**
 
-- **Never put secrets or sensitive content in a deep-link `prompt`.** The URL is
-  handed to the OS.
-- **Always wrap untrusted free text with `quoteUntrusted`** before putting it in a
-  prompt, and let the builders encode the rest.
-- **A builder returns null on invalid input.** Guard on it and hide the control
-  instead of rendering a broken link.
-- **The anchor must be `target="_blank"`,** or the canvas webview will not route it
-  into the app.
+- **Never put secrets or sensitive content in a deep-link `prompt`.** The URL is handed to the OS.
+- **Always wrap untrusted free text with `quoteUntrusted`** before putting it in a prompt.
+- **Guard on `null`.** Hide or disable the control instead of rendering a broken link.
+- **Always set `target="_blank"`** on the anchor.
 
-**Full schema.** `reference/deeplinks.md` documents every route, its parameters, and
-the validation the builders apply (and how to add a route if the app grows one).
-
-The reference canvas (`reference/decision-log/`) demonstrates every builder: a
-`set_repo` action, a per-decision "Open in session" link (`session/new`), and an
-"Open in github-app" card with Chats, a pre-filled new automation, issue/PR links,
-open-by-session-id, and a "web links" toggle that wraps each link with
-`hostedLauncherUrl`.
+**Full schema.** See `references/deeplinks.md` for every route, parameter rule,
+and validation detail. The reference canvas (`reference/decision-log/`) shows
+the builders in action.
 
 ## Domain strategy - shared board vs personal profile
 
@@ -204,9 +186,15 @@ Key facts to tell the user and honor in code:
 - **Access = repo collaborators.** They add each teammate with **push** access
   (`gh api -X PUT repos/<o>/<r>/collaborators/<user> -f permission=push`); private
   invites must be accepted before they can write.
-- **Token** comes from `GH_TOKEN` / `GITHUB_TOKEN`, else `gh auth token` (needs the
-  `repo` scope), and is only ever sent as an `Authorization` header - never logged
-  or written to the repo. Pass `token` explicitly to override.
+- **Token & env access:** The Copilot runtime strips sensitive environment
+  variables (such as `GITHUB_TOKEN` and `GH_TOKEN`) from extension subprocesses
+  by default. Declare `requestedEnvironmentVariables: ["GITHUB_TOKEN"]` on
+  `canvasConfig` so `extension.mjs` requests it from `joinSession(...)` (the CLI
+  prompts the user once for approval). Otherwise `githubStore` falls back to
+  `gh auth token` (needs the `repo` scope), or pass `token` explicitly. The
+  token is only ever sent as an `Authorization` header - never logged or written
+  to the repo. Note that standalone app-hosted canvases deny
+  `extension-env-access`, so keep the local mirror fallback wired.
 - **Conflicts:** every write is optimistic-locked by the blob SHA; a colliding
   commit re-reads + retries. Default is last-writer-wins for the whole document -
   pass `merge(remoteState, myState)` to `githubStore` to resolve field-by-field
@@ -238,11 +226,30 @@ Key facts to tell the user and honor in code:
   saved) rather than scalar fields, set `additionalProperties: true` on *that*
   action's `inputSchema` and denormalize what you need into durable state in the
   handler. Flip it deliberately, per-action - not as a blanket default.
-- **Install layout / SDK resolution.** A shipped extension folder contains only
-  `copilot-extension.json` (`{ "name", "version": 1 }` - no `package.json`),
-  `extension.mjs`, `canvas.mjs`, `web/`, and the nested `canvas-kit/`. The kit is
-  plain ESM that Node runs directly - **no bundler, no transpile, no build step,
-  no `package.json`** in the extension (the stamped `test/smoke.test.mjs` runs
-  with bare `node`). The host resolves `@github/copilot-sdk/extension` for you;
-  `extension.mjs` is the only file that imports it. Don't add a `package.json` or
-  a build step to a shipped canvas.
+- **Install layout / SDK resolution.** A shipped extension folder contains
+  `copilot-extension.json` (`{ "name", "version": 1 }` for gist sharing),
+  `extension.json` (lazy activation manifest for project/user canvases; omit for
+  session-scoped or eager extensions), `extension.mjs`, `canvas.mjs`, `web/`,
+  and the nested `canvas-kit/`. The kit is plain ESM that Node runs directly -
+  **no bundler, no transpile, no build step, no `package.json`** in the
+  extension. The host resolves `@microsoft/copilot-sdk/extension` automatically;
+  `extension.mjs` is the only file that imports it.
+- **Working directory vs session state directory.** In SDK callbacks,
+  `ctx.session?.workingDirectory` is the active repository checkout directory,
+  whereas `session.workspacePath` is `$COPILOT_HOME/session-state/<sessionId>`.
+  Never confuse the two when reading repo files vs storing session scratch data.
+- **Standalone app-hosted canvases & failure isolation.** A canvas opened
+  standalone from the app's installed-canvas list runs in an isolated control
+  runtime with no visible conversation, no `askAgent` destination, and denied
+  `extension-env-access`. Keep `ctx.ai`/`ctx.askAgent`/`githubStore` calls
+  gracefully guarded. Sibling canvas instances can execute concurrently and
+  recover under a fresh `instanceId`, so keep handlers idempotent, use
+  functional `set((cur) => ...)`, and never key durable data by `instanceId`.
+- **Returning images to the model.** Action handlers may return a
+  `ToolResultObject` (with `binaryResultsForLlm`) to pass images and text back
+  to the model; any other return value is serialized as JSON text.
+- **Debugging with Canvas Dev Mode & Gist sharing limits.** Use the command
+  palette's **Enable Canvas Dev Mode** / **Refresh canvas** commands to inspect
+  a live canvas in-place. When sharing an extension as a gist, keep each file
+  under ~1 MB, total size under ~5 MB, and UTF-8 text only (feature-scoped kit
+  manifests keep `vendor/lucide.mjs` tiny).

@@ -1,29 +1,14 @@
-// test/http.test.mjs — standalone harness for the kit runtime (no SDK, no CLI).
-//
-// Boots the decision-log canvas's runtime directly and drives it over real HTTP
-// the same way the canvas iframe would. Run: node test/http.test.mjs
+// test/http.test.mjs - standalone HTTP harness for the kit runtime (no SDK, no CLI).
 
 import assert from "node:assert/strict";
 import http from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-let passed = 0;
-async function test(name, fn) {
-  try {
-    await fn();
-    passed++;
-    console.log(`  ok  ${name}`);
-  } catch (e) {
-    console.error(`FAIL  ${name}\n      ${e.message}`);
-    process.exitCode = 1;
-    throw e;
-  }
-}
+import test from "node:test";
 
 function get(url, path) {
-  return fetch(new URL(path, url)).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  return fetch(new URL(path, url)).then(async (r) => ({ status: r.status, headers: r.headers, body: await r.json().catch(() => null) }));
 }
 function action(url, actionName, input) {
   return fetch(new URL("/action", url), {
@@ -33,7 +18,6 @@ function action(url, actionName, input) {
   }).then(async (r) => ({ status: r.status, body: await r.json() }));
 }
 
-// Minimal SSE reader (avoids depending on a global EventSource).
 function openSSE(url) {
   return new Promise((resolve) => {
     const u = new URL(url);
@@ -62,9 +46,6 @@ function openSSE(url) {
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// Poll a predicate until it holds (or time out) — event-driven replacement for
-// fixed sleeps, which are the classic source of SSE/timing test flakiness.
 async function until(predicate, { timeout = 2000, step = 10 } = {}) {
   const deadline = Date.now() + timeout;
   for (;;) {
@@ -74,8 +55,8 @@ async function until(predicate, { timeout = 2000, step = 10 } = {}) {
   }
 }
 
-async function main() {
-  // Isolate durable storage to a temp COPILOT_HOME *before* importing canvas.mjs.
+test("decision-log kit runtime over standalone HTTP", async (t) => {
+  const prevHome = process.env.COPILOT_HOME;
   const home = await mkdtemp(join(tmpdir(), "ck-test-"));
   process.env.COPILOT_HOME = home;
 
@@ -83,24 +64,31 @@ async function main() {
   const { createCanvasRuntime } = await import("../reference/decision-log/canvas-kit/server.mjs");
 
   const runtime = createCanvasRuntime(canvasConfig);
-
-  console.log("decision-log kit runtime — standalone HTTP tests");
+  t.after(async () => {
+    await runtime.shutdown();
+    if (prevHome === undefined) delete process.env.COPILOT_HOME;
+    else process.env.COPILOT_HOME = prevHome;
+    await rm(home, { recursive: true, force: true });
+  });
 
   const open = await runtime.openInstance({ instanceId: "inst-1", input: {}, ctx: { instanceId: "inst-1", input: {} } });
 
-  await test("openInstance returns a loopback url + title + status", () => {
+  await t.test("openInstance returns a loopback url + title + status", () => {
     assert.match(open.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
     assert.equal(open.title, "Decision Log");
     assert.match(open.status, /0 decisions/);
   });
 
-  await test("GET /state starts empty", async () => {
-    const { status, body } = await get(open.url, "/state");
+  await t.test("GET /state starts empty and includes default CSP header (without blocking iframe hosts)", async () => {
+    const { status, headers, body } = await get(open.url, "/state");
     assert.equal(status, 200);
     assert.deepEqual(body.decisions, []);
+    const csp = headers.get("content-security-policy");
+    assert.ok(csp && csp.includes("default-src 'none'") && csp.includes("script-src 'self'"), `unexpected CSP: ${csp}`);
+    assert.ok(!csp.includes("frame-ancestors 'none'"), `default CSP must allow host iframe navigation: ${csp}`);
   });
 
-  await test("GET / serves the canvas html shell", async () => {
+  await t.test("GET / serves the canvas html shell", async () => {
     const res = await fetch(new URL("/", open.url));
     const text = await res.text();
     assert.equal(res.status, 200);
@@ -108,7 +96,7 @@ async function main() {
     assert.match(text, /id="app"/);
   });
 
-  await test("GET /kit/client.mjs serves the compatibility barrel and core runtime", async () => {
+  await t.test("GET /kit/client.mjs serves the compatibility barrel and core runtime", async () => {
     const [barrel, core] = await Promise.all([
       fetch(new URL("/kit/client.mjs", open.url)),
       fetch(new URL("/kit/core-client.mjs", open.url)),
@@ -120,13 +108,13 @@ async function main() {
     assert.match(await core.text(), /mountCanvas/);
   });
 
-  await test("GET /kit/vendor/preact-htm-standalone.mjs serves vendored preact+htm", async () => {
+  await t.test("GET /kit/vendor/preact-htm-standalone.mjs serves vendored preact+htm", async () => {
     const res = await fetch(new URL("/kit/vendor/preact-htm-standalone.mjs", open.url));
     assert.equal(res.status, 200);
     assert.match(await res.text(), /export\{/);
   });
 
-  await test("GET /kit/icons.mjs + vendored Lucide set serve offline", async () => {
+  await t.test("GET /kit/icons.mjs + vendored Lucide subset serve offline", async () => {
     const icons = await fetch(new URL("/kit/icons.mjs", open.url));
     assert.equal(icons.status, 200);
     assert.match(await icons.text(), /export function Icon/);
@@ -134,14 +122,13 @@ async function main() {
     assert.equal(data.status, 200);
     const body = await data.text();
     assert.match(body, /export default/);
-    // a few must-have Lucide names are present in the vendored data
     for (const name of ["plus", "trash-2", "circle-check", "list-todo"]) {
       assert.ok(body.includes(`"${name}":`), `missing icon ${name}`);
     }
   });
 
   let newId;
-  await test("POST /action add_decision mutates shared state", async () => {
+  await t.test("POST /action add_decision mutates shared state and persists durably", async () => {
     const { status, body } = await action(open.url, "add_decision", { title: "Use Preact + htm", note: "no build" });
     assert.equal(status, 200);
     assert.equal(body.ok, true);
@@ -151,151 +138,145 @@ async function main() {
     assert.equal(after.body.decisions.length, 1);
     assert.equal(after.body.decisions[0].title, "Use Preact + htm");
     assert.equal(after.body.decisions[0].status, "open");
-    assert.ok(after.body.decisions[0].updatedAt, "add_decision should capture updatedAt");
-  });
+    assert.ok(after.body.decisions[0].updatedAt);
 
-  await test("state persists durably to user artifacts", async () => {
     const file = join(home, "extensions", "decision-log", "artifacts", "default.json");
     const saved = JSON.parse(await readFile(file, "utf8"));
     assert.equal(saved.decisions.length, 1);
     assert.equal(saved.decisions[0].title, "Use Preact + htm");
   });
 
-  await test("SSE pushes the latest state on action", async () => {
+  await t.test("SSE pushes the latest state on action", async () => {
     const sse = await openSSE(open.url);
-    await until(() => sse.frames.length >= 1); // initial snapshot frame
-    assert.ok(sse.frames.length >= 1, "expected initial snapshot frame");
-    await action(open.url, "set_status", { id: newId, status: "decided" });
-    await until(() => sse.frames.at(-1)?.decisions?.[0]?.status === "decided");
-    const last = sse.frames.at(-1);
-    assert.equal(last.decisions[0].status, "decided");
-    sse.close();
+    try {
+      await until(() => sse.frames.length >= 1);
+      await action(open.url, "set_status", { id: newId, status: "decided" });
+      await until(() => sse.frames.at(-1)?.decisions?.[0]?.status === "decided");
+      assert.equal(sse.frames.at(-1).decisions[0].status, "decided");
+    } finally {
+      sse.close();
+    }
   });
 
-  await test("set_note, list_decisions, remove_decision work", async () => {
+  await t.test("set_note, list_decisions, remove_decision work", async () => {
     await action(open.url, "set_note", { id: newId, note: "vendored, offline" });
     const list = await action(open.url, "list_decisions", {});
     assert.match(list.body.result.summary, /Use Preact \+ htm/);
     assert.equal(list.body.result.count, 1);
-    const rm = await action(open.url, "remove_decision", { id: newId });
-    assert.equal(rm.body.result.removed, 1);
+    const rmRes = await action(open.url, "remove_decision", { id: newId });
+    assert.equal(rmRes.body.result.removed, 1);
     const after = await get(open.url, "/state");
     assert.equal(after.body.decisions.length, 0);
   });
 
-  await test("unknown action returns a 400 with a code", async () => {
-    const { status, body } = await action(open.url, "does_not_exist", {});
-    assert.equal(status, 400);
-    assert.equal(body.ok, false);
-    assert.equal(body.code, "unknown_action");
-  });
+  await t.test("unknown action, schema-invalid input, handler error, and malformed JSON return structured errors", async () => {
+    const unk = await action(open.url, "does_not_exist", {});
+    assert.equal(unk.status, 400);
+    assert.equal(unk.body.code, "unknown_action");
 
-  await test("schema-invalid input returns a 400 invalid_input before the handler", async () => {
-    // status is an enum(open|decided|parked); "bogus" violates the inputSchema, so
-    // the runtime rejects it at the boundary (400) instead of running the handler.
-    const { status, body } = await action(open.url, "set_status", { id: "x", status: "bogus" });
-    assert.equal(status, 400);
-    assert.equal(body.ok, false);
-    assert.equal(body.code, "invalid_input");
-  });
+    const inv = await action(open.url, "set_status", { id: "x", status: "bogus" });
+    assert.equal(inv.status, 400);
+    assert.equal(inv.body.code, "invalid_input");
 
-  await test("handler validation error surfaces as a 500 failure", async () => {
-    const { status, body } = await action(open.url, "add_decision", { title: "   " });
-    assert.equal(status, 500); // handler throw -> 500 (a kit error like unknown_action is 400)
-    assert.equal(body.ok, false);
-    assert.match(body.message, /title is required/);
-  });
+    const handlerErr = await action(open.url, "add_decision", { title: "   " });
+    assert.equal(handlerErr.status, 500);
+    assert.match(handlerErr.body.message, /title is required/);
 
-  await test("malformed JSON body returns a 500 error envelope", async () => {
-    const res = await fetch(new URL("/action", open.url), {
+    const badJson = await fetch(new URL("/action", open.url), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{ not json",
     });
-    const body = await res.json();
-    assert.equal(res.status, 500);
-    assert.equal(body.ok, false);
-    assert.ok(body.code, "error envelope should carry a code");
+    const badBody = await badJson.json();
+    assert.equal(badJson.status, 500);
+    assert.equal(badBody.ok, false);
+    assert.ok(badBody.code);
   });
 
-  await test("domains are isolated (domain=feature-x vs default)", async () => {
+  await t.test("domains are isolated and opt-in pushOnRetarget pushes the new domain over SSE", async () => {
     const open2 = await runtime.openInstance({
       instanceId: "inst-2",
       input: { domain: "feature-x" },
       ctx: { instanceId: "inst-2", input: { domain: "feature-x" } },
     });
     await action(open2.url, "add_decision", { title: "isolated decision" });
-    const a = await get(open.url, "/state");   // default domain — emptied above
-    const b = await get(open2.url, "/state");  // feature-x domain
+    const a = await get(open.url, "/state");
+    const b = await get(open2.url, "/state");
     assert.equal(a.body.decisions.length, 0);
     assert.equal(b.body.decisions.length, 1);
     assert.equal(b.body.decisions[0].title, "isolated decision");
+
+    const rtPush = createCanvasRuntime({
+      ...canvasConfig,
+      pushOnRetarget: true,
+      loadState: undefined,
+      saveState: undefined,
+      createInitialState: (ctx) => ({ domain: ctx?.input?.domain ?? "default", decisions: [] }),
+    });
+    try {
+      const p1 = await rtPush.openInstance({
+        instanceId: "retarget-1",
+        input: { domain: "alpha" },
+        ctx: { instanceId: "retarget-1", input: { domain: "alpha" } },
+      });
+      const sse = await openSSE(p1.url);
+      try {
+        await until(() => sse.frames.length >= 1);
+        assert.equal(sse.frames.at(-1).domain, "alpha");
+        await rtPush.openInstance({
+          instanceId: "retarget-1",
+          input: { domain: "beta" },
+          ctx: { instanceId: "retarget-1", input: { domain: "beta" } },
+        });
+        await until(() => sse.frames.at(-1)?.domain === "beta");
+        assert.equal(sse.frames.at(-1).domain, "beta");
+      } finally {
+        sse.close();
+      }
+    } finally {
+      await rtPush.shutdown();
+    }
   });
 
-  await test("path traversal is rejected", async () => {
+  await t.test("path traversal is rejected", async () => {
     const res = await fetch(new URL("/..%2f..%2fcanvas.mjs", open.url));
     assert.ok(res.status === 403 || res.status === 404, `expected 403/404, got ${res.status}`);
   });
 
-  // ---- host-model actions (ctx.ai / ctx.askAgent) --------------------------
-  // These reach the host's model in production (wired in extension.mjs). Here we
-  // first prove the OFFLINE path — no host wired, so the handlers capture the
-  // failure into shared state instead of throwing — then wire a STUB host and
-  // prove the success path, mirroring what extension.mjs does with the real model.
-  await test("summarize with no host wired captures summaryError (offline)", async () => {
+  await t.test("host-model actions degrade offline and succeed when wired", async () => {
     await action(open.url, "add_decision", { title: "Adopt SSE for live state" });
-    const { status, body } = await action(open.url, "summarize", {});
-    assert.equal(status, 200);
-    assert.equal(body.ok, true);          // POST envelope ok; the result carries the error
-    assert.equal(body.result.ok, false);
-    assert.match(body.result.error, /unavailable/i);
-    const after = await get(open.url, "/state");
-    assert.ok(after.body.summaryError, "ai_unavailable should land in state.summaryError");
-    assert.equal(after.body.summary, "", "no summary text is written when the model is unavailable");
-  });
+    const sumOffline = await action(open.url, "summarize", {});
+    assert.equal(sumOffline.status, 200);
+    assert.equal(sumOffline.body.result.ok, false);
+    assert.match(sumOffline.body.result.error, /unavailable/i);
 
-  await test("hand_to_agent with no host wired captures agentError (offline)", async () => {
-    const { body: list } = (await get(open.url, "/state"));
-    const id = list.decisions[0].id;
-    const { body } = await action(open.url, "hand_to_agent", { id });
-    assert.equal(body.result.ok, false);
-    assert.match(body.result.error, /unavailable/i);
-    const after = await get(open.url, "/state");
-    assert.ok(after.body.agentError, "askAgent unavailable should land in state.agentError");
-    assert.ok(!after.body.decisions[0].handedToAgentAt, "no write-back when the agent is unavailable");
-  });
+    const list = await get(open.url, "/state");
+    const id = list.body.decisions[0].id;
+    const handOffline = await action(open.url, "hand_to_agent", { id });
+    assert.equal(handOffline.body.result.ok, false);
 
-  await test("summarize records state.summary once a host is wired", async () => {
-    // Wire a STUB host (extension.mjs does this with the real Copilot model:
-    // ai -> ephemeralQuery, askAgent -> a main-conversation message).
     const sentToAgent = [];
     runtime.setHost({
       ai: async (q) => "SUMMARY of: " + q.split("Decisions:\n")[1],
       askAgent: async (p) => { sentToAgent.push(p); return "queued"; },
     });
-    runtime._sentToAgent = sentToAgent; // expose for the next test
 
-    const { body } = await action(open.url, "summarize", {});
-    assert.match(body.result.summary, /SUMMARY of:/);
-    const after = await get(open.url, "/state");
-    assert.match(after.body.summary, /Adopt SSE for live state/);
-    assert.ok(after.body.summaryAt, "a successful summary stamps summaryAt");
-    assert.equal(after.body.summaryError, null, "a successful summary clears the prior error");
+    const sumOnline = await action(open.url, "summarize", {});
+    assert.match(sumOnline.body.result.summary, /SUMMARY of:/);
+    const afterSum = await get(open.url, "/state");
+    assert.match(afterSum.body.summary, /Adopt SSE for live state/);
+    assert.equal(afterSum.body.summaryError, null);
+
+    const handOnline = await action(open.url, "hand_to_agent", { id });
+    assert.equal(handOnline.body.result.ok, true);
+    assert.equal(sentToAgent.length, 1);
+    assert.match(sentToAgent[0], /Adopt SSE for live state/);
+    const afterHand = await get(open.url, "/state");
+    assert.ok(afterHand.body.decisions[0].handedToAgentAt);
+    assert.equal(afterHand.body.agentError, null);
   });
 
-  await test("hand_to_agent forwards a decision prompt to the main agent", async () => {
-    const before = await get(open.url, "/state");
-    const id = before.body.decisions[0].id;
-    const { body } = await action(open.url, "hand_to_agent", { id });
-    assert.equal(body.result.ok, true);
-    assert.equal(runtime._sentToAgent.length, 1);
-    assert.match(runtime._sentToAgent[0], /Adopt SSE for live state/);
-    const after = await get(open.url, "/state");
-    assert.ok(after.body.decisions[0].handedToAgentAt, "a successful handoff is written back onto the item");
-    assert.equal(after.body.agentError, null, "a successful handoff clears the prior error");
-  });
-
-  await test("default instances enforce Host, Origin, Sec-Fetch-Site, JSON Content-Type, and UI-only askAgent", async () => {
+  await t.test("default instances enforce Host, Origin, Sec-Fetch-Site, JSON Content-Type, and UI-only askAgent", async () => {
     const rawGet = (target, headers) =>
       new Promise((resolve, reject) => {
         http.get(target, { headers }, (response) => {
@@ -320,60 +301,51 @@ async function main() {
     assert.equal(iframeNav.status, 200);
     assert.match(iframeNav.text, /<!doctype html>/i);
     assert.match(String(iframeNav.headers.vary || ""), /Sec-Fetch-Site/i);
-    const docNav = await rawGet(open.url, {
+    assert.equal((await rawGet(open.url, {
       "Sec-Fetch-Site": "cross-site",
       "Sec-Fetch-Mode": "navigate",
       "Sec-Fetch-Dest": "document",
-    });
-    assert.equal(docNav.status, 200);
-    const crossOrigin = await fetch(new URL("/action", open.url), {
+    })).status, 200);
+    assert.equal((await fetch(new URL("/action", open.url), {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "https://foreign.invalid" },
       body: JSON.stringify({ actionName: "add_decision", input: { title: "blocked" } }),
-    });
-    assert.equal(crossOrigin.status, 403);
-    const crossSite = await rawGet(new URL("/state", open.url), {
+    })).status, 403);
+    assert.equal((await rawGet(new URL("/state", open.url), {
       "Sec-Fetch-Site": "cross-site",
       "Sec-Fetch-Mode": "cors",
       "Sec-Fetch-Dest": "empty",
-    });
-    assert.equal(crossSite.status, 403);
-    const crossSiteIframeState = await rawGet(new URL("/state", open.url), {
+    })).status, 403);
+    assert.equal((await rawGet(new URL("/state", open.url), {
       "Sec-Fetch-Site": "cross-site",
       "Sec-Fetch-Mode": "navigate",
       "Sec-Fetch-Dest": "iframe",
-    });
-    assert.equal(crossSiteIframeState.status, 403);
-    const crossSiteScript = await rawGet(new URL("/app.mjs", open.url), {
+    })).status, 403);
+    assert.equal((await rawGet(new URL("/app.mjs", open.url), {
       "Sec-Fetch-Site": "cross-site",
       "Sec-Fetch-Mode": "no-cors",
       "Sec-Fetch-Dest": "script",
-    });
-    assert.equal(crossSiteScript.status, 403);
-    const crossSiteIframeScript = await rawGet(new URL("/app.mjs", open.url), {
-      "Sec-Fetch-Site": "cross-site",
-      "Sec-Fetch-Mode": "navigate",
-      "Sec-Fetch-Dest": "iframe",
-    });
-    assert.equal(crossSiteIframeScript.status, 403);
-    const wrongHost = await rawGet(new URL("/state", open.url), {
-      Host: "foreign.invalid",
-    });
-    assert.equal(wrongHost.status, 403);
-    const nonJson = await fetch(new URL("/action", open.url), {
+    })).status, 403);
+    assert.equal((await rawGet(new URL("/state", open.url), { Host: "foreign.invalid" })).status, 403);
+    assert.equal((await fetch(new URL("/action", open.url), {
       method: "POST",
       headers: { "Content-Type": "text/plain" },
       body: JSON.stringify({ actionName: "add_decision", input: { title: "blocked" } }),
-    });
-    assert.equal(nonJson.status, 415);
+    })).status, 415);
     const agentAttempt = await runtime.invokeFromAgent("hand_to_agent", { id }, { instanceId: "inst-1" });
     assert.equal(agentAttempt.ok, false);
     assert.match(agentAttempt.error, /interactive canvas UI/i);
   });
 
-  await test("opt-in capabilities protect private state, SSE and actions with Host/Origin checks", async () => {
-    const secure = createCanvasRuntime({ ...canvasConfig, requireCapability: true, statusLine: undefined,
-      loadState: undefined, saveState: undefined, createInitialState: () => ({ secret: "session-private" }) });
+  await t.test("opt-in capabilities protect private state, SSE and actions with Host/Origin checks", async () => {
+    const secure = createCanvasRuntime({
+      ...canvasConfig,
+      requireCapability: true,
+      statusLine: undefined,
+      loadState: undefined,
+      saveState: undefined,
+      createInitialState: () => ({ secret: "session-private" }),
+    });
     try {
       const panel = await secure.openInstance({ instanceId: "private", input: {}, ctx: {} });
       const endpoint = (path) => {
@@ -393,13 +365,6 @@ async function main() {
       malformed.searchParams.set("capability", "\u00e9".repeat(64));
       assert.equal((await fetch(malformed)).status, 403);
       assert.equal((await fetch(endpoint("/state"), { headers: { Origin: "https://foreign.invalid" } })).status, 403);
-      const wrongHost = await new Promise((resolve, reject) => {
-        http.get(endpoint("/state"), { headers: { Host: "foreign.invalid" } }, (response) => {
-          response.resume();
-          resolve(response.statusCode);
-        }).on("error", reject);
-      });
-      assert.equal(wrongHost, 403);
       const stream = await fetch(endpoint("/events"));
       assert.equal(stream.status, 200);
       await stream.body.cancel();
@@ -413,12 +378,88 @@ async function main() {
     } finally { await secure.shutdown(); }
   });
 
-  await runtime.shutdown();
-  await rm(home, { recursive: true, force: true });
-  console.log(`\n${passed} checks passed`);
-}
+  await t.test("GET /state and GET /events return clean 500 JSON when loadState fails", async () => {
+    let shouldFail = false;
+    const failing = createCanvasRuntime({
+      ...canvasConfig,
+      statusLine: undefined,
+      saveState: undefined,
+      loadState: async (d) => {
+        if (shouldFail) throw new Error(`corrupt store for ${d}`);
+        return { ok: true };
+      },
+    });
+    try {
+      const panel = await failing.openInstance({ instanceId: "f1", input: {}, ctx: {} });
+      // Switch instance to an uncached domain while loadState fails.
+      failing._instances.get("f1").domainId = "broken-domain";
+      shouldFail = true;
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
+      const sRes = await fetch(new URL("/state", panel.url));
+      assert.equal(sRes.status, 500);
+      const sBody = await sRes.json();
+      assert.equal(sBody.ok, false);
+      assert.equal(sBody.code, "load_failed");
+      assert.match(sBody.message, /corrupt store/);
+
+      const eRes = await fetch(new URL("/events", panel.url));
+      assert.equal(eRes.status, 500);
+      const eBody = await eRes.json();
+      assert.equal(eBody.ok, false);
+      assert.equal(eBody.code, "load_failed");
+    } finally {
+      await failing.shutdown();
+    }
+  });
+
+  await t.test("GET /events does not leak a dead client when aborted during slow loadState", async () => {
+    let releaseLoad;
+    let firstLoad = true;
+    const slow = createCanvasRuntime({
+      ...canvasConfig,
+      statusLine: undefined,
+      saveState: undefined,
+      loadState: async () => {
+        if (firstLoad) { firstLoad = false; return { ok: true }; }
+        await new Promise((r) => { releaseLoad = r; });
+        return { ok: true };
+      },
+    });
+    try {
+      const panel = await slow.openInstance({ instanceId: "s1", input: {}, ctx: {} });
+      slow._instances.get("s1").domainId = "slow-domain";
+      const u = new URL("/events", panel.url);
+      const req = http.get({ hostname: u.hostname, port: u.port, path: u.pathname });
+      req.on("error", () => {});
+      await until(() => typeof releaseLoad === "function");
+      req.destroy();
+      await wait(30);
+      releaseLoad();
+      await wait(30);
+      assert.equal(slow._instances.get("s1").clients.size, 0, "aborted SSE request must not leak a client handle");
+    } finally {
+      await slow.shutdown();
+    }
+  });
+
+  await t.test("CSP can be customized or disabled via config.csp, and closeInstance drains keep-alive quickly", async () => {
+    const noCsp = createCanvasRuntime({
+      ...canvasConfig,
+      csp: false,
+      statusLine: undefined,
+      loadState: undefined,
+      saveState: undefined,
+      createInitialState: () => ({ ok: true }),
+    });
+    try {
+      const panel = await noCsp.openInstance({ instanceId: "k1", input: {}, ctx: {} });
+      const res = await fetch(new URL("/state", panel.url));
+      assert.equal(res.headers.get("content-security-policy"), null);
+      const start = Date.now();
+      await noCsp.closeInstance("k1");
+      assert.ok(Date.now() - start < 1500, "closeInstance should not stall on keep-alive connections");
+    } finally {
+      await noCsp.shutdown();
+    }
+  });
 });

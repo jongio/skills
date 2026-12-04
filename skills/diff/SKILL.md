@@ -3,7 +3,7 @@ name: diff
 description: >-
   **WORKFLOW SKILL** - Open a GitHub-style side-by-side diff viewer in a Copilot App canvas or local browser with inline review comments and structured review triage. USE FOR: diff, /diff, diff review, visual diff, side-by-side diff, browse diff, review changes in canvas, compare branches, staged diff, unstaged diff, pr diff. DO NOT USE FOR: submitting or merging pull requests (use pr), Git branch or stash cleanup (use git-tidy), vulnerability scanning (use secops-doctor), end-to-end feature implementation (use go).
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Diff

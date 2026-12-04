@@ -1,0 +1,46 @@
+{
+  "kitVersion": "2026-12-03.1",
+  "features": [
+    "core",
+    "deeplinks",
+    "host-ai",
+    "icons:decision-log",
+    "storage"
+  ],
+  "files": [
+    "client.mjs",
+    "core-client.mjs",
+    "deeplinks.mjs",
+    "format.mjs",
+    "icons.mjs",
+    "server.mjs",
+    "storage.mjs",
+    "theme.css",
+    "validate.mjs",
+    "vendor/lucide.mjs",
+    "vendor/preact-htm-standalone.mjs",
+    "version.mjs"
+  ],
+  "icons": [
+    "app-window",
+    "bookmark",
+    "calendar-clock",
+    "check",
+    "circle-check",
+    "circle-dot",
+    "circle-x",
+    "external-link",
+    "folder-git-2",
+    "git-pull-request",
+    "lightbulb",
+    "list-todo",
+    "loader-circle",
+    "message-circle",
+    "plus",
+    "rocket",
+    "rotate-ccw",
+    "send",
+    "sparkles",
+    "trash-2"
+  ]
+}

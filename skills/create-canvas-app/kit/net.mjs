@@ -4,8 +4,8 @@
 // action runs on the loopback runtime with the app's network reach, so a
 // caller-influenced URL is an SSRF risk: it could target cloud metadata
 // (169.254.169.254), loopback, or the private network. This module is the kit's
-// sanctioned egress primitive — validate a URL, then fetch it with a hard
-// timeout — so every data canvas guards the same way instead of re-inlining the
+// sanctioned egress primitive - validate a URL, then fetch it with a hard
+// timeout - so every data canvas guards the same way instead of re-inlining the
 // check. SERVER-ONLY (uses node:dns / node:net): import it from the SDK-free
 // canvas.mjs, never from the browser view.
 //
@@ -121,7 +121,7 @@ export async function assertPublicUrl(url) {
  * SSRF-guarded fetch with a mandatory timeout. Runs assertPublicUrl on the URL
  * and on EVERY redirect hop, so a chosen public host can't 30x-redirect the
  * request into loopback/metadata/private space. Returns the final Response as-is
- * (does NOT throw on a non-2xx status — the caller checks res.ok), so it is a
+ * (does NOT throw on a non-2xx status - the caller checks res.ok), so it is a
  * drop-in for a guarded fetch().
  *
  * Redirects are followed MANUALLY (redirect:"manual") rather than by fetch's

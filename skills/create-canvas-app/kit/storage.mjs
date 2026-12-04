@@ -1,8 +1,8 @@
 // canvas-kit/storage.mjs
 //
 // Durable JSON state helpers. State is keyed by a *domain id* (a stable logical
-// identifier resolved from the open input), never by instanceId — per
-// create-canvas/SKILL.md. Three tiers, matching the Canvas SDK storage model:
+// identifier resolved from the open input), never by instanceId.
+// Three tiers, matching the Canvas SDK storage model:
 //   userStore      -> $COPILOT_HOME/extensions/<name>/artifacts/<file>   (per user, cross-session)
 //   sessionStore   -> $COPILOT_HOME/session-state/<sessionId>/extensions/<name>/<file>  (per session, scratch)
 //   workspaceStore -> <session.workspacePath>/<file>                     (rooted at the session workspace)
@@ -174,7 +174,7 @@ function makeStore({ base, target: file }) {
       } catch (err) {
         // Only a genuinely absent file means "use the fallback". A transient
         // read/parse failure (EACCES, EIO, a half-written or corrupt file) must
-        // NOT silently return the fallback — the caller would then treat the
+        // NOT silently return the fallback - the caller would then treat the
         // domain as brand-new and the next save() would overwrite real durable
         // state with the empty initial state. Surface it instead so it can be
         // handled rather than silently destroying data.
