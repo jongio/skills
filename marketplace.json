@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.6.0"
+      "version": "2.7.0"
     },
     {
       "name": "statuslines",
@@ -36,13 +36,13 @@
       "name": "create-skill",
       "source": "./skills/create-skill",
       "description": "Create and register a complete portable agent skill with instructions, tests, Vally evals, catalog metadata, and optional validated thumbnail art.",
-      "version": "1.1.1"
+      "version": "1.2.0"
     },
     {
       "name": "create-skills-repo",
       "source": "./skills/create-skills-repo",
       "description": "Create or safely upgrade a cross-agent skills marketplace repository with manifests, Vally, secure CI, Dependabot, a starter skill, and an optional GitHub Pages catalog.",
-      "version": "1.1.2"
+      "version": "1.1.3"
     },
     {
       "name": "naming-is-hard",
@@ -96,7 +96,7 @@
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.2.2"
+      "version": "1.3.0"
     },
     {
       "name": "retro",
@@ -181,6 +181,12 @@
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
       "version": "1.0.3"
+    },
+    {
+      "name": "gut-check",
+      "source": "./skills/gut-check",
+      "description": "Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping.",
+      "version": "1.0.0"
     }
   ]
 }

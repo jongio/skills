@@ -17,6 +17,8 @@ export const BUILT_IN_PROVIDERS = Object.freeze([
   "openai",
   "placeholder",
 ]);
+export const COPILOT_ART_MODEL = "copilot-image-generation";
+export const COPILOT_ART_DELIVERY = "Copilot image_generation tool";
 
 export function defaultArtPrompt(manifest) {
   return [
@@ -33,7 +35,7 @@ export function defaultArtPrompt(manifest) {
 
 export function buildArtActionPreview(input) {
   const provider = input.provider;
-  if (![...BUILT_IN_PROVIDERS, "custom"].includes(provider)) {
+  if (![...BUILT_IN_PROVIDERS, "copilot", "custom"].includes(provider)) {
     throw new Error(`Unknown art provider ${provider}`);
   }
   const preview = {
@@ -41,7 +43,11 @@ export function buildArtActionPreview(input) {
     provider,
     prompt: input.prompt,
     targets: [...input.targets].sort(),
-    billed: provider === "azure-openai" || provider === "openai" || input.billed === true,
+    billed:
+      provider === "azure-openai" ||
+      provider === "openai" ||
+      provider === "copilot" ||
+      input.billed === true,
     attempts: 1,
     fallback: "none",
   };
@@ -54,6 +60,14 @@ export function buildArtActionPreview(input) {
   } else if (provider === "openai") {
     preview.endpoint = "https://api.openai.com";
     preview.model = input.model;
+  } else if (provider === "copilot") {
+    if (typeof input.input !== "string" || !/^[a-f0-9]{64}$/.test(input.inputDigest ?? "")) {
+      throw new Error("Copilot art preview requires a validated delivered PNG and digest");
+    }
+    preview.model = input.model ?? COPILOT_ART_MODEL;
+    preview.delivery = COPILOT_ART_DELIVERY;
+    preview.input = input.input;
+    preview.inputDigest = input.inputDigest;
   } else if (provider === "custom") {
     if (typeof input.customDescription !== "string" || input.customDescription.trim().length < 10) {
       throw new Error("Custom art requires an exact provider and delivery description");
@@ -183,7 +197,14 @@ export function readCustomArt(root, inputPath, provenance) {
 export async function createArtResult(provider, options) {
   const prompt = options.prompt;
   let result;
-  if (provider === "custom") {
+  if (provider === "copilot") {
+    result = options.customResult ??
+      readCustomArt(options.root, options.inputPath, {
+        provider: COPILOT_ART_MODEL,
+        model: options.model ?? COPILOT_ART_MODEL,
+        delivery: COPILOT_ART_DELIVERY,
+      });
+  } else if (provider === "custom") {
     result = options.customResult ??
       readCustomArt(options.root, options.inputPath, options.provenance);
   } else {

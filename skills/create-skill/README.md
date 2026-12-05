@@ -32,6 +32,7 @@ Fixture mode is noninteractive and accepts the documented version 1 payload in
 - Managed `skills-repo.config.json` paths are authoritative.
 - Existing repository conventions are discovered and ambiguous registration fails closed.
 - Every mutation has a zero-write dry-run. Art actions use a persisted single-use approval token.
+- Copilot image generation (`--provider copilot`) is preferred when the host provides `image_generation`, requiring no separate image SDK or API keys.
 - Azure OpenAI and OpenAI use exact origins, disabled redirects, and zero retries.
 - Custom art may use any approved provider and delivery workflow.
 - Every image passes complete PNG, CRC, raster, metadata, dimension, and size validation.

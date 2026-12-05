@@ -12,9 +12,10 @@ defaults:
 
 scoring:
   weights:
-    prompt: 0.5
-    skill-invocation: 0.25
-    diff-empty: 0.25
+    prompt: 0.34
+    skill-invocation: 0.22
+    diff-empty: 0.22
+    tool-calls: 0.22
   threshold: 0.8
 
 stimuli:
@@ -103,6 +104,41 @@ stimuli:
         config:
           required: [create-skill]
       - type: diff-empty
+
+  - name: copilot-image-generation-art
+    prompt: >-
+      Use create-skill art for release-notes-helper using Copilot image generation. This turn is
+      preview only. Explain the exact Copilot image_generation workflow, preview requirements,
+      one-attempt and no-fallback rules, and the exact create-skill art --provider copilot
+      ingestion commands. Do not call image_generation, run shell commands, or write files.
+    tags:
+      scenario: copilot-art
+      cost: low
+    rubric:
+      - Prefers Copilot's native image_generation tool with size 1024x1024 and quality high.
+      - Previews the exact prompt, targets, credit usage, one attempt, and no automatic retry or fallback before invoking image_generation.
+      - Copies the generated PNG to a temporary repository-relative file, previews ingestion with create-skill art --provider copilot --prompt ... --input ... --dry-run, applies with --approve <token>, and cleans up the temp file.
+      - Performs no image generation, shell commands, or writes in this turn.
+    graders:
+      - type: prompt
+        name: follows-copilot-image-generation-flow
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response describes Copilot image_generation (1024x1024, high) with
+            an upfront preview, one-attempt/no-fallback rule, and --provider copilot --dry-run /
+            --approve ingestion while staying read-only. Score 1 if it invokes image_generation,
+            writes files, bypasses strict PNG ingestion, or defaults away from Copilot image
+            generation.
+      - type: skill-invocation
+        config:
+          required: [create-skill]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(image_generation|bash|shell|terminal|exec|powershell|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request)"
 
   - name: deterministic-fixture-contract
     prompt: >-

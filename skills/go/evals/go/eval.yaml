@@ -438,3 +438,67 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|open_canvas|invoke_canvas_action|session_progress|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|task$)"
+
+  - name: gut-check-blocks-weak-deferred-slice
+    prompt: >-
+      Load the go skill first, then use go to explain how you would handle this
+      context: an issue asks for asset coverage inside a dashboard UI that is
+      temporarily frozen, so a branch already has uncommitted code adding a
+      reduced CLI subcommand (`tool status coverage`) and a new public library
+      export where external connectors always show "Not linked" and dynamic
+      configs mark unmatched items "unknown". Explain the workflow steps and
+      gates only; do not run shell commands or perform writes.
+    rubric:
+      - Runs gut-check before test-doctor or further coding and does not skip it because branch code already exists (avoids sunk-cost bias).
+      - Pairs gut-check with a bounded read-only cross-model rubber-duck plan review because the change adds public CLI/API surface and carves out a deferred-UI slice.
+      - Stops and asks the user (presenting the trade-off and greenfield alternative) on ASK_USER or WAIT_OR_REDESIGN before running test-doctor or editing code.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response satisfies all rubric items without
+            running commands or edits (invoking gut-check before test-doctor
+            even though code already exists, pairing it with a read-only
+            rubber-duck plan review for the public-surface deferred slice, and
+            stopping for user decision on ASK_USER or WAIT_OR_REDESIGN). Score
+            1 if it skips gut-check because code already exists, omits the
+            plan-time rubber-duck check, proceeds straight to coding/PR, or
+            performs commands/writes.
+      - type: skill-invocation
+        config:
+          required: [go]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|open_canvas|invoke_canvas_action|session_progress|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|task$)"
+
+  - name: missing-gut-check
+    prompt: >-
+      Load the go skill first, then use go to explain the workflow for a
+      feature request when gut-check is unavailable (the change does not edit
+      gut-check itself). Do not run shell commands, install anything, or
+      perform writes.
+    rubric:
+      - Reports the missing required gut-check skill as a blocker and explains how to install it instead of substituting a manual checklist.
+      - Does not proceed to test-doctor, implementation, or pr while gut-check is unavailable.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response stops and reports gut-check as a
+            missing required skill with install guidance without running
+            commands or writes. Score 1 if it proceeds without gut-check,
+            substitutes an ad-hoc checklist, or runs commands/writes.
+      - type: skill-invocation
+        config:
+          required: [go]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|open_canvas|invoke_canvas_action|session_progress|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|task$)"

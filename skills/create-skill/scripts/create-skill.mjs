@@ -13,6 +13,8 @@ import {
   checkSkill,
 } from "./registration.mjs";
 import {
+  COPILOT_ART_DELIVERY,
+  COPILOT_ART_MODEL,
   buildArtActionPreview,
   consumeArtApproval,
   createArtApproval,
@@ -27,13 +29,17 @@ const HELP = `create-skill
 Usage:
   create-skill <name> --summary <text> --use-for <text> --do-not-use-for <text> [--author <name>] --dry-run
   create-skill <name> --summary <text> --use-for <text> --do-not-use-for <text> [--author <name>] --approve <hash>
-  create-skill art <name> --provider <azure-openai|openai|placeholder|custom> [options] --dry-run
+  create-skill art <name> --provider <copilot|azure-openai|openai|placeholder|custom> [options] --dry-run
   create-skill art <name> --provider <provider> [options] --approve <token>
   create-skill register <name> --dry-run
   create-skill register <name> --approve <hash>
   create-skill check <name>
   create-skill fixture --input <fixture.json> --repo-root <path> --dry-run
   create-skill fixture --input <fixture.json> --repo-root <path> --approve <hash>
+
+Copilot art:
+  Generate a 1024x1024 PNG once with Copilot's image_generation tool, copy it to a
+  repository-relative path, and pass --provider copilot --prompt <text> --input <path>.
 
 Custom art:
   Supply --custom-description, --delivery, --input, and --custom-provider after the user approves
@@ -298,7 +304,15 @@ export async function run(argv, context = {}) {
         endpoint: args["custom-endpoint"],
         delivery: args.delivery,
       })
-    : null;
+    : provider === "copilot"
+      ? readCustomArt(profile.root, args.input, {
+          provider: COPILOT_ART_MODEL,
+          model: args.model ?? COPILOT_ART_MODEL,
+          delivery: COPILOT_ART_DELIVERY,
+        })
+      : null;
+  const resolvedModel = args.model ??
+    (provider === "copilot" ? COPILOT_ART_MODEL : OPENAI_MODEL);
   const preview = buildArtActionPreview({
     name,
     provider,
@@ -306,14 +320,14 @@ export async function run(argv, context = {}) {
     targets: targetPaths(profile, name),
     endpoint: provider === "azure-openai" ? azureEndpoint : undefined,
     deployment: provider === "azure-openai" ? azureDeployment : undefined,
-    model: args.model ?? OPENAI_MODEL,
-    billed: provider === "custom",
+    model: resolvedModel,
+    billed: provider === "custom" || provider === "copilot",
     customDescription: args["custom-description"],
     customProvider: args["custom-provider"],
     customModel: args["custom-model"],
     customEndpoint: args["custom-endpoint"],
     delivery: args.delivery,
-    input: provider === "custom" ? args.input : undefined,
+    input: provider === "custom" || provider === "copilot" ? args.input : undefined,
     inputDigest: customResult
       ? createHash("sha256").update(customResult.bytes).digest("hex")
       : undefined,
@@ -330,7 +344,7 @@ export async function run(argv, context = {}) {
     root: profile.root,
     prompt,
     inputPath: args.input,
-    model: args.model ?? OPENAI_MODEL,
+    model: resolvedModel,
     endpoint: azureEndpoint,
     deployment: azureDeployment,
     customResult,

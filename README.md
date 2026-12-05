@@ -53,6 +53,7 @@ installed individually or all at once as one plugin.
 | [`release-doctor`](skills/release-doctor/) | Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release. |
 | [`diff`](skills/diff/) | Open a GitHub-style side-by-side diff viewer in a Copilot App canvas or local browser with inline review comments and structured review triage. |
 | [`ready`](skills/ready/) | Check whether a change is ready to commit or submit for review, with evidence for each required check. |
+| [`gut-check`](skills/gut-check/) | Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping. |
 
 **How the delivery workflow skills fit together:** triage issues with
 [`backlog-groom`](skills/backlog-groom/), plan and implement with

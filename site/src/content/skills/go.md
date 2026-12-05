@@ -6,14 +6,21 @@ repoPath: skills/go
 thumb: images/thumb-go.png
 install:
   - label: Install for GitHub Copilot
-    cmd: "npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas"
+    cmd: "npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas"
 ---
 
 ## What it does
 
 Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.
 
-Requires `test-doctor` and `pr`, plus `doc-doctor` and `ready` for review and PR preflight; install those skills too, or choose the full collection above.
+Requires `gut-check`, `test-doctor`, and `pr`, plus `doc-doctor` and `ready` for review and PR preflight; install those skills too, or choose the full collection above.
+Before running `test-doctor` or editing code, `go` invokes `gut-check` on the
+planned design or pre-existing branch commits to check entry-point fit,
+deferred-slice API debt, real-world signal quality, and sunk-cost bias. For
+public-surface, UX, or deferred-slice changes, `go` also runs a bounded
+read-only `rubber-duck` plan review; small reversible internal fixes fast-path
+without extra friction. Material design concerns stop for user confirmation
+before tests or edits begin.
 Before handing off to `pr`, `go` normally invokes `ready` on the whole proposed
 PR with the original goal, check results, and a request for a second look.
 When the task introduces or materially updates `ready`, `go` does not invoke
@@ -50,7 +57,7 @@ The single-skill options above do not install dependencies. Use this command
 to install `go` and every required skill, or choose the full collection.
 
 ```sh
-npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
+npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
 ```
 
 ## Use it
