@@ -50,7 +50,7 @@ test("CI selects skill policy edits and shared Vally changes for lint", async ()
   assert.ok(selectAll.test(".github/tools/vally/.npmrc"));
 });
 
-test("active Vally manifests and resolved packages share the exact 0.20.0 pin", async () => {
+test("active Vally manifests and resolved packages share the exact 0.21.0 pin", async () => {
   for (const path of await activeRoots()) {
     const manifest = await json(`${path}/package.json`);
     const lock = await json(`${path}/package-lock.json`);
@@ -58,48 +58,48 @@ test("active Vally manifests and resolved packages share the exact 0.20.0 pin", 
     const dependencies = { ...manifest.dependencies, ...manifest.devDependencies };
     for (const name of ["@microsoft/vally-cli", "@microsoft/vally"]) {
       if (!dependencies[name]) continue;
-      assert.equal(dependencies[name], "0.20.0", `${path}: ${name}`);
+      assert.equal(dependencies[name], "0.21.0", `${path}: ${name}`);
       const locked = { ...lock.packages[""].dependencies, ...lock.packages[""].devDependencies };
       assert.equal(locked[name], dependencies[name], `${path}: lockfile root`);
-      assert.equal(lock.packages[`node_modules/${name}`].version, "0.20.0", path);
+      assert.equal(lock.packages[`node_modules/${name}`].version, "0.21.0", path);
+      assert.equal(manifest.overrides, undefined, `${path}: obsolete overrides removed`);
+      assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", `${path}: zod`);
+      assert.equal(lock.packages["node_modules/cross-spawn"].version, "7.1.2", `${path}: cross-spawn`);
+      assert.equal(lock.packages["node_modules/hono"].version, "4.13.23", `${path}: hono`);
+      assert.equal(lock.packages["node_modules/@hono/node-server"].version, "2.1.11", `${path}: @hono/node-server`);
     }
   }
 });
 
 test("CI compatibility tests declare their Vally core dependency directly", async () => {
   const manifest = await json(".github/tools/vally/package.json");
-  assert.equal(manifest.devDependencies["@microsoft/vally"], "0.20.0");
+  assert.equal(manifest.devDependencies["@microsoft/vally"], "0.21.0");
 });
 
-test("site security overrides remain scoped to the vulnerable parents", async () => {
+test("site resolves patched transitive packages without obsolete overrides", async () => {
   const manifest = await json("site/package.json");
   const lock = await json("site/package-lock.json");
-  assert.deepEqual(manifest.overrides, {
-    astro: { sharp: "0.35.5" },
-    unifont: { undici: "8.12.3" },
-  });
+  assert.equal(manifest.overrides, undefined);
   for (const [name, version] of Object.entries({
     "http-cache-semantics": "4.3.0",
-    sharp: "0.35.5",
-    undici: "8.12.3",
+    sharp: "0.35.6",
+    undici: "8.14.0",
   })) {
     assert.equal(lock.packages[`node_modules/${name}`].version, version, name);
     assert.equal(manifest.dependencies[name], undefined, `${name} is not a direct dependency`);
   }
 });
 
-test("create-skill security overrides remain scoped to the vulnerable parents", async () => {
+test("create-skill resolves patched transitive packages without obsolete overrides", async () => {
   for (const dir of [
     "skills/create-skill",
     "skills/create-skills-repo/templates/repository/skills/create-skill",
   ]) {
     const manifest = await json(`${dir}/package.json`);
     const lock = await json(`${dir}/package-lock.json`);
-    assert.deepEqual(manifest.overrides, {
-      "@azure/identity": { "@azure/msal-node": "7.1.2" },
-      "@github/copilot-sdk": { zod: "4.6.7" },
-    });
-    assert.equal(lock.packages["node_modules/@azure/msal-node"].version, "7.1.2", dir);
+    assert.equal(manifest.overrides, undefined, dir);
+    assert.equal(lock.packages["node_modules/@azure/msal-node"].version, "7.2.3", dir);
     assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", dir);
+    assert.equal(lock.packages["node_modules/tar"], undefined, `${dir}: unused skills/tar removed`);
   }
 });

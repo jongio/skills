@@ -4,13 +4,8 @@
   "private": true,
   "license": "MIT",
   "devDependencies": {
-    "@microsoft/vally": "0.20.0",
-    "@microsoft/vally-cli": "0.20.0"
-  },
-  "overrides": {
-    "@github/copilot-sdk": {
-      "zod": "4.6.7"
-    }
+    "@microsoft/vally": "0.21.0",
+    "@microsoft/vally-cli": "0.21.0"
   },
   "allowScripts": {
     "@vscode/deviceid": false,
