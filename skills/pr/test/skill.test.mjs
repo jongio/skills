@@ -124,6 +124,15 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /submitted, non-dismissed review from every expected reviewer on the full current head/);
   assert.match(normalizedMonitoring, /`COMMENTED` counts as completed, not approved/);
   assert.match(normalizedSkill, /Always monitor with `pr-watch-daemon\.mjs watch`/);
+  assert.match(normalizedSkill, /review-snowball circuit breaker/);
+  assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
+  assert.match(normalizedMonitoring, /Record the initial PR production vs\. test diff size at publication/);
+  assert.match(normalizedMonitoring, /mark the baseline unknown rather than substituting the earliest commit/);
+  assert.match(normalizedMonitoring, /from its merge-base with the base branch/);
+  assert.match(normalizedMonitoring, /with no untracked files for staged targets/);
+  assert.match(normalizedMonitoring, /exceed \*\*2 rounds\*\*/);
+  assert.match(normalizedMonitoring, /past \*\*2x the initial PR production diff\*\*/);
+  assert.match(normalizedMonitoring, /re-run `gut-check` when installed/);
   assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
   assert.match(normalizedMonitoring, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a current-head review - even if `reviewDecision` is `APPROVED`/);

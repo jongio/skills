@@ -57,6 +57,7 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /Check available skills first/i);
   assert.match(source, /Do not over-trigger/i);
   assert.match(source, /Never skip or assume past a required choice or approval gate/i);
+  assert.match(source, /Guard PR proportionality and scope/i);
 });
 
 test("dev agent and its evals use ASCII punctuation and no workstation paths", () => {
