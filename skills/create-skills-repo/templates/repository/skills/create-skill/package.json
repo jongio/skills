@@ -17,19 +17,10 @@
   },
   "dependencies": {
     "@azure/identity": "4.14.1",
-    "openai": "7.47.0"
+    "openai": "7.66.0"
   },
   "devDependencies": {
-    "@microsoft/vally-cli": "0.20.0",
-    "skills": "1.7.4"
-  },
-  "overrides": {
-    "@azure/identity": {
-      "@azure/msal-node": "7.1.2"
-    },
-    "@github/copilot-sdk": {
-      "zod": "4.6.7"
-    }
+    "@microsoft/vally-cli": "0.21.0"
   },
   "allowScripts": {
     "@vscode/deviceid": false,

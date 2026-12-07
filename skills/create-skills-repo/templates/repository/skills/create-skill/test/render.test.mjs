@@ -29,7 +29,7 @@ test("skill names and manifests are strict", () => {
     assert.throws(() => validateSkillName(value));
   }
   assert.equal(VALLY_PACKAGE, "@microsoft/vally-cli");
-  assert.equal(VALLY_VERSION, "0.20.0");
+  assert.equal(VALLY_VERSION, "0.21.0");
   assert.match(manifest.description, /USE FOR:/);
   assert.match(manifest.description, /DO NOT USE FOR:/);
   assert.throws(() => createSkillManifest({ name: "ok", summary: "short" }), /Summary/);
@@ -100,14 +100,12 @@ test("renderer creates the complete portable skill shape", () => {
   assert.ok(Buffer.isBuffer(files.get("thumbnail.png")));
   assert.equal(
     JSON.parse(files.get("package.json")).devDependencies[VALLY_PACKAGE],
-    "0.20.0",
+    "0.21.0",
   );
-  assert.deepEqual(JSON.parse(files.get("package.json")).overrides, {
-    "@github/copilot-sdk": { zod: "4.6.7" },
-  });
+  assert.equal(JSON.parse(files.get("package.json")).overrides, undefined);
   assert.equal(
     JSON.parse(files.get("package-lock.json")).packages[`node_modules/${VALLY_PACKAGE}`].version,
-    "0.20.0",
+    "0.21.0",
   );
   assert.equal(renderSkillFiles(manifest).has("package-lock.json"), false);
   const withRepository = renderSkillFiles(manifest, { repository: "octocat/skills" });
@@ -117,7 +115,7 @@ test("renderer creates the complete portable skill shape", () => {
   assert.doesNotMatch(authoredSkill, /\bdevx\b/i);
 });
 
-test("renderer refuses a source lock that would invalidate the SDK security override", () => {
+test("renderer refuses a source lock with an older Copilot SDK Zod resolution", () => {
   const source = minimalVallyLock();
   source.packages["node_modules/@github/copilot-sdk"] = {
     version: "1.0.15",
@@ -129,8 +127,7 @@ test("renderer refuses a source lock that would invalidate the SDK security over
   delete source.packages["node_modules/@github/copilot-sdk/node_modules/zod"];
   const files = renderSkillFiles(manifest, { lockfile: source });
   const lock = JSON.parse(files.get("package-lock.json"));
-  const overrides = JSON.parse(files.get("package.json")).overrides;
-  assert.equal(lock.packages["node_modules/zod"].version, overrides["@github/copilot-sdk"].zod);
+  assert.equal(lock.packages["node_modules/zod"].version, "4.6.7");
 });
 
 test("renderer checks nested SDK copies and their nearest hoisted Zod", () => {
