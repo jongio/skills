@@ -80,6 +80,8 @@ test("pre-code design gate runs gut-check and conditional plan-time rubber-duck 
     "missing or deferred UI or upstream prerequisite",
     "real-world signal quality",
     "reversibility/public API debt",
+    "bundles separable concerns (such as bug prevention plus state migration or auto-recovery)",
+    "expected production diff footprint",
     "Do not skip `gut-check` when commits already exist on the branch",
     "sunk-cost bias",
     "read-only cross-model plan review (such as `rubber-duck` or an equivalent read-only reviewer",

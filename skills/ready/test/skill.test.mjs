@@ -89,6 +89,8 @@ test("design checklist, quality guide, and second look cover architecture, reuse
   assert.match(skill, /hand-rolled safety or parsing when a workspace primitive exists/);
   assert.match(skill, /active\/pending experiment or flag-arm mutations/);
   assert.match(skill, /inline doc comments, model-facing prompt\/schema descriptions/);
+  assert.match(skill, /cumulative production vs\. test diff size for the actual review target against base/);
+  assert.match(skill, /cumulative PR reviewability and growth across review rounds/);
   assert.match(skill, /Do not reuse a hunk-only bug review for multi-module, safety-boundary, or experiment-gated changes/);
   assert.match(quality, /parallel side table, second cross-layer hook or shadow reader/);
   assert.match(quality, /Avoiding an internal workspace dependency change is not a virtue/);

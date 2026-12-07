@@ -34,6 +34,8 @@ test("lenses cover product/UX fit, deferred slices, signal quality, and first-pr
     "Real-world signal quality and false comfort",
     "Sunk-cost detector",
     "Simplicity, proportionality, YAGNI, and dependencies",
+    "Check PR proportionality and reviewability",
+    "narrowing a precondition or splitting into two smaller PRs",
     "New-hire explainability and regret minimization",
     "Opportunity cost",
     "unlinked",

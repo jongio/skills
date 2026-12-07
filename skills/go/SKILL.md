@@ -63,24 +63,28 @@ stop and say which step and why.
    tests and review instead). Pass the goal, user surface ("how does this
    surface to users?"), entry-point fit, any missing or deferred UI or upstream
    prerequisite, expected real-world signal quality (such as
-   `unlinked`/`unknown` states or false-confidence labels), and
-   reversibility/public API debt. Do not skip `gut-check` when commits already
-   exist on the branch; judge them on merit without sunk-cost bias. For
-   changes that add or modify public CLI, API, tool, or UI surface, carve out
-   a reduced slice around a deferred prerequisite, shift user-facing UX, or
-   carry pre-existing branch commits with public surface, also run one bounded
-   read-only cross-model plan review (such as `rubber-duck` or an equivalent
-   read-only reviewer; forbid editing or running commands) using that
-   product/UX, greenfield, and reversibility lens; skip plan-time `rubber-duck`
-   on small, localized, easily reversible internal fixes. If `gut-check` or the
-   plan-time reviewer returns `ASK_USER` or `WAIT_OR_REDESIGN` (or surfaces a
-   material design concern), present the trade-off and greenfield alternative
-   and stop for the user's decision before running `test-doctor` or editing
-   code. Outside the bootstrap exception, if `gut-check` is unavailable, stop
-   and report the install command
+   `unlinked`/`unknown` states or false-confidence labels),
+   reversibility/public API debt, and whether the plan bundles separable
+   concerns (such as bug prevention plus state migration or auto-recovery) that
+   belong in separate PRs or narrower preconditions. Do not skip `gut-check`
+   when commits already exist on the branch; judge them on merit without
+   sunk-cost bias. For changes that add or modify public CLI, API, tool, or UI
+   surface, carve out a reduced slice around a deferred prerequisite, shift
+   user-facing UX, bundle prevention with recovery/migration on high-risk
+   state/deletion paths, or carry pre-existing branch commits with public
+   surface, also run one bounded read-only cross-model plan review (such as
+   `rubber-duck` or an equivalent read-only reviewer; forbid editing or running
+   commands) using that product/UX, greenfield, and reversibility lens; skip
+   plan-time `rubber-duck` on small, localized, easily reversible internal fixes.
+   If `gut-check` or the plan-time reviewer returns `ASK_USER` or
+   `WAIT_OR_REDESIGN` (or surfaces a material design concern), present the
+   trade-off and greenfield alternative and stop for the user's decision before
+   running `test-doctor` or editing code. Outside the bootstrap exception, if
+   `gut-check` is unavailable, stop and report the install command
    (`npx skills add jongio/skills --skill gut-check`). After the design gate
-   clears, state a short plan and acceptance criteria in visible
-   `assistant.message.content`. Run `test-doctor fix` on the affected scope.
+   clears, state a short plan, expected production diff footprint, and
+   acceptance criteria in visible `assistant.message.content`. Run
+   `test-doctor fix` on the affected scope.
    Establish a baseline, add focused regression tests, and run only relevant
    tests before final verification. A local check cannot prove cross-host
    behavior; report missing host evidence.
