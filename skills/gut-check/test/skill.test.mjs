@@ -36,6 +36,8 @@ test("lenses cover product/UX fit, deferred slices, signal quality, and first-pr
     "Simplicity, proportionality, YAGNI, and dependencies",
     "Check PR proportionality and reviewability",
     "narrowing a precondition or splitting into two smaller PRs",
+    "Before adding new CLI flags, output formats, or config options, verify what sibling commands actually support",
+    'reject adding a second speculative format or option "just in case" without a confirmed caller',
     "New-hire explainability and regret minimization",
     "Opportunity cost",
     "unlinked",
@@ -50,6 +52,7 @@ test("lenses cover product/UX fit, deferred slices, signal quality, and first-pr
 test("workflow supports fast path, decisive verdicts, and read-only safety", () => {
   const normalized = skill.replace(/\s+/g, " ");
   assert.match(normalized, /fast path/i);
+  assert.match(normalized, /no new CLI flags, output formats, or config options/);
   assert.match(normalized, /On the fast path, skip the full template and return 2-3 lines only/);
   assert.match(normalized, /`PROCEED`/);
   assert.match(normalized, /`ASK_USER`/);

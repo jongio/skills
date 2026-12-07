@@ -52,7 +52,10 @@ stop and say which step and why.
    safety, parsing, or domain primitives, check layer dependency direction
    (generic lower layers must not parse or hardcode host-specific contracts),
    and inspect experiment or feature-flag definitions before editing prompts,
-   defaults, control branches, or flag-gated paths. If the branch already has
+   defaults, control branches, or flag-gated paths. Before adding new CLI flags,
+   output formats, or config options, verify what sibling commands actually
+   support and reject adding a second speculative format or option "just in
+   case" without a confirmed caller. If the branch already has
    an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is
    off before tests or edits; stop if it stays on.
@@ -110,7 +113,14 @@ stop and say which step and why.
    provenance versus bare-name lists, workspace safety/domain primitive reuse,
    cross-module or inverted predicate duplication, active/pending
    experiment-arm isolation, and drift from the approved entry point, UX, or
-   public surface. Your own reread does not count. Critically assess
+   public surface. Whenever a PR adds new source files, new public exports, or
+   a material production diff (for example >200 net production lines), require
+   a whole-diff design/architecture `rubber-duck` pass (or an equivalent
+   read-only whole-diff design review) even when local `code-review` ran; a
+   bug-focused `code-review` or hunk-only second look cannot waive whole-PR
+   design review, and fixes that change new files, public exports, or
+   cross-module structure require a fresh whole-diff pass. Your own reread
+   does not count. Critically assess
    suggestions and recheck any confirmed fix.
 5. **Check readiness.** Run `ready` on the complete proposed PR with the goal,
    criteria, journey contract, current evidence, and the review result.
