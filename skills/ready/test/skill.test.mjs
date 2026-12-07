@@ -93,9 +93,15 @@ test("design checklist, quality guide, and second look cover architecture, reuse
   assert.match(skill, /merge-base with the base branch/);
   assert.match(skill, /with no untracked files for `\/ready staged`/);
   assert.match(skill, /cumulative PR reviewability and growth across review rounds/);
+  assert.match(skill, /newly added classes, helpers, or public exports whose only callers are tests \(unless explicitly required as part of the public API contract\)/);
   assert.match(skill, /Do not reuse a hunk-only bug review for multi-module, safety-boundary, or experiment-gated changes/);
+  assert.match(skill, /Whenever a PR adds new source files, new public exports, or a material production diff \(for example >200 net production lines\), require a whole-diff design\/architecture `rubber-duck` pass \(or an equivalent read-only whole-diff design review\) even when local `code-review` ran/);
+  assert.match(skill, /a bug-focused `code-review` or hunk-only second look cannot waive whole-PR design review/);
+  assert.match(skill, /edits that change new files, public exports, or cross-module structure invalidate that whole-diff review/);
   assert.match(quality, /parallel side table, second cross-layer hook or shadow reader/);
   assert.match(quality, /Avoiding an internal workspace dependency change is not a virtue/);
   assert.match(quality, /active `control` arms stay untouched mid-window/);
+  assert.match(quality, /newly added class, helper, or public export have a production caller, or are its only callers tests without it being explicitly required as part of the public API contract/);
+  assert.match(quality, /new imports in lightweight or shared entrypoints \(such as config loaders, CLI startup, or lightweight subpath exports\) preserve subpath boundaries so sharing a constant or helper does not drag heavy transitive dependencies into cold paths/);
   assert.match(quality, /negated or inverted copy/);
 });

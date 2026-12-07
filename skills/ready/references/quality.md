@@ -34,6 +34,13 @@ See [the research basis](../README.md#research-basis).
   documented hypothesis?
 - Is new flexibility (plug-in points, options, abstractions) justified by the current
   task, or is it speculative?
+- Does every newly added class, helper, or public export have a production
+  caller, or are its only callers tests without it being explicitly required as
+  part of the public API contract?
+- Do new imports in lightweight or shared entrypoints (such as config loaders,
+  CLI startup, or lightweight subpath exports) preserve subpath boundaries so
+  sharing a constant or helper does not drag heavy transitive dependencies into
+  cold paths?
 - Was similar-looking code merged into a shared abstraction even though the policies
   can change independently? Was one security or classification rule that must
   change together left duplicated across modules or crates (including as a negated

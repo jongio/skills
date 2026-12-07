@@ -48,7 +48,10 @@ Reversibility carry the highest weight.
    separable concerns (such as bug prevention plus state migration or
    auto-recovery) or builds heavy defensive machinery where narrowing a
    precondition or splitting into two smaller PRs keeps the diff small and
-   human-reviewable.
+   human-reviewable. Before adding new CLI flags, output formats, or config
+   options, verify what sibling commands actually support and reject adding a
+   second speculative format or option "just in case" without a confirmed
+   caller.
 7. **New-hire explainability and regret minimization.** Check whether a
    newcomer can understand why this lives here in under two minutes without a
    legacy backstory, and which choice is more likely to cause regret six months
@@ -63,7 +66,8 @@ Reversibility carry the highest weight.
    sentence, including how it surfaces to users and whether code already exists
    on the branch.
 2. **Check the fast path.** For a localized, single-concern, easily reversible
-   internal fix with no new public surface, no deferred primary UI, no bundled
+   internal fix with no new public surface, no new CLI flags, output formats,
+   or config options, no deferred primary UI, no bundled
    migration/auto-recovery or review-round diff ballooning, and clear
    real-world signal, run a brief check and return `PROCEED` without
    unnecessary friction.

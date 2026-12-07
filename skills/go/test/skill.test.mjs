@@ -65,6 +65,10 @@ test("review covers scope, lifecycle, fail-closed effects, and targeted follow-u
     "architecture/ownership lens", "canonical state", "layer boundaries",
     "workspace safety/domain primitive reuse", "experiment-arm isolation",
     "drift from the approved entry point, UX, or public surface",
+    "new source files, new public exports, or a material production diff (for example >200 net production lines)",
+    "whole-diff design/architecture `rubber-duck` pass (or an equivalent read-only whole-diff design review) even when local `code-review` ran",
+    "a bug-focused `code-review` or hunk-only second look cannot waive whole-PR design review",
+    "fixes that change new files, public exports, or cross-module structure require a fresh whole-diff pass",
   ]) {
     assert.ok(review.includes(concept), `review is missing ${concept}`);
   }
@@ -101,6 +105,7 @@ test("discovery and implementation enforce workspace reuse, layer boundaries, ex
   assert.match(workflow, /search sibling workspace crates\/packages for existing safety, parsing, or domain primitives/);
   assert.match(workflow, /layer dependency direction/);
   assert.match(workflow, /experiment or feature-flag definitions/);
+  assert.match(workflow, /Before adding new CLI flags, output formats, or config options, verify what sibling commands actually support and reject adding a second speculative format or option "just in case" without a confirmed caller/);
   assert.match(workflow, /prefer extending an existing struct\/hook or adding an internal workspace dependency over parallel side tables, hardcoded name allowlists, or hand-rolled safety checks/);
   assert.match(workflow, /sweep all consumers, inline doc comments, and model-facing prompt text/);
 });
