@@ -127,6 +127,9 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /review-snowball circuit breaker/);
   assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
   assert.match(normalizedMonitoring, /Record the initial PR production vs\. test diff size at publication/);
+  assert.match(normalizedMonitoring, /mark the baseline unknown rather than substituting the earliest commit/);
+  assert.match(normalizedMonitoring, /from its merge-base with the base branch/);
+  assert.match(normalizedMonitoring, /with no untracked files for staged targets/);
   assert.match(normalizedMonitoring, /exceed \*\*2 rounds\*\*/);
   assert.match(normalizedMonitoring, /past \*\*2x the initial PR production diff\*\*/);
   assert.match(normalizedMonitoring, /re-run `gut-check` when installed/);

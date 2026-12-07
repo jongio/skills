@@ -115,11 +115,14 @@ supported behavior or architecture.
 
 Automated reviewers optimize for theoretical edge cases in isolation and can
 repeatedly flag code introduced by prior review-fix commits. Record the initial
-PR production vs. test diff size at publication (or from the earliest PR commit
-on resume). Before every review-fix commit, measure the cumulative production
-vs. test diff for the actual review target against base (`git diff --numstat
-<base>` for working-tree changes or `git diff --cached --numstat <base>` for
-staged changes, plus any untracked files). **Stop and reassess** instead of
+PR production vs. test diff size at publication (measured from the merge-base
+with the base branch); on resume, recover that original publication snapshot
+when available, or mark the baseline unknown rather than substituting the
+earliest commit. Before every review-fix commit, measure the cumulative
+production vs. test diff for the actual review target from its merge-base with
+the base branch (`git diff --numstat <merge-base>` plus in-scope untracked
+files for working-tree targets, or `git diff --cached --numstat <merge-base>`
+with no untracked files for staged targets). **Stop and reassess** instead of
 adding more compensating machinery when any trigger fires:
 
 - Automated review-fix rounds on the same PR exceed **2 rounds**, or new
