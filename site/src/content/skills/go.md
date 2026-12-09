@@ -34,7 +34,7 @@ duplicate it.
 `go` runs every workflow step on every run, including an independent review,
 and always calls `pr`. When publishing is not allowed or possible, `pr` stops
 after its local stages and reports "not published".
-At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`, `ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck` sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user messages, `go` requires a 1-line user-visible status update in `assistant.message.content` outside `<thought>` alongside the tool call (and outputs the Step 1 plan in visible `assistant.message.content` before invoking `test-doctor`).
+At every workflow stage transition (`Worktree`, `test-doctor`, `Implementation`, `ready`, `PR` handoff), before launching any synchronous `task`/`research`/`rubber-duck` sub-agent or blocking `read_powershell` wait, and when acknowledging mid-run user messages, `go` requires a 1-line user-visible status update in `assistant.message.content` outside `<thought>` alongside the tool call (and outputs the Step 1 plan in visible `assistant.message.content` before invoking `test-doctor`). During PR monitoring under `pr`, rebuild `--expected-reviewers` from live `reviewRequests` plus prior human reviewers, relaunch `pr-watch-daemon.mjs watch` after every feedback disposition, never stop while any requested reviewer is pending, and send visible progress updates with a timestamped PR status table.
 
 When explicitly requested by the user, `go` opens/reuses a session progress
 canvas with live kanban, primary/subagent reports, task percentage, blockers,
