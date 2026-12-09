@@ -127,6 +127,15 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /rebuilding `--expected-reviewers <csv>` from live `reviewRequests` plus prior human reviewers on every launch and relaunch/);
   assert.match(normalizedSkill, /relaunching on chunk timeouts, events, and after every feedback disposition/);
   assert.match(normalizedSkill, /Print visible progress updates and a timestamped PR status table in `assistant\.message\.content` \(outside `<thought>`\) on launch, relaunch, and every poll\/wait/);
+  assert.match(normalizedSkill, /review-snowball circuit breaker/);
+  assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
+  assert.match(normalizedMonitoring, /Record the initial PR production vs\. test diff size at publication/);
+  assert.match(normalizedMonitoring, /mark the baseline unknown rather than substituting the earliest commit/);
+  assert.match(normalizedMonitoring, /from its merge-base with the base branch/);
+  assert.match(normalizedMonitoring, /with no untracked files for staged targets/);
+  assert.match(normalizedMonitoring, /exceed \*\*2 rounds\*\*/);
+  assert.match(normalizedMonitoring, /past \*\*2x the initial PR production diff\*\*/);
+  assert.match(normalizedMonitoring, /re-run `gut-check` when installed/);
   assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any requested or expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
   assert.match(normalizedSkill, /After every `FEEDBACK_ACTION_NEEDED` disposition \(including comment-only or thread-resolution rounds\), relaunch `pr-watch-daemon\.mjs watch`/);
@@ -3970,10 +3979,10 @@ test("watch without --expected-reviewers auto-includes live pending human review
   assert.equal(tick2Explicit.events.some((e) => e.type === "PR_READY_TO_MERGE"), false);
   assert.deepEqual(tick2Explicit.status?.pendingReviewers, ["Alice"]);
 
-  // 9. Polls that exit early on NEW_PR_COMMENTS or CI_FAILED still persist discovered live human User
-  // reviewers for the current head so a later same-head poll cannot emit PR_READY_TO_MERGE if that
-  // reviewer disappears from reviewRequests with only an older-head review.
-  for (const exitKind of ["NEW_PR_COMMENTS", "CI_FAILED"]) {
+  // 9. Polls that exit early on AUTO_MERGE_ENABLED, NEW_PR_COMMENTS, or CI_FAILED still persist
+  // discovered live human User reviewers for the current head so a later same-head poll cannot emit
+  // PR_READY_TO_MERGE if that reviewer disappears from reviewRequests with only an older-head review.
+  for (const exitKind of ["AUTO_MERGE_ENABLED", "NEW_PR_COMMENTS", "CI_FAILED"]) {
     const earlyExitState = createPrWatchState();
     const earlyArgs = parsePrWatchArgs([
       "watch",
@@ -4000,7 +4009,7 @@ test("watch without --expected-reviewers auto-includes live pending human review
                     mergeable: "MERGEABLE",
                     mergeStateStatus: "CLEAN",
                     reviewDecision: "APPROVED",
-                    autoMergeRequest: null,
+                    autoMergeRequest: exitKind === "AUTO_MERGE_ENABLED" ? { enabledAt: "2026-12-04T10:00:30Z" } : null,
                     reviewRequests: {
                       pageInfo: { hasNextPage: false },
                       nodes: [{ requestedReviewer: { __typename: "User", login: "Alice" } }],

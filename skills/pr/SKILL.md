@@ -110,8 +110,13 @@ support never blocks delivery.
    as non-blocking, and treat Copilot's informational "What changed in this PR"
    block and resolved inline links (including `· New`/`· Existing` tags) as
    settled while auditing and explicitly dispositioning any unlinked prose
-   warning citing its review ID. Stop on unresolved findings or missing
-   evidence.
+   warning citing its review ID. Enforce the review-snowball circuit breaker in
+   [review and monitoring rules](references/review-and-monitoring.md): stop
+   stacking compensating code after repeated automated review rounds or sharp
+   production-diff growth, re-run `gut-check` when installed (or a manual
+   proportionality check) on the cumulative PR diff, and ask the user whether
+   to simplify, narrow preconditions, or split the PR. Stop on unresolved
+   findings or missing evidence.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an
    explicit user request or a validated `go` or `repo-maintain` handoff
    (`"autoMerge": true`) with its authorization source; a later explicit user

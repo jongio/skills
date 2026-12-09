@@ -5,12 +5,20 @@ Plan, test, and implement the current context, then hand verified changes to pr 
 ## Install
 
 ```sh
-npx skills add jongio/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
+npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
 ```
 
 Invoke `/go <context>` with an issue, conversation, code, or error.
-`go` plans, runs targeted regression tests with Test Doctor before implementation,
-and implements. For other tasks, it calls [`ready`](../ready/SKILL.md) on the
+`go` understands the change, runs [`gut-check`](../gut-check/SKILL.md) before
+writing tests or code (including on pre-existing branch commits) to verify
+product/UX fit, entry-point placement, deferred-slice public API debt, and
+real-world signal quality, and pairs it with a bounded read-only `rubber-duck`
+plan review for public-surface, UX, or deferred-slice changes (fast-pathing
+small reversible internal fixes). If `gut-check` or plan-time `rubber-duck`
+raises a material design concern (`ASK_USER` or `WAIT_OR_REDESIGN`), `go`
+stops and asks the user before running `test-doctor` or editing code.
+Once the design clears, `go` plans, runs targeted regression tests with Test
+Doctor before implementation, and implements. For other tasks, it calls [`ready`](../ready/SKILL.md) on the
 whole proposed PR with the original goal, current evidence, and a request for a
 second look; only `READY` permits handoff. When the task introduces or materially
 updates `ready`, `go` does not invoke the new skill on itself; it uses focused

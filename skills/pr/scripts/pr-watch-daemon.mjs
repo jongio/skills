@@ -1556,6 +1556,50 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     };
   }
 
+  const headOid = pr.headRefOid;
+  const rawPendingReviewerEntries = (pr.reviewRequests?.nodes || [])
+    .map((n) => {
+      const rr = n?.requestedReviewer;
+      if (!rr) return null;
+      const login = typeof rr.login === "string" ? rr.login.trim() : "";
+      const id = login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
+      const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(login);
+      return { id, login, kind: rr.__typename || "", isCopilotBot };
+    })
+    .filter(Boolean);
+  const activePendingReviewerEntries = args.expectCopilot
+    ? rawPendingReviewerEntries
+    : rawPendingReviewerEntries.filter((entry) => !entry.isCopilotBot);
+  const pendingReviewers = activePendingReviewerEntries.map((entry) => entry.id);
+  const copilotRequested =
+    args.expectCopilot && rawPendingReviewerEntries.some((entry) => entry.isCopilotBot);
+
+  const retainedForHead = state?.discoveredExpectedReviewersByHead?.[headOid];
+  const discoveredUserLogins = [];
+  const seenDiscoveredKeys = new Set();
+  const addDiscoveredUser = (id) => {
+    const trimmed = String(id || "").trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower || isCopilotBotLogin(lower)) return;
+    const key = `user:${lower}`;
+    if (seenDiscoveredKeys.has(key)) return;
+    seenDiscoveredKeys.add(key);
+    discoveredUserLogins.push(trimmed);
+  };
+  if (Array.isArray(retainedForHead)) {
+    for (const login of retainedForHead) {
+      addDiscoveredUser(login);
+    }
+  }
+  for (const entry of activePendingReviewerEntries) {
+    if (entry.kind === "User" && entry.login && !isCopilotBotLogin(entry.login)) {
+      addDiscoveredUser(entry.login);
+    }
+  }
+  if (state && headOid && discoveredUserLogins.length > 0) {
+    state.discoveredExpectedReviewersByHead = { [headOid]: discoveredUserLogins };
+  }
+
   if (pr.autoMergeRequest) {
     const nowIso = new Date().toISOString();
     const allCommentsForStatus = pr.comments?.nodes || [];
@@ -1725,50 +1769,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         },
       ],
     };
-  }
-
-  const headOid = pr.headRefOid;
-  const rawPendingReviewerEntries = (pr.reviewRequests?.nodes || [])
-    .map((n) => {
-      const rr = n?.requestedReviewer;
-      if (!rr) return null;
-      const login = typeof rr.login === "string" ? rr.login.trim() : "";
-      const id = login || rr.slug || rr.name || rr.__typename || "unknown-reviewer";
-      const isCopilotBot = rr.__typename === "Bot" && isCopilotBotLogin(login);
-      return { id, login, kind: rr.__typename || "", isCopilotBot };
-    })
-    .filter(Boolean);
-  const activePendingReviewerEntries = args.expectCopilot
-    ? rawPendingReviewerEntries
-    : rawPendingReviewerEntries.filter((entry) => !entry.isCopilotBot);
-  const pendingReviewers = activePendingReviewerEntries.map((entry) => entry.id);
-  const copilotRequested =
-    args.expectCopilot && rawPendingReviewerEntries.some((entry) => entry.isCopilotBot);
-
-  const retainedForHead = state?.discoveredExpectedReviewersByHead?.[headOid];
-  const discoveredUserLogins = [];
-  const seenDiscoveredKeys = new Set();
-  const addDiscoveredUser = (id) => {
-    const trimmed = String(id || "").trim();
-    const lower = trimmed.toLowerCase();
-    if (!lower || isCopilotBotLogin(lower)) return;
-    const key = `user:${lower}`;
-    if (seenDiscoveredKeys.has(key)) return;
-    seenDiscoveredKeys.add(key);
-    discoveredUserLogins.push(trimmed);
-  };
-  if (Array.isArray(retainedForHead)) {
-    for (const login of retainedForHead) {
-      addDiscoveredUser(login);
-    }
-  }
-  for (const entry of activePendingReviewerEntries) {
-    if (entry.kind === "User" && entry.login && !isCopilotBotLogin(entry.login)) {
-      addDiscoveredUser(entry.login);
-    }
-  }
-  if (state && headOid && discoveredUserLogins.length > 0) {
-    state.discoveredExpectedReviewersByHead = { [headOid]: discoveredUserLogins };
   }
 
   const allComments = pr.comments?.nodes || [];

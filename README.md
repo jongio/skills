@@ -53,6 +53,7 @@ installed individually or all at once as one plugin.
 | [`release-doctor`](skills/release-doctor/) | Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release. |
 | [`diff`](skills/diff/) | Open a GitHub-style side-by-side diff viewer in a Copilot App canvas or local browser with inline review comments and structured review triage. |
 | [`ready`](skills/ready/) | Check whether a change is ready to commit or submit for review, with evidence for each required check. |
+| [`gut-check`](skills/gut-check/) | Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping. |
 
 **How the delivery workflow skills fit together:** triage issues with
 [`backlog-groom`](skills/backlog-groom/), plan and implement with
@@ -371,47 +372,31 @@ new plugin content.
 
 ## Dependency maintenance
 
-Active development tooling uses Vally **0.20.0**, pinned in the shared CI tools
+Active development tooling uses Vally **0.21.0**, pinned in the shared CI tools
 and each skill's manifest and lockfile. The active `create-skill` generator uses
 the same pin. The `create-skills-repo` bundled authoring snapshot and its shared
-Vally tooling also use 0.20.0 to preserve byte-for-byte authoring parity and
+Vally tooling also use 0.21.0 to preserve byte-for-byte authoring parity and
 generated-skill compatibility. Intentional evaluation fixtures and unrelated
 template dependencies retain their independent version snapshots.
 
 Each independent npm root enforces `min-release-age=7` in its `.npmrc`;
 Dependabot's npm entries use a seven-day cooldown. Use a supported npm release
-that implements this setting. The Vally 0.18.0 migration was explicitly approved
-as a one-time exception; no permanent release-age exclusions are configured.
+that implements this setting. No permanent release-age exclusions are configured.
 
 Vally 0.18's preferred `agent_environment` key replaces the deprecated
 `environment` alias in active eval specs. Fixture staging, scoring thresholds,
 and CI's trial-level safety guards remain unchanged.
 
-The site temporarily pins two compatible transitive security fixes through
-scoped overrides: `astro`'s `sharp` 0.35.5
-([GHSA-wq5f-xc86-pv6w](https://github.com/advisories/GHSA-wq5f-xc86-pv6w)),
-and `unifont`'s `undici` 8.12.3
-([GHSA-w293-vg96-wgc3](https://github.com/advisories/GHSA-w293-vg96-wgc3)
-and the related undici advisories). Remove each override when a parent upgrade's
-resolved graph supplies a compatible patched version, then regenerate and audit
-the lockfile. These overrides do not authorize unrelated bot-owned updates.
-Astro 7.4.1 requires patched `http-cache-semantics` directly, so its obsolete
-override has been removed.
+The site resolves patched `http-cache-semantics` (4.3.0), `sharp` (0.35.6), and
+`undici` (8.14.0) directly through Astro 7.4.13 and `unifont`, so the earlier
+scoped overrides have been removed.
 
-Vally tooling roots and generated skills also override only Copilot SDK's exact
-`zod` dependency to 4.6.7 for GHSA-mrhx-c7xc-m3w5. Remove this override when the
-pinned SDK supplies Zod 4.6.6 or newer. The override does not change Vally or SDK
-versions.
-
-The tooling locks resolve `body-parser` 2.4.0 for GHSA-27r3-jxmh-p828 through
-Express's existing supported range. This patch passed the seven-day release-age
-gate on October 29, 2026; no override or age exception is needed.
-
-`skills/create-skill` and its bundled `create-skills-repo` snapshot temporarily
-override `@azure/identity`'s `@azure/msal-node` dependency to 7.1.2 for
-[GHSA-xcx6-jx8p-x3h5](https://github.com/advisories/GHSA-xcx6-jx8p-x3h5) while
-`@azure/identity` 4.14.1 completes the seven-day release-age gate. Remove this
-override when `@azure/identity` 4.14.1 or newer is adopted.
+Vally 0.21.0 tooling locks resolve `@github/copilot-sdk` 1.0.34 (with `zod`
+4.6.7 directly), `cross-spawn` 7.1.2, `hono` 4.13.23, and `@hono/node-server`
+2.1.11 without temporary overrides. `skills/create-skill` and its bundled
+`create-skills-repo` snapshot resolve `@azure/msal-node` 7.2.3 directly through
+`@azure/identity` 4.14.1, so the temporary MSAL and Zod overrides have been
+removed.
 
 ## Layout
 

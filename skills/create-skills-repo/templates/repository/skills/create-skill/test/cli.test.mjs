@@ -11,6 +11,7 @@ import {
   parseFixture,
   run,
 } from "../scripts/create-skill.mjs";
+import { encodeDeterministicPlaceholderPng } from "../scripts/png.mjs";
 import { discoverRepository } from "../scripts/repository.mjs";
 import { createRepositoryFixture } from "./helpers.mjs";
 
@@ -170,6 +171,139 @@ test("CLI previews, applies, checks, and previews art without network", async ()
       0,
     );
     assert.match(customOutput.json().customAction, /design service/);
+
+    const basePng = encodeDeterministicPlaceholderPng();
+    const physData = Buffer.from([0, 0, 14, 196, 0, 0, 14, 196, 1]);
+    const physHeader = Buffer.from("pHYs", "ascii");
+    const crcTable = Array.from({ length: 256 }, (_, value) => {
+      let crc = value;
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc & 1) === 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+      }
+      return crc >>> 0;
+    });
+    let physCrc = 0xffffffff;
+    for (const byte of Buffer.concat([physHeader, physData])) {
+      physCrc = crcTable[(physCrc ^ byte) & 0xff] ^ (physCrc >>> 8);
+    }
+    const physChunk = Buffer.alloc(12 + physData.length);
+    physChunk.writeUInt32BE(physData.length, 0);
+    physHeader.copy(physChunk, 4);
+    physData.copy(physChunk, 8);
+    physChunk.writeUInt32BE((physCrc ^ 0xffffffff) >>> 0, 8 + physData.length);
+    writeFileSync(
+      join(root, "copilot-generated.png"),
+      Buffer.concat([basePng.subarray(0, 33), physChunk, basePng.subarray(33)]),
+    );
+
+    const copilotPreviewOut = capture();
+    assert.equal(
+      await run(
+        [
+          "art",
+          "release-notes-helper",
+          "--provider",
+          "copilot",
+          "--prompt",
+          "Flat vector release notes icon on white",
+          "--input",
+          "copilot-generated.png",
+          "--dry-run",
+        ],
+        { cwd: root, output: copilotPreviewOut.output },
+      ),
+      0,
+    );
+    const copilotPreview = copilotPreviewOut.json();
+    assert.equal(copilotPreview.provider, "copilot");
+    assert.equal(copilotPreview.model, "copilot-image-generation");
+    assert.equal(copilotPreview.delivery, "Copilot image_generation tool");
+    assert.equal(copilotPreview.billed, true);
+    assert.ok(copilotPreview.approvalHash);
+
+    const approvalStateRoot = mkdtempSync(join(tmpdir(), "create-skill-copilot-approval-"));
+    try {
+      const copilotApplyOut = capture();
+      assert.equal(
+        await run(
+          [
+            "art",
+            "release-notes-helper",
+            "--provider",
+            "copilot",
+            "--prompt",
+            "Flat vector release notes icon on white",
+            "--input",
+            "copilot-generated.png",
+            "--approve",
+            copilotPreview.approvalHash,
+          ],
+          { cwd: root, output: copilotApplyOut.output, approvalStateRoot },
+        ),
+        0,
+      );
+      assert.equal(copilotApplyOut.json().applied, true);
+      const promptsDoc = readFileSync(join(root, "docs", "thumbnail-prompts.md"), "utf8");
+      assert.match(promptsDoc, /Provider: copilot-image-generation/);
+      assert.match(promptsDoc, /delivery: Copilot image_generation tool/);
+
+      await assert.rejects(
+        () =>
+          run(
+            ["art", "release-notes-helper", "--provider", "copilot", "--dry-run"],
+            { cwd: root, output: capture().output },
+          ),
+        /repository-relative path/,
+      );
+
+      const tamperedPreviewOut = capture();
+      assert.equal(
+        await run(
+          [
+            "art",
+            "release-notes-helper",
+            "--provider",
+            "copilot",
+            "--prompt",
+            "Tamper check prompt",
+            "--input",
+            "copilot-generated.png",
+            "--dry-run",
+          ],
+          { cwd: root, output: tamperedPreviewOut.output },
+        ),
+        0,
+      );
+      const beforeThumb = readFileSync(
+        join(root, "skills", "release-notes-helper", "thumbnail.png"),
+      );
+      writeFileSync(join(root, "copilot-generated.png"), encodeDeterministicPlaceholderPng());
+      await assert.rejects(
+        () =>
+          run(
+            [
+              "art",
+              "release-notes-helper",
+              "--provider",
+              "copilot",
+              "--prompt",
+              "Tamper check prompt",
+              "--input",
+              "copilot-generated.png",
+              "--approve",
+              tamperedPreviewOut.json().approvalHash,
+            ],
+            { cwd: root, output: capture().output, approvalStateRoot },
+          ),
+        /latest preview/,
+      );
+      assert.deepEqual(
+        readFileSync(join(root, "skills", "release-notes-helper", "thumbnail.png")),
+        beforeThumb,
+      );
+    } finally {
+      rmSync(approvalStateRoot, { recursive: true, force: true });
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

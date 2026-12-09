@@ -32,6 +32,7 @@ Fixture mode is noninteractive and accepts the documented version 1 payload in
 - Managed `skills-repo.config.json` paths are authoritative.
 - Existing repository conventions are discovered and ambiguous registration fails closed.
 - Every mutation has a zero-write dry-run. Art actions use a persisted single-use approval token.
+- Copilot image generation (`--provider copilot`) is preferred when the host provides `image_generation`, requiring no separate image SDK or API keys.
 - Azure OpenAI and OpenAI use exact origins, disabled redirects, and zero retries.
 - Custom art may use any approved provider and delivery workflow.
 - Every image passes complete PNG, CRC, raster, metadata, dimension, and size validation.
@@ -55,10 +56,10 @@ npm run eval:lint
 Tests are deterministic. They use temporary repositories, injected clients, and local PNG buffers.
 They never perform a real network request or billed image generation.
 
-Generated skills pin `@microsoft/vally-cli` to `0.20.0` and reuse a matching
-repository Vally tool lockfile. They carry a scoped Copilot SDK override to Zod
-`4.6.7`. The source lock must already resolve that override; otherwise generation
-stops before writing files. Update older repository tooling before authoring.
+Generated skills pin `@microsoft/vally-cli` to `0.21.0` and reuse a matching
+repository Vally tool lockfile whose Copilot SDK resolves Zod `4.6.7`;
+otherwise generation stops before writing files. Update older repository
+tooling before authoring.
 
 ## License
 

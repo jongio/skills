@@ -126,6 +126,38 @@ Reject over-engineering and preserve the approved scope. Remove unnecessary
 earlier additions before adding compensating logic. Ask before changing
 supported behavior or architecture.
 
+### Review-snowball and diff-size circuit breaker
+
+Automated reviewers optimize for theoretical edge cases in isolation and can
+repeatedly flag code introduced by prior review-fix commits. Record the initial
+PR production vs. test diff size at publication (measured from the merge-base
+with the base branch); on resume, recover that original publication snapshot
+when available, or mark the baseline unknown rather than substituting the
+earliest commit. Before every review-fix commit, measure the cumulative
+production vs. test diff for the actual review target from its merge-base with
+the base branch (`git diff --numstat <merge-base>` plus in-scope untracked
+files for working-tree targets, or `git diff --cached --numstat <merge-base>`
+with no untracked files for staged targets). **Stop and reassess** instead of
+adding more compensating machinery when any trigger fires:
+
+- Automated review-fix rounds on the same PR exceed **2 rounds**, or new
+  findings keep targeting defensive code added by earlier review fixes.
+- Cumulative production diff grows past **2x the initial PR production diff**
+  (when the baseline is known), or exceeds roughly 500 net production lines on
+  a targeted bug fix.
+- Addressing a finding requires new cross-cutting infrastructure (such as
+  custom canonicalizers, snapshot/retry loops, transitive graph passes, or
+  async hooks) that was not part of the original design.
+
+When a trigger fires, re-run `gut-check` when installed (otherwise apply a
+direct proportionality and split check) on the cumulative PR diff and ask the
+user whether to: (1) narrow a precondition or remove the secondary feature
+causing the churn (for example, splitting prevention from state migration or
+auto-recovery), (2) split into smaller PRs, or (3) explicitly accept the larger
+footprint. Declining speculative or out-of-scope hardening with a clear
+precondition or follow-up issue is valid and preferred over growing a PR past
+human-reviewable size.
+
 Deduplicate findings by defect and evidence, retaining review IDs, links,
 headings, and locations. Revalidate old findings against the current head.
 Reuse dispositions when there is no new evidence; cite renewed review IDs.

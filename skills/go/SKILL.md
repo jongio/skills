@@ -3,13 +3,14 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.2.3"
+  version: "1.3.1"
 ---
 
 # Go
 
-Plan, implement, verify, then hand the work to `pr`. Preserve the user's goal,
-scope, existing changes, and approval boundaries.
+Plan, gut-check, implement, verify, then hand the work to `pr`. Preserve the
+user's goal, scope, existing changes, and approval boundaries; challenge an
+awkward slice or pre-existing branch design before writing code or shipping.
 
 ## Worktree choice
 
@@ -51,15 +52,45 @@ stop and say which step and why.
    safety, parsing, or domain primitives, check layer dependency direction
    (generic lower layers must not parse or hardcode host-specific contracts),
    and inspect experiment or feature-flag definitions before editing prompts,
-   defaults, control branches, or flag-gated paths. If the branch already has
+   defaults, control branches, or flag-gated paths. Before adding new CLI flags,
+   output formats, or config options, verify what sibling commands actually
+   support and reject adding a second speculative format or option "just in
+   case" without a confirmed caller. If the branch already has
    an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is
    off before tests or edits; stop if it stays on.
-2. **Plan and test.** Before Test Doctor, state a short plan and acceptance
-   criteria in visible `assistant.message.content`. Run `test-doctor fix` on
-   the affected scope. Establish a baseline, add focused regression tests, and
-   run only relevant tests before final verification. A local check cannot prove
-   cross-host behavior; report missing host evidence.
+2. **Plan and test.** Before Test Doctor or code edits, invoke `gut-check` on
+   the proposed design or pre-existing branch work (unless this change
+   introduces or materially updates `gut-check`, which exempts both invocation
+   and the missing-skill gate; verify those self-updates with focused contract
+   tests and review instead). Pass the goal, user surface ("how does this
+   surface to users?"), entry-point fit, any missing or deferred UI or upstream
+   prerequisite, expected real-world signal quality (such as
+   `unlinked`/`unknown` states or false-confidence labels),
+   reversibility/public API debt, and whether the plan bundles separable
+   concerns (such as bug prevention plus state migration or auto-recovery) that
+   belong in separate PRs or narrower preconditions. Do not skip `gut-check`
+   when commits already exist on the branch; judge them on merit without
+   sunk-cost bias. For changes that add or modify public CLI, API, tool, or UI
+   surface, carve out a reduced slice around a deferred prerequisite, shift
+   user-facing UX, bundle prevention with recovery/migration on high-risk
+   state/deletion paths, or carry pre-existing branch commits with public
+   surface, also run one bounded read-only cross-model plan review (such as
+   `rubber-duck` or an equivalent read-only reviewer; forbid editing or running
+   commands) using that product/UX, greenfield, and reversibility lens; skip
+   plan-time `rubber-duck` on small, localized, easily reversible internal fixes.
+   If `gut-check` or the plan-time reviewer returns `ASK_USER` or
+   `WAIT_OR_REDESIGN` (or surfaces a material design concern), present the
+   trade-off and greenfield alternative and stop for the user's decision before
+   running `test-doctor` or editing code. Outside the bootstrap exception, if
+   `gut-check` is unavailable, stop and report the install command
+   (`npx skills add jongio/skills --skill gut-check`). After the design gate
+   clears, state a short plan, expected production diff footprint, and
+   acceptance criteria in visible `assistant.message.content`. Run
+   `test-doctor fix` on the affected scope.
+   Establish a baseline, add focused regression tests, and run only relevant
+   tests before final verification. A local check cannot prove cross-host
+   behavior; report missing host evidence.
 3. **Implement and verify.** Make the smallest complete change with canonical
    ownership: prefer extending an existing struct/hook or adding an internal
    workspace dependency over parallel side tables, hardcoded name allowlists,
@@ -80,8 +111,16 @@ stop and say which step and why.
    editing or running commands. Pass an explicit architecture/ownership lens:
    canonical state and reader consistency, layer boundaries, owner metadata and
    provenance versus bare-name lists, workspace safety/domain primitive reuse,
-   cross-module or inverted predicate duplication, and active/pending
-   experiment-arm isolation. Your own reread does not count. Critically assess
+   cross-module or inverted predicate duplication, active/pending
+   experiment-arm isolation, and drift from the approved entry point, UX, or
+   public surface. Whenever a PR adds new source files, new public exports, or
+   a material production diff (for example >200 net production lines), require
+   a whole-diff design/architecture `rubber-duck` pass (or an equivalent
+   read-only whole-diff design review) even when local `code-review` ran; a
+   bug-focused `code-review` or hunk-only second look cannot waive whole-PR
+   design review, and fixes that change new files, public exports, or
+   cross-module structure require a fresh whole-diff pass. Your own reread
+   does not count. Critically assess
    suggestions and recheck any confirmed fix.
 5. **Check readiness.** Run `ready` on the complete proposed PR with the goal,
    criteria, journey contract, current evidence, and the review result.

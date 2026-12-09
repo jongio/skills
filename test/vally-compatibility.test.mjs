@@ -16,8 +16,8 @@ const {
   resolveGradePass,
 } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
 
-test("go, pr, and ready evals parse when YAML alias resolution is disabled", async () => {
-  for (const skill of ["go", "pr", "ready"]) {
+test("go, gut-check, pr, and ready evals parse when YAML alias resolution is disabled", async () => {
+  for (const skill of ["go", "gut-check", "pr", "ready"]) {
     const source = await readFile(new URL(`../skills/${skill}/evals/${skill}/eval.yaml`, import.meta.url), "utf8");
     const document = yaml.parseDocument(source, { maxAliasCount: 0 });
     assert.deepEqual(document.errors, [], skill);

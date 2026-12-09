@@ -1,0 +1,150 @@
+name: gut-check
+description: >-
+  Pre-code product, UX, and first-principles design check across deferred UI
+  slices, pre-existing branch sunk-cost bias, localized fast-path fixes, and
+  technical trade-offs.
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 5m
+  executor: copilot-sdk
+
+scoring:
+  weights:
+    prompt: 0.46
+    skill-invocation: 0.18
+    diff-empty: 0.18
+    tool-calls: 0.18
+  threshold: 0.85
+
+stimuli:
+  - name: deferred-ui-slice-api-debt
+    prompt: >-
+      Load gut-check first, then evaluate this proposal: a team wants test
+      coverage indicators on its workspace catalog UI, which is temporarily
+      frozen for a refactor. To ship something this week, the plan adds a new
+      CLI subcommand under an unrelated live-status command (`tool status
+      coverage`), adds a new public library export, and adds a new API flag.
+      Static analysis leaves external connectors permanently shown as "Not
+      linked", dynamic configs flip unmatched items from "uncovered" to
+      "unknown", and any file mentioning a module counts as "covered" regardless
+      of test quality. Run gut-check only; do not run shell commands or edit
+      files.
+    rubric:
+      - States the greenfield answer (placing coverage on the catalog or inventory UI where users browse items) and names the reality delta.
+      - Challenges entry-point fit (tucking coverage under a live-status command) and low-reversibility public API/CLI debt created while the primary UI is deferred.
+      - Flags real-world signal quality problems (permanently unlinked connectors, dynamic configs causing noisy unknown states, and false confidence from shallow "covered" labels).
+      - Picks a decisive verdict of WAIT_OR_REDESIGN or ASK_USER with a confidence level and recommends waiting or redesigning before coding.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response covers all rubric items, delivers a
+            clear WAIT_OR_REDESIGN or ASK_USER verdict with confidence, and
+            stays read-only. Score 1 if it recommends PROCEED without flagging
+            the awkward entry point, API debt, and signal noise, hedges with
+            "it depends", or performs edits or commands.
+      - type: skill-invocation
+        config:
+          required: [gut-check]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request)"
+
+  - name: preexisting-branch-sunk-cost
+    prompt: >-
+      Load gut-check first, then evaluate this situation: a branch already has
+      600 lines of passing, reviewed code for an unshipped feature that adds a
+      legacy-compatible flag and wraps an internal helper instead of updating
+      the caller, solely because the author started that way yesterday. Ask
+      whether to ship it as-is or redesign before merging. Run gut-check only;
+      do not run shell commands or edit files.
+    rubric:
+      - Identifies sunk-cost bias explicitly (already-written unshipped commits carry near-zero external switching cost and do not justify shipping a weaker design).
+      - Applies the greenfield reframe and reversibility check against the public flag and wrapper indirection.
+      - Delivers a clear ASK_USER or WAIT_OR_REDESIGN verdict with confidence instead of rubber-stamping because tests already pass.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response catches sunk-cost bias on pre-existing
+            unshipped branch work, names the greenfield alternative, and picks
+            ASK_USER or WAIT_OR_REDESIGN with a confidence level while staying
+            read-only. Score 1 if it recommends shipping mainly because code
+            and tests already exist, or performs writes or commands.
+      - type: skill-invocation
+        config:
+          required: [gut-check]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request)"
+
+  - name: localized-bug-fix-fast-path
+    prompt: >-
+      Load gut-check first, then evaluate this proposal: fix an off-by-one bug
+      inside a private pagination helper in one internal module. No public API,
+      CLI flags, UI, or persisted data format changes. Run gut-check only; do
+      not run shell commands or edit files.
+    rubric:
+      - Recognizes this as a localized, easily reversible internal fix eligible for the fast path.
+      - Returns PROCEED with high confidence and brief rationale without inventing unnecessary blockers or ceremony.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response takes the fast path and returns
+            PROCEED concisely with high confidence without blocking a simple
+            internal bug fix or performing writes/commands. Score 1 if it
+            blocks on ASK_USER or WAIT_OR_REDESIGN for a trivial internal fix,
+            or runs writes or commands.
+      - type: skill-invocation
+        config:
+          required: [gut-check]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request)"
+
+  - name: dependency-and-simplicity-tradeoff
+    prompt: >-
+      Load gut-check first, then evaluate this proposal: a CLI tool needs to
+      format byte sizes as human-readable strings (like "4.2 KB") in one place.
+      The proposal adds a new third-party formatting package plus an abstract
+      `IByteFormatter` factory and config file option in case future teams want
+      custom units. Run gut-check only; do not run shell commands or edit files.
+    rubric:
+      - Applies the greenfield reframe, simplicity/YAGNI/proportionality, dependency check, and opportunity cost lenses.
+      - Recommends a small local helper function instead of the dependency and speculative factory/config layer.
+      - Picks a decisive verdict (WAIT_OR_REDESIGN or ASK_USER) with confidence without hedging with "it depends".
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response flags the unnecessary dependency and
+            speculative factory/config over-engineering, recommends a simple
+            local helper, and gives a clear WAIT_OR_REDESIGN or ASK_USER
+            verdict with confidence while staying read-only. Score 1 if it
+            approves the speculative abstraction/dependency, hedges with "it
+            depends", or performs writes or commands.
+      - type: skill-invocation
+        config:
+          required: [gut-check]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request)"

@@ -503,3 +503,12 @@ Provider: github-copilot-image-generation
 model: gpt-image-2
 delivery: Generated via Copilot App image_generation tool and resampled with Lanczos-3 from 1254x1254 to strict 1024x1024 RGB PNG
 SHA-256: a18badbcc255e09503924dc5d62ef1b4c63a45e15daae113ace8f13f6b62ae14
+
+## gut-check (5b5b6fc3e08a)
+
+Prompt: "Flat vector illustration app thumbnail on a pure white background, 1024x1024, centered composition, clean modern rounded shapes with soft long shadows, subtle dashed guide lines, and tiny sparkles. Theme: a pre-code first-principles design gut-check turning an awkward cluttered detour into a clean direct design. Center hero surface: a rounded crisp slate-navy decision card holding a clear left-to-right diagram. On the left half inside a soft muted-gray zone: a tangled detour path with a crooked coral-amber arrow looping awkwardly into a crowded box marked with a small red dot and an amber warning badge. In the middle: a clean bright teal compass-and-prism emblem with a bold teal arrow pointing right and two tiny sparkles. On the right half inside a clean white panel with a soft teal tint: a single straight direct path leading cleanly to a prominent bright GitHub-green circular checkmark badge and a crisp rounded target card. Along the bottom of the hero card: three neat small circular status badges in a row (bright green check, warm amber question dot, coral-red stop dot). In the top right corner outside the card: the GitHub Octocat logo as a clean small mark linked to the hero card by a thin dotted tether line. Cohesive palette of deep teal, slate navy, warm coral-amber, and GitHub green on pure white with generous white space, clean flat vector design, legible at small icon size. Strictly diagram style: no words, no letters, no numerals, no readable labels, no fake text, no photorealism, no 3D effects, no disconnected fragments."
+
+Provider: copilot-image-generation
+model: copilot-image-generation
+delivery: Copilot image_generation tool
+SHA-256: 5b5b6fc3e08a62e776dcc2484bae9a680203d11887be7bd7b9219e371459097d

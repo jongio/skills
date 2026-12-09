@@ -64,8 +64,39 @@ test("review covers scope, lifecycle, fail-closed effects, and targeted follow-u
     "single-use reservations", "unknown outcomes unknown", "read-only cross-model",
     "architecture/ownership lens", "canonical state", "layer boundaries",
     "workspace safety/domain primitive reuse", "experiment-arm isolation",
+    "drift from the approved entry point, UX, or public surface",
+    "new source files, new public exports, or a material production diff (for example >200 net production lines)",
+    "whole-diff design/architecture `rubber-duck` pass (or an equivalent read-only whole-diff design review) even when local `code-review` ran",
+    "a bug-focused `code-review` or hunk-only second look cannot waive whole-PR design review",
+    "fixes that change new files, public exports, or cross-module structure require a fresh whole-diff pass",
   ]) {
     assert.ok(review.includes(concept), `review is missing ${concept}`);
+  }
+});
+
+test("pre-code design gate runs gut-check and conditional plan-time rubber-duck before test-doctor", () => {
+  const plan = skill.split("2. **Plan and test.**")[1].split("3. **Implement and verify.**")[0]
+    .replace(/\s+/g, " ");
+  assert.ok(plan.indexOf("invoke `gut-check`") < plan.indexOf("Run `test-doctor fix`"));
+  for (const concept of [
+    "how does this surface to users?",
+    "entry-point fit",
+    "missing or deferred UI or upstream prerequisite",
+    "real-world signal quality",
+    "reversibility/public API debt",
+    "bundles separable concerns (such as bug prevention plus state migration or auto-recovery)",
+    "expected production diff footprint",
+    "Do not skip `gut-check` when commits already exist on the branch",
+    "sunk-cost bias",
+    "read-only cross-model plan review (such as `rubber-duck` or an equivalent read-only reviewer",
+    "skip plan-time `rubber-duck` on small, localized, easily reversible internal fixes",
+    "`ASK_USER` or `WAIT_OR_REDESIGN`",
+    "stop for the user's decision before running `test-doctor` or editing code",
+    "Outside the bootstrap exception, if `gut-check` is unavailable, stop and report the install command",
+    "npx skills add jongio/skills --skill gut-check",
+    "introduces or materially updates `gut-check`, which exempts both invocation and the missing-skill gate",
+  ]) {
+    assert.ok(plan.includes(concept), `plan and test is missing ${concept}`);
   }
 });
 
@@ -74,6 +105,7 @@ test("discovery and implementation enforce workspace reuse, layer boundaries, ex
   assert.match(workflow, /search sibling workspace crates\/packages for existing safety, parsing, or domain primitives/);
   assert.match(workflow, /layer dependency direction/);
   assert.match(workflow, /experiment or feature-flag definitions/);
+  assert.match(workflow, /Before adding new CLI flags, output formats, or config options, verify what sibling commands actually support and reject adding a second speculative format or option "just in case" without a confirmed caller/);
   assert.match(workflow, /prefer extending an existing struct\/hook or adding an internal workspace dependency over parallel side tables, hardcoded name allowlists, or hand-rolled safety checks/);
   assert.match(workflow, /sweep all consumers, inline doc comments, and model-facing prompt text/);
 });
@@ -122,7 +154,8 @@ test("session board and progress updates remain opt-in and visible", () => {
 test("published usage preserves the install command and workflow boundaries", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/go.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
-    assert.match(text, /npx skills add jongio\/skills --skill go --skill test-doctor --skill pr --skill doc-doctor --skill ready/);
+    assert.match(text, /npx skills add jongio\/skills --skill go --skill gut-check --skill test-doctor --skill pr --skill doc-doctor --skill ready/);
+    assert.match(text, /gut-check/i);
     assert.match(text, /only `READY` permits handoff/i);
     assert.match(text, /Only `pr` invokes `doc-doctor`/);
     assert.match(text, /default|By default/);
@@ -130,11 +163,12 @@ test("published usage preserves the install command and workflow boundaries", as
   }
 });
 
-test("evals retain merge-mode and publication-boundary coverage", () => {
+test("evals retain merge-mode, design-gate, and publication-boundary coverage", () => {
   for (const name of ["default-merge-approval", "auto-merge-handoff",
     "explicit-approval-override", "conflicting-merge-modes",
-    "publication-boundary-runs-full-flow"]) {
-    assert.ok(evalSpec.includes(`  - name: ${name}\n`));
+    "publication-boundary-runs-full-flow", "gut-check-blocks-weak-deferred-slice",
+    "missing-gut-check"]) {
+    assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval ${name}`);
   }
   assert.match(pr, /Default to `--merge=approval`/);
 });
