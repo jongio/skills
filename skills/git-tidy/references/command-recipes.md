@@ -90,8 +90,9 @@ scope or options into shell source. `analyze` emits a closed result with
 `operation: "analyze"` and `actionPlan: null`.
 
 Pass `{"remoteUrl":"<exact-origin-url>"}` to `verify-remote` over stdin.
-Read-only verification is part of the audit. Ask once about the displayed
-cleanup plan and revalidate its mutation classes internally.
+Read-only verification is part of the auto-audit. Present findings in the
+item-by-item interview, confirm each approved action or homogeneous batch, and
+revalidate its mutation classes internally.
 Pass its closed result as `{"remoteBaseline":<result>}` to `analyze-verified`.
 The verifier uses a disposable bare repository, explicit `--no-prune`, disabled
 hooks and credential helpers, and no target-repository configuration.

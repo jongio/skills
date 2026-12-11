@@ -14,16 +14,22 @@ install:
 
 ## What It Does
 
-`git-tidy` audits the whole repository and shows the evidence for each proposed
-removal. It aims to leave the primary checkout clean on the verified default
-branch, with that branch as the sole local branch and zero stashes. One
-confirmation covers the listed actions, including stale origin tracking refs.
-Recovery backups are verified before removal.
+`git-tidy` automatically audits the whole repository read-only, including
+isolated remote verification, stale tracking-ref planning, legacy inventory,
+line-ending/mode blocker checks, and private ignored-path inspection. After
+showing the full audit, it interviews you item by item on every non-clean or
+non-default finding until each item is either cleaned up or accepted as okay.
 
-The audit covers remote refs, tags, ignored tracking, artifacts, large blobs,
-and maintenance. The final summary lists removals, retained work, and blockers.
-Active work and operational checkouts are preserved. Changing live remote
-branches requires an explicit request.
+It aims to leave the primary checkout clean on the verified default branch,
+with that branch as the sole local branch and zero stashes. Approved removals
+verify private recovery backups and revalidate exact OIDs before mutation.
+
+The audit covers branches, linked or prewarm worktrees, stashes, remote refs,
+missing or unconfigured remotes, live archive or orphan remote branches, tags,
+ignored tracking, artifacts, large blobs, and maintenance. The final summary
+lists cleaned-up items, accepted-as-okay items, and blockers. Live remote
+branch deletion requires explicit interview approval with protection proof and
+an expected-OID lease.
 
 Use `--dry-run` for a preview, `--depth metadata` for inventory, or
 `--depth review` for a bounded content review. Proof requires Node.js 22 or

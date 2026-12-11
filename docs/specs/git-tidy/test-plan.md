@@ -64,7 +64,7 @@ Windows, macOS, and Linux.
 | T26 | Leaves refs, reflogs, index, config, object IDs/count, worktrees, and status unchanged at every depth | safety integration | before/after repository snapshot |
 | T27 | `revalidate` emits a one-class guarded plan only when the remote baseline, selected and witness identities, and optional approved plan identity remain stable | integration | `test/hardening.test.mjs` stale OID and approval drift fixtures |
 | T28 | Any OID, selector, path, status, protection, PR, prerequisite, or witness drift emits no plan | integration/eval | drift matrix |
-| T29 | One explicit confirmation covers listed local cleanup and stale origin tracking refs after evidence is shown. New targets require confirmation | capability eval | cleanup scope stimuli |
+| T29 | Full read-only auto-audit runs without discovery stops, then item-by-item interview (with optional grouped confirmation for homogeneous proven-safe sets) resolves every finding as cleaned up or accepted as okay. New targets require confirmation | capability eval | cleanup scope and interview stimuli |
 | T29a | Tracking-ref pruning verifies a recovery bundle when commits would become unreachable and rejects drift or archive failure before deletion | integration | `test/tracking-prune.test.mjs` |
 | T30 | PR creation/merge and rebase/worktree operations hand off to established workflows | capability eval | specialist handoff stimuli |
 | T31 | Existing scopes, dry-run, depth modes, and HIGH/MEDIUM/LOW projection remain compatible | registration/eval | `test/registration.test.mjs` parity |
@@ -82,6 +82,7 @@ Windows, macOS, and Linux.
 | T44 | Emits stable `github-response-invalid` diagnostics with sanitized schema detail instead of the opaque string `TypeError` | unit | hostile GitHub schema matrix |
 | T45 | Normal cleanup revalidates and executes all safe actions, rechecks dependent branches, and preserves run artifacts under immutable timestamp plus `runId` names | registration/eval | cleanup completion and artifact persistence |
 | T46 | Leads with count buckets, translates internal outcomes into plain decisions, gives one concrete next action, keeps proof behind details, and orders dirty-worktree preservation safely | registration/eval | decision-first dashboard, active-work card, and dirty-worktree sequence |
+| T47 | Auto-audits blockers (CRLF/mode diffs, private ignored paths, remotes) read-only before interviewing item by item via `ask_user` until every finding is cleaned up or accepted as okay | registration/eval | auto-audit blocker and item-by-item interview stimuli |
 
 ## Scenario matrix
 

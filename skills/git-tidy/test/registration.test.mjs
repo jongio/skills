@@ -303,6 +303,8 @@ test("eval catalog covers every content-aware triage scenario", () => {
     "batches-large-git-clean-report",
     "identifies-cleanup-target-before-selection",
     "explains-reviewed-work-before-choice",
+    "auto-audits-blockers-before-interview",
+    "interviews-every-finding-until-resolved",
   ];
   assert.deepEqual(
     stimuli.map(({ name }) => name),
@@ -314,20 +316,41 @@ test("eval catalog covers every content-aware triage scenario", () => {
     stimuli.find(({ name }) => name === "preserves-ancient-unique-stash").body,
     /Age changes priority only and cannot prove preservation/,
   );
-  assert.match(skillDoc, /Show the report and confirm once/);
-  assert.match(skillDoc, /Show the preservation evidence for every proposed\s+removal/);
-  assert.match(skillDoc, /Ask once to approve the listed\s+plan or keep everything/);
-  assert.match(skillDoc, /If declined, unanswered, report-only, or there are\s+no eligible actions, finish with the report/);
-  assert.match(skillDoc, /approved worktree removals and checkout transitions\. Recheck their dependent\s+branches, delete exact approved refs/);
-  assert.match(approvalFlow, /New targets or changed evidence require fresh confirmation/);
-  assert.match(skillDoc, /stale origin tracking refs[\s\S]*by default under \x60all\x60/);
-  assert.match(approvalFlow, /same report and confirmation as local branches/);
+  assert.match(skillDoc, /Auto-audit everything \(read-only\)/);
+  assert.match(skillDoc, /without\s+stopping to ask during discovery/);
+  assert.match(skillDoc, /line-ending-only \(CRLF\/LF\) or file-mode-only diffs/);
+  assert.match(skillDoc, /reproducible build caches or outputs from unique local data/);
+  assert.match(skillDoc, /Show the full audit and interview item by item/);
+  assert.match(skillDoc, /ask_user/);
+  assert.match(skillDoc, /\*\*cleaned up\*\*[\s\S]*\*\*accepted as okay\*\*/);
+  assert.match(skillDoc, /merged or diverged local branches/);
+  assert.match(skillDoc, /linked or prewarm worktrees/);
+  assert.match(skillDoc, /missing or unconfigured remotes/);
+  assert.match(skillDoc, /live archive or\s+orphan remote branches/);
+  assert.match(skillDoc, /git update-ref --no-deref -d <ref> <oid>/);
+  assert.match(skillDoc, /--force-with-lease/);
+  assert.match(skillDoc, /approved worktree removals and checkout\s+transitions\. Recheck their dependent branches, delete exact approved refs/);
+  assert.match(approvalFlow, /## Item-by-item interview/);
+  assert.match(approvalFlow, /New targets or changed evidence require fresh interview and confirmation/);
+  assert.match(skillDoc, /stale origin tracking refs[\s\S]*by default|Under `all`, and when `remote` is explicitly selected,[\s\S]*stale origin tracking refs/);
+  assert.match(approvalFlow, /Plan stale origin tracking refs automatically during the read-only audit/);
   assert.match(approvalFlow, /verifies all listed tips, complete history,\s+and the pack checksum/);
+  assert.match(approvalFlow, /--force-with-lease=<ref>:<oid>/);
   assert.match(skillDoc, /dry run performed only analysis/);
   assert.match(approvalFlow, /approvedPlan[\s\S]*approvalRevalidated: true/);
   assert.match(approvalFlow, /Unverified local data keeps the worktree\s+blocked/);
   assert.match(skillDoc, /git-tidy-<generatedAt-compact>-<runId-first-12>\.json/);
   assert.match(skillDoc, /Never overwrite a prior run/);
+  for (const [label, text] of [
+    ["SKILL.md", skillDoc],
+    ["README.md", skillReadme],
+    ["approval-flow.md", approvalFlow],
+    ["command-recipes.md", commandRecipes],
+    ["eval.yaml", evalSpec],
+    ["site entry", siteEntry],
+  ]) {
+    assert.doesNotMatch(text, /[\u2013\u2014]/, `${label} must use ASCII punctuation`);
+  }
 });
 
 test("every stimulus has the complete grader shape", () => {

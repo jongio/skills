@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.7.1"
+      "version": "2.7.2"
     },
     {
       "name": "statuslines",
@@ -78,7 +78,7 @@
       "name": "git-tidy",
       "source": "./skills/git-tidy",
       "description": "Content-aware Git work triage across local and remote branches, worktrees, stashes, remote refs, tags, remotes, merge and rebase artifacts, ignored-but-tracked files, large history blobs, and maintenance. Leads with plain decisions and concrete actions while exact proof stays available on demand; analysis and revalidation are read-only, coverage gaps fail closed, and every action requires separate explicit approval or an established handoff.",
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "name": "test-doctor",
