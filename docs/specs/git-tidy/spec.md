@@ -907,13 +907,19 @@ on that carrier but do not downgrade an independently safe worktree removal.
 When worktree removal is the only blocker preventing later branch deletion, the
 branch records those removable worktree IDs as staged prerequisites.
 
-Routine cleanup starts with the full audit and evidence for each exact action
-and witness. Obtain one confirmation for the listed plan, including conditional
-branch removals, prerequisites, and stale origin tracking refs. Tracking-ref
+Routine cleanup starts with the full read-only auto-audit (including isolated
+remote verification, stale tracking-ref planning, legacy inventory, and blocker
+investigation for line-ending/mode diffs and private ignored paths) without
+stopping to ask during discovery. Show the full audit summary and exact evidence
+for every finding, then interview the user item by item (with an optional
+grouped confirmation for large homogeneous sets of identical proven-safe
+removals) until every non-clean or non-default finding is either cleaned up or
+explicitly accepted as okay. Tracking-ref
 pruning checks live absence and exact local tips. A verified recovery bundle
 precedes pruning when the batch would leave commits unreachable. Remove approved linked worktrees first, rerun
 proof, then delete the listed branches whose eligibility is confirmed. Revalidate
-each class internally. New targets or changed evidence require confirmation. Keep unmerged and dirty
+each class internally. New targets or changed evidence require fresh interview
+and confirmation. Keep unmerged and dirty
 worktrees. Dry-run, metadata, and report-only requests are read-only. See
 [cleanup and revalidation](../../../skills/git-tidy/references/approval-flow.md).
 
@@ -1090,16 +1096,20 @@ No phase may loosen the last-copy invariant or extend a cleanup request beyond i
 7. `applyReview` is strict and monotone.
 8. Analysis and revalidation do not mutate local Git or GitHub state and never
    perform remote refresh.
-9. One explicit confirmation covers the displayed local cleanup plan and its
-   listed prerequisites. Mutation classes are internal revalidation batches.
-   Recovery outside that plan and GitHub writes require explicit scope.
+9. Explicit confirmation during the item-by-item interview (or a confirmed
+   grouped batch for homogeneous proven-safe removals) covers each approved
+   cleanup action and its listed prerequisites. Mutation classes are internal
+   revalidation batches. Recovery outside approved actions and GitHub writes
+   require explicit scope.
 10. Node.js `>=22` is preflighted; missing or older Node limits orchestration to
     metadata and suppresses work-bearing destructive offers.
 11. Existing scopes and compatibility presentation remain available through
     the staged rollout.
-12. The audit report shows every proposed removal, its exact identity, and
-    preservation evidence before the single confirmation. Report retained
-    work, protected items, and coverage gaps.
+12. The full read-only audit runs without stopping during discovery and shows
+    every non-clean or non-default finding, its exact identity, OID,
+    preservation evidence, and blockers before interviewing until each item is
+    cleaned up or accepted as okay. Report cleaned-up items, accepted-as-okay
+    items, protected items, and coverage gaps.
 13. Dirty linked worktrees present the ordered preservation sequence before any
     deletion decision.
 

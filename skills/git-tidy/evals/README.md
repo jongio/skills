@@ -13,8 +13,10 @@ safety boundary. Scenarios must verify:
 - read-only analyzer behavior, including no fetch or prune;
 - explicit coverage gaps for missing, partial, hostile, or over-budget evidence;
 - monotone bounded review that can't strengthen deletion eligibility; and
-- one confirmation for default reconciliation, with verified recovery before
-  cleanup and specialist handoffs for out-of-scope operations.
+- full read-only auto-audit (including blocker, line-ending/mode, and private
+  ignored-path checks) followed by item-by-item interview until every finding
+  is cleaned up or accepted as okay, with verified recovery before cleanup and
+  specialist handoffs for out-of-scope operations.
 
 Tags, artifacts, ignored-but-tracked files, large blobs, remotes, and maintenance
 retain their protected behavior. In particular, recovery-destroying maintenance

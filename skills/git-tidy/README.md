@@ -1,19 +1,26 @@
 # git-tidy
 
-Run `git-tidy` to audit the whole repository, review the evidence, and confirm
-the listed cleanup in the same run. Use `--dry-run` to preview or `--depth metadata` for inventory only.
+Run `git-tidy` to auto-audit the whole repository read-only, then interview
+item by item on every non-clean or non-default finding until each item is
+cleaned up or accepted as okay. Use `--dry-run` to preview or `--depth metadata`
+for inventory only.
 
-The audit includes branches, all registered worktrees, stashes, remote refs,
-tags, artifacts, ignored tracking, large blobs, and maintenance health. It uses
-typed legacy inventory, records coverage gaps, and saves a run-specific JSON
-artifact when session storage is available.
+The audit runs read-only without stopping during discovery. It covers branches,
+all registered worktrees, stashes, remote refs, tags, artifacts, ignored
+tracking, large blobs, and maintenance health, plus line-ending/file-mode
+blocker checks and private ignored-path inspection. It uses typed legacy
+inventory, records coverage gaps, and saves a run-specific JSON artifact when
+session storage is available.
 
 Cleanup aims for a clean primary checkout on the verified default branch,
-that branch as the sole local branch, and zero stashes. One confirmation
-covers the listed targets and prerequisites, including stale origin tracking
-refs. The plan verifies private backups before removing or overwriting work,
-and revalidates each target before acting. The final audit reports progress
-toward the target and the reason for each retained item.
+that branch as the sole local branch, and zero stashes. After showing the full
+audit, `git-tidy` interviews through every finding (merged or diverged local
+branches, linked or prewarm worktrees, stashes, stale origin tracking refs,
+missing or unconfigured remotes, and live archive or orphan remote branches)
+until each item is explicitly cleaned up or accepted as okay. Private recovery
+backups are verified before removing or overwriting work, and each approved
+target is revalidated before mutation. The final audit reports cleaned-up items,
+accepted-as-okay items, and remaining blockers.
 
 Exact ancestry and exact tree comparisons catch squash merges. Inactive work
 outside the default branch can be retired after approval and verified recovery.
