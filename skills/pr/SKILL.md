@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.3.1"
+  version: "1.3.2"
 ---
 
 # PR Workflow
@@ -44,6 +44,17 @@ support never blocks delivery.
    Reuse `ready` only for the same goal and exact proposed content. Verify its
    manifest against all staged, unstaged, and untracked paths, including Git
    modes, entry types, and object IDs. Otherwise run `ready` on the whole PR.
+   Check baseline proportionality before committing or publishing: default to
+   code and tests as simple as possible while meeting all requirements, and
+   compare the PR's production and test diff size (from merge-base) against
+   comparable sibling code and the user's goal. When a PR adds new source files
+   or scripts or carries a large initial footprint (for example >200 net
+   production lines, >2x a comparable sibling implementation, or repetitive
+   test-fixture bloat) without matching `go` + `gut-check` evidence, run
+   `gut-check` when installed (or a direct baseline proportionality check) and
+   require a whole-diff simplification and design review (`rubber-duck` or an
+   equivalent read-only reviewer) to flag uncalled CLI parsers, redundant
+   builders, and repetitive test boilerplate before publishing.
    Doc-only edits invalidate the readiness manifest, so refresh `ready` and any
    affected doc checks without repeating unchanged code review or unrelated
    tests. Only `READY` passes. Fix confirmed in-scope defects and recheck; stop

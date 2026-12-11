@@ -48,6 +48,26 @@ See [the research basis](../README.md#research-basis).
 - When adding a new enum variant, flag or rendered section, were all consumers,
   inline doc comments and model-facing prompt/schema descriptions updated?
 
+## Baseline proportionality and simplification
+
+Default to code and tests as simple as possible while meeting all requirements:
+
+- How do total production and test sizes compare to comparable sibling scripts,
+  workflows, or modules in the repository for the user's stated goal? If the
+  change is far larger (for example >2x a comparable sibling), what concrete
+  requirement justifies the extra code?
+- Are there CLI flag parsers, options, or configuration paths that no real
+  workflow or documented caller uses (even when wired through `main()` or
+  exercised by tests)?
+- Are there multiple formatting, rendering, Markdown, title, or summary
+  builders that duplicate logic and can collapse into one canonical builder?
+- Are test files bloated with repeated copy-pasted fixture objects or setup
+  boilerplate that can be replaced by a compact shared fixture helper or
+  table-driven cases without losing any behavioral assertions?
+- What can be safely simplified or deleted while keeping every reliability
+  guarantee intact? Challenge unnecessary complexity instead of defaulting to
+  adding more defensive code.
+
 ## State and failure
 
 - What happens before, during and after a failure, and on a second invocation?

@@ -60,6 +60,12 @@ test("checklist preserves independent evidence rather than blanket style rules",
   assert.match(reference, /XPlat Code Coverage/);
   assert.match(reference, /Unknown must not become false, not-sent, or available/);
   assert.match(reference, /Coverage locates candidates; it does not prove an outcome/);
+  assert.match(reference, /Default to tests as simple as possible while meeting all requirements/);
+  assert.match(reference, /repetitive copy-pasted fixture\s+objects or setup boilerplate/);
+  assert.match(reference, /flag unused paths for removal instead of padding the test suite/);
+  assert.match(skill, /repetitive copy-pasted fixture bloat/);
+  assert.match(skill, /Keep tests as simple\s+as possible while meeting all requirements/);
+  assert.match(skill, /flag dead or speculative production branches/);
   assert.match(skill, /Skip this for read-only changes/);
 });
 

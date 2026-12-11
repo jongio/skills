@@ -9,7 +9,7 @@ description: >-
   upgrades (use deps-doctor), community health files (use repo-ready), or a
   source-code security review.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Test Doctor
@@ -102,7 +102,7 @@ applicable. Keep observed defects separate from suspected risks.
 | Correctness | Do assertions prove the intended behavior and fail for a credible regression? |
 | Coverage | Material branches, boundaries, failure paths, and cross-module contracts; configured gates and exclusions. |
 | Reliability | Async completion, state restoration, cleanup, clocks, randomness, external services, and order dependence. |
-| Maintenance | Redundant tests, brittle snapshots, implementation coupling, misleading names, focused/skipped tests, slow setup. |
+| Maintenance | Redundant tests, repetitive copy-pasted fixture bloat, brittle snapshots, implementation coupling, misleading names, focused/skipped tests, slow setup. |
 | Compatibility | Installed test tools, actual deprecated APIs, incompatible configuration, and relevant support status. |
 | Runtime | Existing E2E results and observable behavior of important browser-facing journeys, when applicable. |
 
@@ -157,7 +157,12 @@ In fix mode, work through material findings in small coherent batches:
 
 1. Establish the intended contract and study analogous tests.
 2. Add missing success, boundary, failure, or integration cases; strengthen
-   assertions that cannot catch the identified regression.
+   assertions that cannot catch the identified regression. Keep tests as simple
+   as possible while meeting all requirements: use compact shared fixture
+   helpers or table-driven cases instead of copy-pasting large fixtures, and
+   flag dead or speculative production branches (such as uncalled CLI flags or
+   redundant builders) for removal instead of padding coverage with bloated
+   tests.
 3. Fix isolation, cleanup, waits, or fixtures at their root cause. Preserve
    meaningful tests rather than deleting failures or adding retries.
 4. Run focused tests after each batch. For a regression, demonstrate failure

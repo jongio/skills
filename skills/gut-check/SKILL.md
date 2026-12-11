@@ -3,7 +3,7 @@ name: gut-check
 description: >-
   **WORKFLOW SKILL** - Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping. USE FOR: /gut-check, gut check, design sanity check, greenfield check, first principles check, slice value check, sunk cost check, should we build this, am I overthinking this. DO NOT USE FOR: line-by-line code review (use code-review), post-implementation readiness (use ready), security audits (use secops-doctor), end-to-end feature delivery (use go).
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Gut Check
@@ -40,18 +40,26 @@ Reversibility carry the highest weight.
    because code, branch commits, setup, or unshipped internal names already
    exist. Already-written branch work gets the same scrutiny; unshipped work
    carries near-zero external switching cost and must win on merit.
-6. **Simplicity, proportionality, YAGNI, and dependencies.** Prefer the
+6. **Simplicity, proportionality, YAGNI, and dependencies.** Default to code and
+   tests as simple as possible while meeting all requirements; prefer the
    simplest sound design for the real need. Flag speculative config, wrapper
    layers, premature abstractions, or new dependencies for small utilities
    while preserving justified separation of concerns and quality attributes.
-   Check PR proportionality and reviewability: flag when one PR bundles
-   separable concerns (such as bug prevention plus state migration or
-   auto-recovery) or builds heavy defensive machinery where narrowing a
-   precondition or splitting into two smaller PRs keeps the diff small and
-   human-reviewable. Before adding new CLI flags, output formats, or config
-   options, verify what sibling commands actually support and reject adding a
-   second speculative format or option "just in case" without a confirmed
-   caller.
+   Benchmark planned or branch production and test size against comparable
+   sibling scripts, workflows, or modules and the user's goal: flag when a
+   proposal is far larger than a comparable sibling (for example >2x) without
+   a proportional requirement difference. Flag uncalled CLI flag parsers (such
+   as parsing flags for a workflow-only script configured through environment
+   variables or fixed arguments), redundant formatting or summary builders,
+   and repetitive copy-pasted test fixture boilerplate that can collapse into
+   compact shared helpers or table-driven cases. Check PR proportionality and
+   reviewability: flag when one PR bundles separable concerns (such as bug
+   prevention plus state migration or auto-recovery) or builds heavy defensive
+   machinery where narrowing a precondition or splitting into two smaller PRs
+   keeps the diff small and human-reviewable. Before adding new CLI flags,
+   output formats, or config options, verify what sibling commands actually
+   support and reject adding a second speculative format or option "just in
+   case" without a confirmed caller.
 7. **New-hire explainability and regret minimization.** Check whether a
    newcomer can understand why this lives here in under two minutes without a
    legacy backstory, and which choice is more likely to cause regret six months
@@ -68,7 +76,8 @@ Reversibility carry the highest weight.
 2. **Check the fast path.** For a localized, single-concern, easily reversible
    internal fix with no new public surface, no new CLI flags, output formats,
    or config options, no deferred primary UI, no bundled
-   migration/auto-recovery or review-round diff ballooning, and clear
+   migration/auto-recovery or review-round diff ballooning, no initial diff or
+   new script/workflow disproportionate to comparable sibling code, and clear
    real-world signal, run a brief check and return `PROCEED` without
    unnecessary friction.
 3. **Apply relevant lenses.** Anchor on Greenfield, Entry Point & User Fit, and
