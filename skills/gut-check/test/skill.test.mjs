@@ -34,6 +34,11 @@ test("lenses cover product/UX fit, deferred slices, signal quality, and first-pr
     "Real-world signal quality and false comfort",
     "Sunk-cost detector",
     "Simplicity, proportionality, YAGNI, and dependencies",
+    "Default to code and tests as simple as possible while meeting all requirements",
+    "Benchmark planned or branch production and test size against comparable sibling scripts, workflows, or modules and the user's goal",
+    "Flag uncalled CLI flag parsers",
+    "redundant formatting or summary builders",
+    "repetitive copy-pasted test fixture boilerplate",
     "Check PR proportionality and reviewability",
     "narrowing a precondition or splitting into two smaller PRs",
     "Before adding new CLI flags, output formats, or config options, verify what sibling commands actually support",
@@ -53,6 +58,7 @@ test("workflow supports fast path, decisive verdicts, and read-only safety", () 
   const normalized = skill.replace(/\s+/g, " ");
   assert.match(normalized, /fast path/i);
   assert.match(normalized, /no new CLI flags, output formats, or config options/);
+  assert.match(normalized, /no initial diff or new script\/workflow disproportionate to comparable sibling code/);
   assert.match(normalized, /On the fast path, skip the full template and return 2-3 lines only/);
   assert.match(normalized, /`PROCEED`/);
   assert.match(normalized, /`ASK_USER`/);

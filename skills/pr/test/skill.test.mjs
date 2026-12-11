@@ -127,8 +127,13 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /rebuilding `--expected-reviewers <csv>` from live `reviewRequests` plus prior human reviewers on every launch and relaunch/);
   assert.match(normalizedSkill, /relaunching on chunk timeouts, events, and after every feedback disposition/);
   assert.match(normalizedSkill, /Print visible progress updates and a timestamped PR status table in `assistant\.message\.content` \(outside `<thought>`\) on launch, relaunch, and every poll\/wait/);
+  assert.match(normalizedSkill, /Check baseline proportionality before committing or publishing: default to code and tests as simple as possible while meeting all requirements/);
+  assert.match(normalizedSkill, /whole-diff simplification and design review \(`rubber-duck` or an equivalent read-only reviewer\) to flag uncalled CLI parsers, redundant builders, and repetitive test boilerplate before publishing/);
   assert.match(normalizedSkill, /review-snowball circuit breaker/);
   assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
+  assert.match(normalizedMonitoring, /Baseline \(initial or pre-publication\) production or test footprint is disproportionate to comparable sibling code and the user's goal/);
+  assert.match(normalizedMonitoring, /Check baseline proportionality in Stage 2 \(Preflight\) before publication/);
+  assert.match(normalizedMonitoring, /simplification or deletion candidates \(speculative CLI parsers, redundant formatting or summary builders, and repetitive copy-pasted test fixture boilerplate\)/);
   assert.match(normalizedMonitoring, /Record the initial PR production vs\. test diff size at publication/);
   assert.match(normalizedMonitoring, /mark the baseline unknown rather than substituting the earliest commit/);
   assert.match(normalizedMonitoring, /from its merge-base with the base branch/);

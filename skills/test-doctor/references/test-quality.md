@@ -115,11 +115,19 @@ flake; several passes are evidence only about those attempts.
 
 ## What is unnecessary maintenance?
 
-Look for duplicate assertions of the same contract, giant incidental snapshots,
+Default to tests as simple as possible while meeting all requirements. Look for
+duplicate assertions of the same contract, repetitive copy-pasted fixture
+objects or setup boilerplate that inflate test volume without adding distinct
+behavioral coverage (prefer compact shared fixture helpers or table-driven
+inputs over repeating large inline fixtures), giant incidental snapshots,
 overly coupled internal-call checks, expensive duplicated setup, test-only
-production seams, and focused/skipped cases. Preserve unique regression
-protection even when removing a test would leave coverage percentages unchanged.
-Do not rewrite valid tests simply to adopt parameterization or concurrency.
+production seams, and focused/skipped cases. Before adding tests solely to hit
+diff coverage on uncovered CLI flags, options, or redundant builders with no
+real production caller, check whether that production code is speculative and
+flag unused paths for removal instead of padding the test suite. Preserve
+unique regression protection even when removing a test would leave coverage
+percentages unchanged. Do not rewrite valid, concise tests simply to adopt
+parameterization or concurrency.
 
 ## Frontend and framework checks
 

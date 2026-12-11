@@ -77,6 +77,8 @@ test("idiomatic cleanup requires independent preservation evidence", () => {
   assert.match(skill, /Idiomatic means appropriate for the actual language\/framework version/);
   assert.match(skill, /Fowler\s+code smells/);
   assert.match(skill, /AI anti-slop/);
+  assert.match(skill, /repetitive test fixture boilerplate/);
+  assert.match(skill, /duplicate formatting or\s+summary builders, repetitive copy-pasted test fixtures/);
   assert.match(skill, /N\+1 queries, sync I\/O in\s+hot paths/);
   assert.match(skill, /\[Refactor L3\]/);
   assert.match(skill, /Similar syntax is not proof of equivalent\s+behavior/);

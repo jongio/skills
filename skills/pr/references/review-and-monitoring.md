@@ -13,9 +13,14 @@ cross-model review that may not edit or run commands; your own reread does not
 count. Pass an explicit architecture/ownership lens: canonical state and reader
 consistency, layer boundaries, owner metadata/provenance versus hardcoded
 bare-name lists, workspace safety/domain primitive reuse, cross-module or
-inverted predicate duplication, active/pending experiment-arm isolation, and
-doc-comment or model-facing prompt sweeps for new variants. Critically assess
-suggestions and verify confirmed fixes.
+inverted predicate duplication, active/pending experiment-arm isolation,
+doc-comment or model-facing prompt sweeps for new variants, baseline
+proportionality against comparable sibling implementations and the user's goal,
+and simplification or deletion candidates (speculative CLI parsers, redundant
+formatting or summary builders, and repetitive copy-pasted test fixture
+boilerplate) so reviewers default to code and tests as simple as possible while
+meeting all requirements instead of only asking for edge-case hardening.
+Critically assess suggestions and verify confirmed fixes.
 
 ## Reviewer requests
 
@@ -128,18 +133,26 @@ supported behavior or architecture.
 
 ### Review-snowball and diff-size circuit breaker
 
+Default to code and tests as simple as possible while meeting all requirements.
 Automated reviewers optimize for theoretical edge cases in isolation and can
-repeatedly flag code introduced by prior review-fix commits. Record the initial
-PR production vs. test diff size at publication (measured from the merge-base
-with the base branch); on resume, recover that original publication snapshot
-when available, or mark the baseline unknown rather than substituting the
-earliest commit. Before every review-fix commit, measure the cumulative
-production vs. test diff for the actual review target from its merge-base with
-the base branch (`git diff --numstat <merge-base>` plus in-scope untracked
-files for working-tree targets, or `git diff --cached --numstat <merge-base>`
-with no untracked files for staged targets). **Stop and reassess** instead of
-adding more compensating machinery when any trigger fires:
+repeatedly flag code introduced by prior review-fix commits, while an initially
+over-engineered PR can bypass growth-only multipliers (`2x` an already-bloated
+baseline). Check baseline proportionality in Stage 2 (Preflight) before publication.
+Record the initial PR production vs. test diff size at publication (measured
+from the merge-base with the base branch); on resume, recover that original publication snapshot when available, or mark the baseline
+unknown rather than substituting the earliest commit. Before every review-fix
+commit, measure the cumulative production vs. test diff for the actual review
+target from its merge-base with the base branch (`git diff --numstat
+<merge-base>` plus in-scope untracked files for working-tree targets, or
+`git diff --cached --numstat <merge-base>` with no untracked files for staged
+targets). **Stop and reassess** instead of adding more compensating machinery
+when any trigger fires:
 
+- Baseline (initial or pre-publication) production or test footprint is
+  disproportionate to comparable sibling code and the user's goal (for example
+  a new script or workflow far larger than ~2x a comparable sibling without
+  proportional requirements, uncalled CLI flag parsers, redundant builders, or
+  repetitive copy-pasted test fixtures that dwarf concise equivalent coverage).
 - Automated review-fix rounds on the same PR exceed **2 rounds**, or new
   findings keep targeting defensive code added by earlier review fixes.
 - Cumulative production diff grows past **2x the initial PR production diff**

@@ -93,6 +93,18 @@ test("design checklist, quality guide, and second look cover architecture, reuse
   assert.match(skill, /merge-base with the base branch/);
   assert.match(skill, /with no untracked files for `\/ready staged`/);
   assert.match(skill, /cumulative PR reviewability and growth across review rounds/);
+  assert.match(skill, /Default to code as simple as possible while meeting all requirements/);
+  assert.match(skill, /baseline proportionality against comparable sibling implementations and the user's goal/);
+  assert.match(skill, /speculative or uncalled CLI flag parsers \(even when wired through `main\(\)`/);
+  assert.match(skill, /redundant formatting, Markdown, or summary builders/);
+  assert.match(skill, /flag repetitive copy-pasted test fixtures or setup boilerplate/);
+  assert.match(skill, /explicitly call out code or test boilerplate that can be simplified or deleted, balancing edge-case hardening against unnecessary complexity/);
+  assert.match(quality, /## Baseline proportionality and simplification/);
+  assert.match(quality, /Default to code and tests as simple as possible while meeting all requirements/);
+  assert.match(quality, /CLI flag parsers, options, or configuration paths that no real workflow or documented caller uses/);
+  assert.match(quality, /formatting, rendering, Markdown, title, or summary builders that duplicate logic/);
+  assert.match(quality, /test files bloated with repeated copy-pasted fixture objects or setup boilerplate/);
+  assert.match(quality, /What can be safely simplified or deleted while keeping every reliability guarantee intact/);
   assert.match(skill, /newly added classes, helpers, or public exports whose only callers are tests \(unless explicitly required as part of the public API contract\)/);
   assert.match(skill, /Do not reuse a hunk-only bug review for multi-module, safety-boundary, or experiment-gated changes/);
   assert.match(skill, /Whenever a PR adds new source files, new public exports, or a material production diff \(for example >200 net production lines\), require a whole-diff design\/architecture `rubber-duck` pass \(or an equivalent read-only whole-diff design review\) even when local `code-review` ran/);

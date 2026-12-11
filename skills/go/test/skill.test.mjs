@@ -65,6 +65,8 @@ test("review covers scope, lifecycle, fail-closed effects, and targeted follow-u
     "architecture/ownership lens", "canonical state", "layer boundaries",
     "workspace safety/domain primitive reuse", "experiment-arm isolation",
     "drift from the approved entry point, UX, or public surface",
+    "baseline proportionality against comparable sibling code and the user's goal",
+    "simplification or deletion candidates (uncalled CLI parsers, redundant formatting or summary builders, and repetitive test fixture bloat)",
     "new source files, new public exports, or a material production diff (for example >200 net production lines)",
     "whole-diff design/architecture `rubber-duck` pass (or an equivalent read-only whole-diff design review) even when local `code-review` ran",
     "a bug-focused `code-review` or hunk-only second look cannot waive whole-PR design review",
@@ -84,8 +86,10 @@ test("pre-code design gate runs gut-check and conditional plan-time rubber-duck 
     "missing or deferred UI or upstream prerequisite",
     "real-world signal quality",
     "reversibility/public API debt",
+    "the comparable sibling baseline (size, configuration style, and test shape)",
     "bundles separable concerns (such as bug prevention plus state migration or auto-recovery)",
-    "expected production diff footprint",
+    "expected production diff footprint (plus expected test footprint compared against comparable sibling code)",
+    "Justify or trim any planned footprint that far exceeds comparable siblings",
     "Do not skip `gut-check` when commits already exist on the branch",
     "sunk-cost bias",
     "read-only cross-model plan review (such as `rubber-duck` or an equivalent read-only reviewer",
@@ -106,6 +110,9 @@ test("discovery and implementation enforce workspace reuse, layer boundaries, ex
   assert.match(workflow, /layer dependency direction/);
   assert.match(workflow, /experiment or feature-flag definitions/);
   assert.match(workflow, /Before adding new CLI flags, output formats, or config options, verify what sibling commands actually support and reject adding a second speculative format or option "just in case" without a confirmed caller/);
+  assert.match(workflow, /Inspect comparable sibling scripts, workflows, modules, and tests to establish a baseline for expected size, configuration style/);
+  assert.match(workflow, /Default to code and tests as simple as possible while meeting all requirements/);
+  assert.match(workflow, /Avoid uncalled CLI flag parsers, duplicate formatting or summary builders, and repetitive copy-pasted test fixtures/);
   assert.match(workflow, /prefer extending an existing struct\/hook or adding an internal workspace dependency over parallel side tables, hardcoded name allowlists, or hand-rolled safety checks/);
   assert.match(workflow, /sweep all consumers, inline doc comments, and model-facing prompt text/);
 });

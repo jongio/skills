@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.3.1"
+  version: "1.3.2"
 ---
 
 # Go
@@ -55,7 +55,10 @@ stop and say which step and why.
    defaults, control branches, or flag-gated paths. Before adding new CLI flags,
    output formats, or config options, verify what sibling commands actually
    support and reject adding a second speculative format or option "just in
-   case" without a confirmed caller. If the branch already has
+   case" without a confirmed caller. Inspect comparable sibling scripts,
+   workflows, modules, and tests to establish a baseline for expected size,
+   configuration style (such as environment variables versus CLI flags), and
+   abstraction depth before designing new code. If the branch already has
    an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is
    off before tests or edits; stop if it stays on.
@@ -67,7 +70,8 @@ stop and say which step and why.
    surface to users?"), entry-point fit, any missing or deferred UI or upstream
    prerequisite, expected real-world signal quality (such as
    `unlinked`/`unknown` states or false-confidence labels),
-   reversibility/public API debt, and whether the plan bundles separable
+   reversibility/public API debt, the comparable sibling baseline (size,
+   configuration style, and test shape), and whether the plan bundles separable
    concerns (such as bug prevention plus state migration or auto-recovery) that
    belong in separate PRs or narrower preconditions. Do not skip `gut-check`
    when commits already exist on the branch; judge them on merit without
@@ -85,13 +89,17 @@ stop and say which step and why.
    running `test-doctor` or editing code. Outside the bootstrap exception, if
    `gut-check` is unavailable, stop and report the install command
    (`npx skills add jongio/skills --skill gut-check`). After the design gate
-   clears, state a short plan, expected production diff footprint, and
-   acceptance criteria in visible `assistant.message.content`. Run
+   clears, state a short plan, expected production diff footprint (plus
+   expected test footprint compared against comparable sibling code), and
+   acceptance criteria in visible `assistant.message.content`. Justify or trim
+   any planned footprint that far exceeds comparable siblings or adds uncalled
+   CLI parsers or redundant builders. Run
    `test-doctor fix` on the affected scope.
    Establish a baseline, add focused regression tests, and run only relevant
    tests before final verification. A local check cannot prove cross-host
    behavior; report missing host evidence.
-3. **Implement and verify.** Make the smallest complete change with canonical
+3. **Implement and verify.** Default to code and tests as simple as possible
+   while meeting all requirements. Make the smallest complete change with canonical
    ownership: prefer extending an existing struct/hook or adding an internal
    workspace dependency over parallel side tables, hardcoded name allowlists,
    or hand-rolled safety checks. Reuse existing helpers and conventions. Do not
@@ -101,7 +109,10 @@ stop and say which step and why.
    retries, and recovery. Justify intended differences between entry points and
    disclose capability gaps. When adding an enum variant, flag, or rendered
    section, sweep all consumers, inline doc comments, and model-facing prompt
-   text. Run focused checks and finish the scoped Test Doctor assessment.
+   text. Avoid uncalled CLI flag parsers, duplicate formatting or summary
+   builders, and repetitive copy-pasted test fixtures; prefer compact shared
+   fixture helpers or table-driven tests that preserve behavioral coverage.
+   Run focused checks and finish the scoped Test Doctor assessment.
 4. **Review.** Check scope, regressions, duplication, call contracts, lifecycle
    symmetry, and fail-closed mutations. For external effects or single-use
    reservations, verify reachable outcome paths; keep unknown outcomes unknown.
@@ -112,8 +123,12 @@ stop and say which step and why.
    canonical state and reader consistency, layer boundaries, owner metadata and
    provenance versus bare-name lists, workspace safety/domain primitive reuse,
    cross-module or inverted predicate duplication, active/pending
-   experiment-arm isolation, and drift from the approved entry point, UX, or
-   public surface. Whenever a PR adds new source files, new public exports, or
+   experiment-arm isolation, drift from the approved entry point, UX, or
+   public surface, baseline proportionality against comparable sibling code and
+   the user's goal, and simplification or deletion candidates (uncalled CLI
+   parsers, redundant formatting or summary builders, and repetitive test
+   fixture bloat) so reviewers challenge unnecessary complexity alongside
+   edge-case correctness. Whenever a PR adds new source files, new public exports, or
    a material production diff (for example >200 net production lines), require
    a whole-diff design/architecture `rubber-duck` pass (or an equivalent
    read-only whole-diff design review) even when local `code-review` ran; a

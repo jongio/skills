@@ -7,7 +7,7 @@ description: >-
   DO NOT USE FOR: product changes, bug fixes, dependency upgrades (use deps-doctor),
   security reviews, formatting-only passes, or unapproved implementation.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Refactor
@@ -37,7 +37,7 @@ An assessment choice is not implementation or merge authorization.
 
 | Level | Allowed scope and examples | Required approval and evidence |
 | --- | --- | --- |
-| 1. Small wins | Local mechanical cleanup: redundant setup, equivalent expressions, identical test registration, modern language idioms, AI anti-slop cleanup | One coherent batch; independent equivalence checks and unchanged scenarios/assertions |
+| 1. Small wins | Local mechanical cleanup: redundant setup, repetitive test fixture boilerplate, equivalent expressions, identical test registration, modern language idioms, AI anti-slop cleanup | One coherent batch; independent equivalence checks and unchanged scenarios/assertions |
 | 2. Local restructuring | Within one module: extract a cohesive helper, consolidate equivalent internal logic, simplify branching, resolve Fowler code smells (bloaters, couplers, change preventers) and code-level perf anti-patterns (O(n²), N+1 queries, sync I/O in hot paths) | Specific transformation and module; characterization tests and caller/contract checks |
 | 3. Cross-module restructuring | Across a named subsystem: move responsibilities, consolidate implementations, revise internal interfaces and callers (file deduplicated `[Refactor L3]` issues in automated fleet mode) | Specific design, affected callers, compatibility evidence, staged plan and rollback |
 
@@ -76,7 +76,8 @@ No speculative generalized abstraction, mass formatting, or arbitrary large-file
 Idiomatic means appropriate for the actual language/framework version and local
 conventions, not a stylistic preference. Screen for modern language idioms, Fowler
 code smells (bloaters, couplers, change preventers), AI anti-slop convergence patterns
-(redundant wrapper abstractions, dead pass-through layers, restating comments), and
+(redundant wrapper abstractions, dead pass-through layers, duplicate formatting or
+summary builders, repetitive copy-pasted test fixtures, restating comments), and
 code-level performance anti-patterns (`O(n^2)` nested scans, N+1 queries, sync I/O in
 hot paths). Similar syntax is not proof of equivalent behavior. If a candidate needs a product decision, park it outside this batch.
 Zero candidates is better than forcing a cleanup.
