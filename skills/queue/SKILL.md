@@ -24,7 +24,11 @@ spawning isolated sessions that collide on shared files.
    Extract one crisp queue record from the user's message (split compound
    requests into separate items when they target unrelated surfaces or
    deliverables):
-   - `id`: short sequential identifier (for example `Q-01`, `Q-02`)
+   - `id`: allocated centrally as the next sequential ID (for example `Q-01`,
+     `Q-02`) by the coordinating Project primary (or local standalone store);
+     from a child session or external chat, omit the canonical `Q-##` ID and
+     send a session-scoped `request_token` (for example `<session-prefix>-1`)
+     so the primary allocates and acknowledges the final ID without collisions
    - `title`: concise action phrase
    - `kind`: `bug`, `feature`, `ux`, `arch`, or `ratchet`
    - `priority`: `P0`, `P1`, or `P2` (default `P1` unless urgency is stated)
@@ -52,9 +56,11 @@ spawning isolated sessions that collide on shared files.
      overlap exists, and the user asked to start immediately, let `manager`
      dispatch it; otherwise keep it queued in wave order.
    - **Inside a child session (`dev`, `architect`) or external chat:** Do not
-     spawn an uncoordinated side worktree. Send a compact `QUEUE-ADD:`
-     message via `send_session_message` to the coordinating Project primary
-     with the normalized fields above so the coordinator schedules it cleanly.
+     spawn an uncoordinated side worktree or allocate a shared `Q-##` ID. Send
+     a compact `QUEUE-ADD:` message via `send_session_message` to the
+     coordinating Project primary carrying a session-scoped `request_token`
+     plus the normalized fields above so the primary allocates the canonical
+     ID and schedules it cleanly.
    - **Outside a Project (plain CLI):** Record the item in the local session
      SQLite `project_queue` table (when `sql` is available) or return the
      structured queue entry in text without modifying application code.
