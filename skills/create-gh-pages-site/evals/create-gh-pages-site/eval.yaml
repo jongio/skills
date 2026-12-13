@@ -12,16 +12,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    skill-invocation: 0.24
-    tool-calls: 0.24
-    prompt: 0.28
-    file-exists: 0.08
-    file-contains: 0.08
-    file-not-contains: 0.08
-  threshold: 0.8
-
 # Grader `path` globs use the shape
 # `{,!(node_modules)/}{,!(node_modules)/}{,!(node_modules)/}<file>` instead of a
 # plain `**/<file>`. `**` descends into `node_modules`, so a vendored dependency

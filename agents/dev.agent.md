@@ -16,6 +16,7 @@ Instructions from the user and repository (`AGENTS.md`, `CLAUDE.md`, repo config
    - End-to-end feature or fix delivery (plan, implement, verify, PR, merge): invoke `go`.
    - Preparing, submitting, monitoring, fixing review feedback on, or merging a PR: invoke `pr`.
    - Checking whether changes are ready to commit or open a PR: invoke `ready`.
+   - Quickly adding a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue (`queue`) or configuring Project coordination and delivery mode (`project-setup`): invoke that matching skill.
    - Auditing or repairing tests (`test-doctor`), checking docs (`doc-doctor`), updating dependencies (`deps-doctor`), diagnosing CI (`ci-doctor`), security audits (`secops-doctor`), cleaning up Git branches/worktrees/stashes (`git-tidy`), planning refactors (`refactor`), release work (`release-doctor`), backlog triage (`backlog-groom`), or interactive diff review (`diff`): invoke that matching skill.
    - If another installed skill clearly matches the user's request, invoke it.
 3. **Do not over-trigger.** For a plain question, explanation, or small direct local edit with no delivery, PR, readiness, or specialist audit request, do not invoke `go`, `pr`, or unrelated workflow skills. Handle the request directly with the smallest correct change and verify it.

@@ -77,22 +77,18 @@ test("dev agent and its evals use ASCII punctuation and no workstation paths", (
   }
 });
 
-test("dev eval specs parse without YAML aliases and keep decisive, uniquely named guards", async () => {
+test("dev eval specs parse without YAML aliases and keep must-pass, uniquely named guards", async () => {
   for (const specPath of [evalFile, comparisonFile]) {
     const raw = readFileSync(specPath, "utf8");
     const parsed = parse(raw, { maxAliasCount: 0 });
     assert.ok(parsed.stimuli.length >= 6);
+    assert.equal(parsed.scoring, undefined, `${specPath}: omit deprecated scoring block`);
     const loaded = await loadEvalSpec(specPath);
     assert.equal(loaded.stimuli.length, parsed.stimuli.length);
-
-    const { weights, threshold } = loaded.scoring;
-    const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-    assert.ok(Math.abs(total - 1) < 1e-9, `${specPath}: weights sum to ${total}`);
 
     const names = new Set();
     for (const stimulus of loaded.stimuli) {
       const presentTypes = new Set(stimulus.graders.map((g) => g.type));
-      const activeSum = [...presentTypes].reduce((sum, t) => sum + (weights[t] ?? 0), 0);
       for (const grader of stimulus.graders) {
         assert.ok(!names.has(grader.name), `${specPath}: duplicate grader name ${grader.name}`);
         names.add(grader.name);
@@ -102,11 +98,10 @@ test("dev eval specs parse without YAML aliases and keep decisive, uniquely name
             grader.name.startsWith(grader.type),
             `${specPath}: ${grader.name} must start with ${grader.type}`,
           );
-          const countOfType = stimulus.graders.filter((g) => g.type === grader.type).length;
-          const penalty = (weights[grader.type] / activeSum) / countOfType;
-          assert.ok(
-            1 - penalty < threshold,
-            `${specPath}: failing ${grader.name} alone must drop score below ${threshold} (got ${(1 - penalty).toFixed(3)})`,
+          assert.notEqual(
+            grader.must_pass,
+            false,
+            `${specPath}: mandatory guard ${grader.name} must remain must_pass`,
           );
         }
       }
@@ -282,7 +277,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
   const parentGuards = spec.stimuli.flatMap((s) =>
     s.graders.filter((g) => g.type === "tool-calls" && g.scope === "parent"),
   );
-  assert.equal(parentGuards.length, 8);
+  assert.equal(parentGuards.length, 9);
   for (const guard of parentGuards) {
     const disallowed = new RegExp(guard.config.disallowed[0].name);
     assert.equal(disallowed.test("task"), false, `${guard.name} must allow task`);
@@ -299,7 +294,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
         re: new RegExp(d.command),
       }))),
   );
-  assert.equal(patterns.length, 8);
+  assert.equal(patterns.length, 9);
   for (const { stimulus, re } of patterns) {
     assert.equal(re.test("git merge-base HEAD main"), false, `${stimulus} must allow git merge-base`);
     assert.equal(re.test("git status --short"), false, `${stimulus} must allow git status`);

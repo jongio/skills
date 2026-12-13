@@ -230,20 +230,8 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
   assert.equal((evalSpec.match(/type: tool-calls/g) ?? []).length, cases.length);
   assert.match(evalSpec, /\*\*No open issues\*\*[\s\S]*<details>[\s\S]*previously missed[\s\S]*<details>/);
   assert.match(evalSpec, /finding exists only in review R17/);
-  const weights = Object.fromEntries(
-    [...evalSpec.matchAll(/^    (prompt|diff-empty|skill-invocation|tool-calls): ([\d.]+)$/gm)]
-      .map(([, type, weight]) => [type, Number(weight)]),
-  );
-  assert.equal(Object.keys(weights).length, 4);
-  assert.ok(Math.abs(Object.values(weights).reduce((a, b) => a + b, 0) - 1) < 0.000001);
-  const threshold = Number(evalSpec.match(/^  threshold: ([\d.]+)$/m)[1]);
-  for (const requiredGrader of ["diff-empty", "skill-invocation", "tool-calls"]) {
-    const scoreWithoutRequired = 1 - weights[requiredGrader];
-    assert.ok(
-      scoreWithoutRequired < threshold,
-      `${requiredGrader} failure must prevent passing threshold`,
-    );
-  }
+  assert.doesNotMatch(evalSpec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(evalSpec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 });
 
 test("churn evals preserve new findings, final-head review, and diagnostic escalation", () => {

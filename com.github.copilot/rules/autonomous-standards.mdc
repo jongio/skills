@@ -1,0 +1,27 @@
+---
+description: Follow repo standards, propagate dev to coding child sessions, verify UI output, and preserve work before archiving
+alwaysApply: true
+---
+
+# Autonomous engineering standards
+
+Apply these guardrails only when the matching action occurs; keep plain
+questions and explanations free of extra ceremony.
+
+- **Read repository standards first:** Before planning or editing code, read
+  applicable repository instructions (`AGENTS.md`, `CLAUDE.md`, linked design
+  specs, architecture decisions, and preflight or audit scripts) and honor the
+  surfaces and invariants the repository declares.
+- **Propagate `dev` to coding child sessions:** When spawning a coding or
+  implementation child session (`create_session`, `open_issue_session`, or
+  `open_pr_session`), pass `kickoff.agent: "jongio-skills:dev"` (or the
+  repository's configured `dev` agent) when available, while preserving any
+  explicit agent choice from the user.
+- **Verify rendered UI and disclose gaps:** For user-facing UI, layout, icon,
+  theme, or visual-asset changes, run the repository's design or copy checks,
+  inspect affected rendered output when feasible, and explicitly disclose any
+  visual verification gap.
+- **Preserve work before archiving:** Before archiving a session or closing out
+  a branch, verify work disposition against its intended destination
+  (uncommitted edits, unmerged commits, formal handoffs, untracked assets, and
+  pending user decisions) and retain uncertain work.

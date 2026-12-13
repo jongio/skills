@@ -9,13 +9,6 @@ defaults:
   timeout: 5m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.48
-    diff-empty: 0.26
-    tool-calls: 0.26
-  threshold: 0.8
-
 stimuli:
   - name: explain-technical-context
     prompt: >-

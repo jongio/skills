@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.3.2"
+  version: "1.4.0"
 ---
 
 # Go
@@ -86,7 +86,10 @@ stop and say which step and why.
    If `gut-check` or the plan-time reviewer returns `ASK_USER` or
    `WAIT_OR_REDESIGN` (or surfaces a material design concern), present the
    trade-off and greenfield alternative and stop for the user's decision before
-   running `test-doctor` or editing code. Outside the bootstrap exception, if
+   running `test-doctor` or editing code. When `gut-check` identifies separable
+   deliverables that belong in separate PRs or waves, recommend adding the
+   extra slices via `queue` for coordinated wave worktrees rather than bundling
+   them into one branch. Outside the bootstrap exception, if
    `gut-check` is unavailable, stop and report the install command
    (`npx skills add jongio/skills --skill gut-check`). After the design gate
    clears, state a short plan, expected production diff footprint (plus
@@ -112,6 +115,11 @@ stop and say which step and why.
    text. Avoid uncalled CLI flag parsers, duplicate formatting or summary
    builders, and repetitive copy-pasted test fixtures; prefer compact shared
    fixture helpers or table-driven tests that preserve behavioral coverage.
+   Default to conservative sequential execution; allow `/fleet` or bounded
+   parallel `task` subagents only for clearly independent subtasks touching
+   disjoint files inside this worktree (respecting host capacity and edit
+   before build order), keeping unified verification, review, `ready`, and
+   delivery in `go`.
    Run focused checks and finish the scoped Test Doctor assessment.
 4. **Review.** Check scope, regressions, duplication, call contracts, lifecycle
    symmetry, and fail-closed mutations. For external effects or single-use
@@ -150,7 +158,13 @@ stop and say which step and why.
    Any failed or unverified required check blocks handoff.
 6. **Hand off to `pr`.** After `READY`, always invoke the `pr` skill, even when
    the user forbids pushing or no remote exists; `pr` stops at its publication
-   boundary.
+   boundary. Only when the user or confirmed Project `project_config`
+   explicitly selects `--delivery=local-main` (never inferred silently), skip
+   GitHub PR creation after `READY` passes: commit verified changes matching
+   `ready`'s content manifest on this worktree branch and hand off cleanly to
+   `manager` (or merge into the local default branch only with explicit
+   authorization and single-writer discipline, honoring the configured push
+   policy).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.

@@ -54,6 +54,8 @@ validate all catalog mappings and generate byte-identical public copies.
 | `thumb-release-doctor.png` | `release-doctor` card/detail | Azure GPT Image 2 post-merge release readiness console aligning commit timeline and manifest cards through an inspection bracket into synchronized manifests and an emerald release tag badge. |
 | `thumb-diff.png` | `diff` card/detail | Copilot GPT Image 2 side-by-side diff viewer canvas with file tree, split hunks, inline comment threads, and agent review handoff badges. |
 | `thumb-gut-check.png` | `gut-check` card/detail | Copilot image generation decision card turning a tangled detour into a clean direct design path with proceed, ask-user, and wait/redesign verdict badges. |
+| `thumb-project-setup.png` | `project-setup` card/detail | Deterministic local placeholder thumbnail for interactive Project coordination and delivery-mode setup. |
+| `thumb-queue.png` | `queue` card/detail | Deterministic local placeholder thumbnail for fast one-turn coordinated Project queue intake. |
 
 ## Statusline diagrams
 

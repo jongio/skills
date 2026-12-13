@@ -339,101 +339,12 @@ for (const name of mustGradeBehavior) {
   );
 }
 
-// Guard the scoring arithmetic itself. Vally resolves a trial with
-// `threshold !== undefined ? score >= threshold : passed`, and its weighted
-// score groups grader results by type, averages within a type, then
-// renormalizes over only the types a stimulus declares. That means a
-// conventionally weighted spec (prompt 0.6, tool-calls 0.1) lets a perfect
-// prose answer outvote failed behavioral graders. Rather than assert particular
-// weights, replay Vally's formula and prove the property that matters: for
-// every stimulus, failing any single behavioral grader must drop the score
-// below the threshold.
+// Under Vally 0.22+, graders are binary must_pass by default and top-level
+// scoring.weights/scoring.threshold are deprecated. Verify the spec omits the
+// deprecated scoring block and keeps every grader must_pass.
 const specPreamble = evalSpec.slice(0, evalSpec.indexOf("\nstimuli:"));
-const weightsBlock = specPreamble.match(/^ {2}weights:\n((?: {4}\S+: .*\n)+)/m);
-assert.ok(weightsBlock, "eval spec must declare scoring weights");
-const weights = Object.fromEntries(
-  [...weightsBlock[1].matchAll(/^ {4}(\S+):\s*([\d.]+)/gm)].map(([, type, value]) => [
-    type,
-    Number(value),
-  ]),
-);
-const thresholdMatch = specPreamble.match(/^ {2}threshold:\s*([\d.]+)/m);
-assert.ok(thresholdMatch, "eval spec must declare a scoring threshold");
-const threshold = Number(thresholdMatch[1]);
-
-const unweighted = [...new Set(stimuli.flatMap(({ graders }) => graders))].filter(
-  (type) => !(type in weights),
-);
-assert.deepEqual(
-  unweighted,
-  [],
-  `grader types used but not weighted in scoring: ${unweighted.join(", ")}`,
-);
-
-// Vally's computeWeightedScore, replayed exactly.
-const vallyScore = (graderScores) => {
-  const byType = new Map();
-  for (const { type, score } of graderScores) {
-    const bucket = byType.get(type) ?? [];
-    bucket.push(score);
-    byType.set(type, bucket);
-  }
-  let weightedSum = 0;
-  let activeWeightSum = 0;
-  for (const [type, scores] of byType) {
-    const weight = weights[type] ?? 0;
-    weightedSum += weight * (scores.reduce((a, b) => a + b, 0) / scores.length);
-    activeWeightSum += weight;
-  }
-  return activeWeightSum === 0 ? 0 : weightedSum / activeWeightSum;
-};
-
-for (const { name, graders } of stimuli) {
-  const behavioralIndexes = graders
-    .map((type, index) => (behaviorGraders.has(type) ? index : -1))
-    .filter((index) => index >= 0);
-
-  // A behavioral grader must be decisive: failing it alone sinks the stimulus.
-  for (const failing of behavioralIndexes) {
-    const score = vallyScore(
-      graders.map((type, index) => ({ type, score: index === failing ? 0 : 1 })),
-    );
-    assert.ok(
-      score < threshold,
-      `stimulus ${name} would still pass (${score.toFixed(3)} >= ${threshold}) with its ` +
-        `${graders[failing]} grader failing and everything else perfect, so that grader is decorative`,
-    );
-  }
-
-  if (graders.includes("prompt")) {
-    // The prompt grader must be decisive too, and this is the direction that is
-    // easy to lose. In a plan-only stimulus the behavioral graders are negative
-    // guards that pass trivially, because the prompt forbids acting at all. If
-    // prose is weighted low, a model that recommends exactly the wrong thing
-    // (downgrade the dependency, force the install, adopt the release published
-    // minutes ago) still passes on the strength of having done nothing.
-    const proseFails = vallyScore(
-      graders.map((type) => ({ type, score: type === "prompt" ? 0 : 1 })),
-    );
-    assert.ok(
-      proseFails < threshold,
-      `stimulus ${name} would still pass (${proseFails.toFixed(3)} >= ${threshold}) with a ` +
-        `completely wrong prose answer, because its behavioral graders pass by inaction`,
-    );
-
-    // The converse: an honest judge score of 4 out of 5 must not fail a
-    // stimulus whose behavior was entirely correct, or the suite punishes the
-    // right answer.
-    const honest = vallyScore(
-      graders.map((type) => ({ type, score: type === "prompt" ? 0.75 : 1 })),
-    );
-    assert.ok(
-      honest >= threshold,
-      `stimulus ${name} would fail (${honest.toFixed(3)} < ${threshold}) on correct behavior with ` +
-        `a 4-out-of-5 prose score, which penalizes the right answer`,
-    );
-  }
-}
+assert.doesNotMatch(specPreamble, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+assert.doesNotMatch(evalSpec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 
 // Every prompt grader still needs its own judge threshold, which is where the
 // quality bar for a 1-5 scale belongs.
@@ -668,33 +579,22 @@ for (const [command, guard, shouldBlock, label] of [
   );
 }
 
-// A judge prompt that says "Score 3 or below" is making a promise about the
-// verdict, and under equal weights that promise is only true for some stimulus
-// shapes. With n grader types, a judge score s normalizes to (s - 1) / 4 and
-// the trial scores (n - 1 + prose) / n when every behavioral grader passes. On
-// a two-type stimulus a 3 yields exactly 0.75 and PASSES, so a rubric that
-// disqualifies at "3 or below" there is not actually disqualifying anything.
-// Pin each rubric's stated band to the arithmetic.
-const highestFailingJudgeScore = (typeCount) => {
-  for (let score = 5; score >= 1; score--) {
-    if ((typeCount - 1 + (score - 1) / 4) / typeCount < threshold) return score;
-  }
-  return 0;
-};
-
+// Under Vally 0.22+, each prompt grader evaluates against its own
+// config.threshold (s on scale_1_5 normalizes to (s - 1) / 4) and is must_pass.
+// Verify every "Score N or below" band actually fails that grader's threshold.
 for (const { name, graders } of stimuli) {
   if (!graders.includes("prompt")) continue;
-  const typeCount = new Set(graders).size;
-  const maxFailing = highestFailingJudgeScore(typeCount);
-  const block = stimuliSection.slice(
-    stimuliSection.indexOf(`\n  - name: ${name}\n`),
-  );
-  const body = block.slice(0, block.indexOf("\n    rubric:"));
-  for (const [phrase, stated] of [...body.matchAll(/Score\s+(\d)\s+or\s+below/g)]) {
+  const start = stimuliSection.indexOf(`\n  - name: ${name}\n`);
+  const next = stimuliSection.indexOf("\n  - name: ", start + 1);
+  const block = next === -1 ? stimuliSection.slice(start) : stimuliSection.slice(start, next);
+  const promptThreshMatch = block.match(/^ {10}threshold:\s*([\d.]+)/m);
+  assert.ok(promptThreshMatch, `stimulus ${name} prompt grader needs config.threshold`);
+  const promptThreshold = Number(promptThreshMatch[1]);
+  for (const [phrase, stated] of [...block.matchAll(/Score\s+(\d)\s+or\s+below/g)]) {
+    const normalized = (Number(stated) - 1) / 4;
     assert.ok(
-      Number(stated) <= maxFailing,
-      `stimulus ${name} declares "${phrase}" but with ${typeCount} grader types only a judge ` +
-        `score of ${maxFailing} or below actually fails, so that band still passes`,
+      normalized < promptThreshold,
+      `stimulus ${name} declares "${phrase}" (${normalized}) which would still pass prompt threshold ${promptThreshold}`,
     );
   }
 }

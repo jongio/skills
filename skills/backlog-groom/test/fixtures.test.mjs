@@ -63,16 +63,8 @@ test("all evals are bounded offline rehearsals, not claimed live integration tes
   assert.match(spec, /timeout: 5m/);
   assert.match(spec, /Offline synthetic/);
   assert.equal((spec.match(/No network or mutations/g) ?? []).length, expected.length);
-  const weights = Object.fromEntries(
-    [...spec.matchAll(/^    (prompt|diff-empty|tool-calls): ([\d.]+)$/gm)]
-      .map(([, kind, value]) => [kind, Number(value)]),
-  );
-  assert.ok(Math.abs(weights.prompt + weights["diff-empty"] + weights["tool-calls"] - 1) < 1e-9);
-  const threshold = Number(spec.match(/^  threshold: ([\d.]+)$/m)[1]);
-  for (const kind of ["prompt", "diff-empty", "tool-calls"]) {
-    assert.ok(1 - weights[kind] < threshold, `failing ${kind} must drop score below threshold`);
-  }
-  assert.ok(weights.prompt * 0.75 + weights["diff-empty"] + weights["tool-calls"] >= threshold);
+  assert.doesNotMatch(spec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 });
 
 test("offline tool-calls guard blocks shell and GitHub MCP calls while allowing local view", async () => {

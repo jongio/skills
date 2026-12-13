@@ -592,19 +592,22 @@ test("repo-ready remains self-contained when installed individually", async (t) 
   });
 });
 
-test("Copilot v1 ships only the reviewed agent and matches its evaluated charter", async () => {
+test("Copilot v1 ships only the reviewed agents and matches their evaluated charters", async () => {
+  const expectedAgents = ["architect.agent.md", "dev.agent.md", "manager.agent.md"];
   for (const dir of ["agents", path.join("com.github.copilot", "agents")]) {
     assert.deepEqual(
-      await readdir(path.join(root, dir)),
-      ["dev.agent.md"],
+      (await readdir(path.join(root, dir))).sort(),
+      expectedAgents,
       `${dir}: a new agent requires a review and an explicit allowlist update`,
     );
   }
-  assert.deepEqual(
-    await readFile(path.join(root, "com.github.copilot", "agents", "dev.agent.md")),
-    await readFile(path.join(root, "agents", "dev.agent.md")),
-    "refresh the Copilot v1 copy from the canonical charter",
-  );
+  for (const file of expectedAgents) {
+    assert.deepEqual(
+      await readFile(path.join(root, "com.github.copilot", "agents", file)),
+      await readFile(path.join(root, "agents", file)),
+      `refresh the Copilot v1 copy of ${file} from the canonical charter`,
+    );
+  }
 });
 
 test("portable package cannot gain implicit executable components", async () => {

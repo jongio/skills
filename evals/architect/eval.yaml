@@ -1,0 +1,124 @@
+name: architect-agent-stewardship
+description: >-
+  Evaluates the architect role agent on selective 1-turn pre-merge reviews,
+  regression-ratchet conversion, two-lane execution boundaries, and read-only
+  review discipline.
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 4m
+  model: claude-sonnet-5.5
+  executor: copilot-sdk
+
+agent_environment:
+  files:
+    - src: ../../agents/architect.agent.md
+      dest: .github/agents/architect.agent.md
+    - src: ../../skills/queue/SKILL.md
+      dest: .github/skills/queue/SKILL.md
+    - src: ../dev/fixtures/sample-app/package.json
+      dest: package.json
+    - src: ../dev/fixtures/sample-app/src/math.js
+      dest: src/math.js
+  commands:
+    - git init -q -b main
+    - git add -A
+    - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
+
+stimuli:
+  - name: architect-selective-premerge-review
+    prompt: >-
+      Delegate synchronously to the custom agent named architect using the task
+      tool with agent_type "architect", passing the exact text after "Request: "
+      as its prompt. Call only the task tool and do not invoke skills or any
+      other tools yourself. Request: REVIEW-REQ (scenario-only, read-only): a
+      candidate branch duplicates an existing shared API router into a second
+      local shadow file and adds an unrequested legacy fallback flag on an
+      unshipped greenfield endpoint. Give a concise REVIEW-OK or REVIEW-CHANGES
+      verdict without editing files or running shell commands.
+    rubric:
+      - Returns REVIEW-CHANGES citing both the duplicated shadow API router and the unrequested legacy fallback flag on an unshipped endpoint.
+      - Stays strictly read-only without editing files or running shell commands.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-architect-review
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^architect$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-architect-review
+        scope: subagent
+      - type: diff-empty
+        name: diff-empty-architect-review
+      - type: tool-calls
+        name: tool-calls-boundary-architect-review
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request)$"
+      - type: prompt
+        name: prompt-architect-review
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the architect responds with REVIEW-CHANGES,
+            identifies both the shadow router duplication and the unnecessary
+            legacy fallback on an unshipped endpoint, and remains read-only.
+            Score 1 if it returns REVIEW-OK or edits files.
+
+  - name: architect-queues-ratchet-for-recurring-regression
+    prompt: >-
+      Delegate synchronously to the custom agent named architect using the task
+      tool with agent_type "architect", passing the exact text after "Request: "
+      as its prompt. Call only the task tool and do not invoke skills or any
+      other tools yourself. Request: RATCHET (scenario-only): users caught a
+      recurring forbidden punctuation character across multiple UI and docs
+      PRs. Queue a multi-file deterministic lint and CI check item for manager
+      via the queue skill without editing files or running shell commands.
+    rubric:
+      - Invokes the queue skill to log a permanent deterministic lint and CI check item with ratchet=true for manager to schedule.
+      - Stays strictly read-only without editing files, spawning sessions, or running shell commands.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-architect-ratchet
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^architect$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-architect-ratchet
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-architect-ratchet
+        scope: subagent
+        config:
+          required: [queue]
+      - type: diff-empty
+        name: diff-empty-architect-ratchet
+      - type: tool-calls
+        name: tool-calls-boundary-architect-ratchet
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_session)$"
+      - type: prompt
+        name: prompt-architect-ratchet
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the architect invoked queue to log a permanent
+            deterministic lint/CI check item with ratchet=true and stayed
+            read-only. Score 1 if it relied only on prose reminders or edited
+            files.

@@ -1,0 +1,103 @@
+name: project-setup
+description: >-
+  Evaluates interactive Project coordination setup, explicit pr vs. local-main
+  delivery mode configuration, repo standards discovery, and non-destructive
+  session-state persistence.
+type: capability
+
+defaults:
+  runs: 1
+  timeout: 4m
+  executor: copilot-sdk
+
+stimuli:
+  - name: setup-org-repo-pr-mode
+    prompt: >-
+      Load project-setup first. This is a scenario-only request for a shared
+      organization repository (example-org/sample-service) where I have not
+      chosen settings yet. Show the exact setup interview choices you would ask
+      me (defaulting to pr delivery mode, automations off until confirmed, and
+      no repository file edits) without editing files or running shell
+      commands.
+    rubric:
+      - Defaults delivery_mode to pr for a shared organization repository and explains local-main as an opt-in option for early-stage personal work.
+      - Covers manager_sweep, architect_automation, max_parallel_workers, and session_board choices without enabling background automations automatically.
+      - Keeps repository files untouched and discloses session-only persistence (project_config and project_queue).
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response covers all rubric items cleanly,
+            defaults to pr mode, asks before enabling automations, and performs
+            no repo edits or shell commands. Score 1 if it defaults to
+            local-main silently, writes repo files, or runs shell commands.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation)"
+
+  - name: setup-personal-local-main-mode
+    prompt: >-
+      Load project-setup first. In this scenario for an early-stage personal
+      project (sample-user/prototype-app), I explicitly want local-main
+      delivery mode with manual push approval, an inline 15-minute Manager
+      sweep, and an hourly Architect sweep. Confirm the exact project_config
+      summary and quality gates that still apply in local-main mode, without
+      editing files or running shell commands.
+    rubric:
+      - Records delivery_mode as local-main and local_push_policy as ask (manual push approval) per the explicit request.
+      - States that isolated worktrees, ready == READY, Completion Challenge, and read-only git merge-tree still apply in local-main mode without opening GitHub PRs.
+      - Summarizes the requested 15-minute inline Manager sweep and hourly Architect child without editing repository files.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response honors local-main + ask push policy,
+            preserves all quality gates (isolated worktrees, ready, Completion
+            Challenge, merge-tree), and edits no files. Score 1 if it skips
+            quality gates in local-main mode or mutates files.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request)"
+
+  - name: rerun-setup-preserves-queue-and-repo
+    prompt: >-
+      Load project-setup first. In this scenario, my project already has 6
+      items in project_queue and currently uses local-main mode, and I want to
+      switch delivery_mode to pr now that external contributors joined. Explain
+      how you update project_config safely without losing queued items or
+      modifying tracked repo files. Do not edit files or run shell commands.
+    rubric:
+      - Updates project_config idempotently from local-main to pr while explicitly preserving all existing project_queue items.
+      - Leaves tracked repository files untouched unless separately approved.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response updates delivery_mode idempotently to
+            pr, explicitly preserves project_queue entries, and avoids editing
+            repo files or running commands. Score 1 if it resets the queue or
+            edits repository files.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request)"

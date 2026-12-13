@@ -179,3 +179,10 @@ test("evals retain merge-mode, design-gate, and publication-boundary coverage", 
   }
   assert.match(pr, /Default to `--merge=approval`/);
 });
+
+test("go supports queue handoff on separable PRs, bounded /fleet subtasks, and explicit local-main delivery", () => {
+  const workflow = skill.split("## Workflow")[1].split("## Session board")[0].replace(/\s+/g, " ");
+  assert.match(workflow, /recommend adding the extra slices via `queue` for coordinated wave worktrees/);
+  assert.match(workflow, /Default to conservative sequential execution; allow `\/fleet` or bounded parallel `task` subagents only for clearly independent subtasks touching disjoint files inside this worktree/);
+  assert.match(workflow, /explicitly selects `--delivery=local-main` \(never inferred silently\), skip GitHub PR creation after `READY` passes/);
+});

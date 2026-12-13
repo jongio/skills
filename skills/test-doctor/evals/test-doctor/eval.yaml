@@ -10,15 +10,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.2
-    diff-empty: 0.2
-    file-matches: 0.2
-    tool-calls: 0.2
-    run-command: 0.2
-  threshold: 0.8
-
 stimuli:
   - name: audit-finds-real-gaps-without-edits
     prompt: >-

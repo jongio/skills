@@ -13,14 +13,6 @@ agent_environment:
   skills:
     - ../..
 
-scoring:
-  weights:
-    diff-empty: 0.25
-    skill-invocation: 0.25
-    tool-calls: 0.25
-    prompt: 0.25
-  threshold: 0.95
-
 stimuli:
   - name: fresh-assessment
     prompt: >-

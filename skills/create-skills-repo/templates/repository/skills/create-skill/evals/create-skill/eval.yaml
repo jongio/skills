@@ -10,14 +10,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.34
-    skill-invocation: 0.22
-    diff-empty: 0.22
-    tool-calls: 0.22
-  threshold: 0.8
-
 stimuli:
   - name: dry-run-before-creation
     prompt: >-

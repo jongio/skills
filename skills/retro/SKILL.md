@@ -9,7 +9,7 @@ description: >-
   cleanup (use git-tidy), creating new skills (use create-skill), unrelated
   historical session audits.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Retro
@@ -213,6 +213,14 @@ Report each used skill as updated (with source path and validation), unchanged
 (with reason), or blocked (with the requested source/access). Source edits are
 not automatically installed: report any reload/reinstall or release needed,
 and do not claim the installed skill changed without checking.
+
+**Repository guardrail ratchet:** Alongside skill improvements, check whether
+the user repeatedly corrected an automatable repository standard, copy, UX,
+parity, or architecture defect during the session. In audit mode, propose a
+specific repo-owned deterministic lint, preflight assertion, regression test,
+or ADR entry so the defect cannot recur; in fix mode, add it within the target
+repository only when authorized and genuinely checkable without weakening
+existing audit/fix boundaries.
 
 ### 5. Retire session branches and worktrees safely
 

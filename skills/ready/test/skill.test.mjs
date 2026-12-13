@@ -117,3 +117,11 @@ test("design checklist, quality guide, and second look cover architecture, reuse
   assert.match(quality, /new imports in lightweight or shared entrypoints \(such as config loaders, CLI startup, or lightweight subpath exports\) preserve subpath boundaries so sharing a constant or helper does not drag heavy transitive dependencies into cold paths/);
   assert.match(quality, /negated or inverted copy/);
 });
+
+test("ready covers conditional user-facing UX, visual evidence, and surface parity without waiving READY WITH GAPS", async () => {
+  const quality = (await readFile(new URL("../references/quality.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(skill, /\| User-facing UX, visual and surface parity \| Mark `N\/A` for non-UI, single-surface changes/);
+  assert.match(skill, /if required visual verification could not run, report `Not verified` \(which gives `READY WITH GAPS`, never `READY`/);
+  assert.match(quality, /## User-facing UX, visual craft, and surface parity/);
+  assert.match(quality, /sibling surfaces declared by repository instructions updated in sync/);
+});

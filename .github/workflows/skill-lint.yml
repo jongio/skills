@@ -189,7 +189,7 @@ jobs:
           command: lint
           github-token: ""
           working-directory: .
-          vally-version: "0.21.0"
+          vally-version: "0.22.0"
           upload-transcripts: "false"
           artifact-retention-days: "3"
 

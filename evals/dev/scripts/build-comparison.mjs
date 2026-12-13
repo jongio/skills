@@ -78,7 +78,7 @@ export function buildComparisonSpec(source) {
       "Paired A/B comparison of Copilot's built-in general-purpose subagent vs dev on the exact same staged skills, prompts, model, and deterministic guards.",
     type: original.type,
     defaults: original.defaults,
-    scoring: original.scoring,
+    ...(original.scoring !== undefined ? { scoring: original.scoring } : {}),
     agent_environment: {
       files: sharedFiles,
       commands: sharedCommands,

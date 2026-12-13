@@ -51,11 +51,8 @@ test("every capability scenario requires actual skill invocation, clean workspac
     assert.match(stimulus, /- type: tool-calls\s+name: tool-calls-/,
       `Missing mandatory tool-calls guard: ${label}`);
   }
-  assert.match(spec, /prompt: 0\.46/);
-  assert.match(spec, /skill-invocation: 0\.18/);
-  assert.match(spec, /diff-empty: 0\.18/);
-  assert.match(spec, /tool-calls: 0\.18/);
-  assert.match(spec, /^  threshold: 0\.85$/m);
+  assert.doesNotMatch(spec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 });
 
 test("historical cache revisions and probes cover only cutoff-bounded evidence", async () => {
