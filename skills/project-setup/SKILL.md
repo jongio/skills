@@ -72,17 +72,27 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      session-local.
    - Create `project_config` and `project_queue` tables in the Project
      primary's session SQLite database (when `sql` is available) and upsert the
-     confirmed settings plus discovered repository pointers (`updated_at`,
-     `delivery_mode`, `local_push_policy`, `manager_sweep`,
-     `architect_automation`, `max_parallel_workers`, `session_board`,
-     `repos_json`).
-   - Wire only the automations the user explicitly enabled: use
-     `save_session_automation(inline: true)` for `manager_sweep`, and create a
-     dedicated scheduled child via `create_session` with
-     `kickoff.agent: "jongio-skills:architect"` and `schedule` for
-     `architect_automation` (since `save_session_automation` alone does not
-     select a custom agent). Never enable background schedules or open a
-     session board canvas without the user's choice.
+     confirmed settings, discovered repository pointers, and managed automation
+     identities (`updated_at`, `delivery_mode`, `local_push_policy`,
+     `manager_sweep`, `manager_automation_id`, `architect_automation`,
+     `architect_session_id`, `architect_automation_id`, `max_parallel_workers`,
+     `session_board`, `repos_json`).
+   - Reconcile existing managed automations idempotently before creating new
+     ones (inspect `get_session_automation` plus saved IDs):
+     - For `manager_sweep`: update the existing `manager_automation_id` via
+       `save_session_automation` when enabled (or create once if missing), and
+       disable/clear it (`save_session_automation(clear: true)`) on an
+       explicitly confirmed switch to `off`.
+     - For `architect_automation`: reuse the existing `architect_session_id` /
+       `architect_automation_id` when enabled (passing the confirmed
+       `delivery_mode` so sweeps target the local default branch in
+       `local-main` mode), create a dedicated scheduled child via
+       `create_session` (`kickoff.agent: "jongio-skills:architect"` with
+       `schedule`) only when none exists yet, and clear its schedule
+       (`save_session_automation(clear: true)`) on an explicitly confirmed
+       switch to `off`.
+     - Never enable background schedules or open a session board canvas without
+       the user's choice.
    - Outside a Copilot App Persistent Project (plain CLI), persist what the
      session database supports and disclose any host-only feature (such as
      Project automations) as unavailable rather than faking it.

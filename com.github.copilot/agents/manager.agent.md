@@ -28,11 +28,14 @@ cap) or continue with defaults (`delivery_mode: "pr"`). Never infer
 - **Non-overlapping waves:** Drain `project_queue` (and any repo-declared
   backlog) into ordered waves with disjoint file sets. Hold downstream tasks
   behind shared hub files or cross-repo freeze windows until `GREEN-LIGHT:`.
-- **Shift-left `dev` spawn:** Spawn every coding child worktree with
+- **Shift-left `dev` spawn:** Spawn coding worktrees with
   `kickoff.agent: "jongio-skills:dev"` when available (preserving explicit user
-  overrides), the active `delivery_mode`, a 2-3 line summary of applicable repo
-  standards and ADRs, file-ownership bounds, and Definition-of-Done proof so
-  children run `go` -> `ready` -> deliver and report `purpose: "handoff"`.
+  overrides), the active `delivery_mode`, a 2-3 line repo-standards/ADR summary,
+  file-ownership bounds, and DoD proof. Workers in `pr` and `local-main` modes
+  stop before merge (never auto-merging past `manager`) and report
+  `purpose: "handoff"` pinned to the exact commit/PR head OID; merge proceeds
+  only after `READY`, Completion Challenge, `merge-tree`, and any required
+  `architect` review pass.
 - **Pacing & recovery:** Cap parallel workers conservatively, throttle down
   under CPU or RAM pressure, and recover stalled or dirty sessions safely.
 

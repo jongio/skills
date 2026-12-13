@@ -156,15 +156,16 @@ stop and say which step and why.
    assess itself. Run focused ready contract tests and scoped review, security,
    lint, and build checks; pass this bootstrap exception and evidence to `pr`.
    Any failed or unverified required check blocks handoff.
-6. **Hand off to `pr`.** After `READY`, always invoke the `pr` skill, even when
-   the user forbids pushing or no remote exists; `pr` stops at its publication
-   boundary. Only when the user or confirmed Project `project_config`
-   explicitly selects `--delivery=local-main` (never inferred silently), skip
-   GitHub PR creation after `READY` passes: commit verified changes matching
-   `ready`'s content manifest on this worktree branch and hand off cleanly to
-   `manager` (or merge into the local default branch only with explicit
-   authorization and single-writer discipline, honoring the configured push
-   policy).
+6. **Hand off to `pr` (or explicit `local-main`).** In default `pr` delivery
+   mode: After `READY`, always invoke the `pr` skill, even when the user
+   forbids pushing or no remote exists; `pr` stops at its publication boundary.
+   As an explicit opt-in alternative only when the user or confirmed Project
+   `project_config` explicitly selects `--delivery=local-main` (never inferred
+   silently), skip GitHub PR creation after `READY` passes: commit verified
+   changes matching `ready`'s content manifest on this worktree branch and hand
+   off cleanly to `manager` (or merge into the local default branch only with
+   explicit authorization and single-writer discipline, honoring the configured
+   push policy).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.
@@ -198,9 +199,12 @@ Do not bypass required skills, checks, or approval boundaries.
 ## Exit criteria
 
 Report the verified result, one line per workflow step with its outcome, and
-any remaining blockers or follow-ups. Claim the full workflow complete only
-after GitHub confirms the intended head merged, expected reviews completed, and
-no actionable findings remain. In approval mode, report "awaiting merge
-approval; not merged" until confirmation arrives. When publishing is not
-allowed or possible, report "not published" with the reason and `pr`'s local
-result.
+any remaining blockers or follow-ups. In `pr` mode, claim the full workflow
+complete only after GitHub confirms the intended head merged, expected reviews
+completed, and no actionable findings remain. In approval mode, report
+"awaiting merge approval; not merged" until confirmation arrives. When
+publishing is not allowed or possible, report "not published" with the reason
+and `pr`'s local result. In explicit `--delivery=local-main` mode, distinguish
+"committed on worktree and handed off to `manager` (not merged locally)" from a
+verified local merge into the default branch (reporting whether `origin` was
+pushed or kept local).
