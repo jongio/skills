@@ -161,11 +161,12 @@ stop and say which step and why.
    forbids pushing or no remote exists; `pr` stops at its publication boundary.
    As an explicit opt-in alternative only when the user or confirmed Project
    `project_config` explicitly selects `--delivery=local-main` (never inferred
-   silently), skip GitHub PR creation after `READY` passes: commit verified
-   changes matching `ready`'s content manifest on this worktree branch and hand
-   off cleanly to `manager` (or merge into the local default branch only with
-   explicit authorization and single-writer discipline, honoring the configured
-   push policy).
+   silently), skip GitHub PR creation after `READY` passes while still invoking
+   `pr` with publication disabled so `doc-doctor`, any required `ready`
+   refresh, and verified staging/commit still run on this worktree branch; then
+   hand off cleanly to `manager` (or merge into the local default branch only
+   with explicit authorization and single-writer discipline, honoring the
+   configured push policy).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.
