@@ -413,6 +413,41 @@ test("readSessionSources projects project_queue rows and dependencies while excl
   assert.match(out.rows[0].description, /P1 · ux · example-org\/sample-app · ratchet/);
   assert.match(out.rows[0].description, /Surfaces: Header, Nav/);
   assert.deepEqual(out.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
+
+  // Truncated (>2000 rows) or unreadable project_queue reads must fail closed rather than publishing partial live snapshots.
+  const truncDir = mkdtempSync(join(tmpdir(), "board-queue-trunc-"));
+  t.after(() => rmSync(truncDir, { recursive: true, force: true }));
+  const truncDb = new DatabaseSync(join(truncDir, "session.db"));
+  try {
+    truncDb.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT DEFAULT 'queued'); BEGIN;");
+    const ins = truncDb.prepare("INSERT INTO project_queue (id, title, status) VALUES (?, ?, 'done')");
+    for (let i = 0; i < 2005; i += 1) ins.run(`Q-${i}`, `Task ${i}`);
+    truncDb.exec("COMMIT;");
+  } finally {
+    truncDb.close();
+  }
+  await assert.rejects(
+    readSessionSources({
+      workspacePath: truncDir,
+      rpc: {
+        plan: {
+          read: async () => ({ exists: false, content: null }),
+          readSqlTodosWithDependencies: async () => ({ rows: [], dependencies: [] }),
+        },
+      },
+    }),
+    /truncated/i,
+  );
+
+  // Exclusive writer lock on session.db causes readSessionSources to fail closed so cached queue tasks stay retained as stale.
+  const lockedDb = new DatabaseSync(join(dir, "session.db"), { timeout: 1000 });
+  try {
+    lockedDb.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; INSERT INTO project_queue (id, title, kind, target_repo) VALUES ('Q-99', 'Locked', 'bug', 'example-org/sample-app');");
+    await assert.rejects(readSessionSources(session, 25), /project_queue read failed/i);
+    lockedDb.exec("ROLLBACK; PRAGMA locking_mode = NORMAL;");
+  } finally {
+    lockedDb.close();
+  }
 });
 
 test("canvas opener tracker attributes primary and direct UI opens without agentId while blocking subagents", () => {
@@ -431,7 +466,7 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   );
   // Subagent open_canvas observed via onPreToolUse propagates subagent agentId and fails closed for concurrent opens.
   tracker.observePreToolUse(
-    { toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
+    { toolCallId: "tc-sub-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
     { sessionId: "s1", agentId: "worker-9" },
     "s1",
   );
@@ -443,10 +478,35 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "other-panel" }, "s1"), "agentId"),
     false,
   );
+  // Overlapping primary open on the SAME instanceId must NOT overwrite subagent attribution - fails closed until subagent completes!
+  tracker.observePreToolUse(
+    { toolCallId: "tc-prim-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
+    { sessionId: "s1", agentId: null },
+    "s1",
+  );
+  assert.equal(
+    Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sub-panel" }, "s1"), "agentId"),
+    false,
+  );
+  // Completing the primary call first must NOT clear the still-active subagent attribution!
   tracker.observePostToolUse(
-    { toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
+    { toolCallId: "tc-prim-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
+    { sessionId: "s1", agentId: null },
+    "s1",
+  );
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sub-panel" }, "s1"),
+    { sessionId: "s1", instanceId: "sub-panel", agentId: "worker-9" },
+  );
+  tracker.observePostToolUse(
+    { toolCallId: "tc-sub-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
     { sessionId: "s1", agentId: "worker-9" },
     "s1",
+  );
+  // After subagent completes, direct primary open succeeds cleanly again.
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sub-panel" }, "s1"),
+    { sessionId: "s1", instanceId: "sub-panel", agentId: null },
   );
   // Explicit host-supplied agentId is preserved verbatim.
   assert.deepEqual(

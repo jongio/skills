@@ -13,17 +13,20 @@ export const isMutatingSqlTool = (input) =>
   /\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(String(input?.toolArgs?.query ?? ""));
 
 export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}) {
-  const pendingByInstance = new Map();
-  const activeSubagentOpens = new Map();
+  const activeCalls = new Map();
+  let seq = 0;
 
   function prune() {
     const cutoff = now() - ttlMs;
-    for (const [key, entry] of pendingByInstance.entries()) {
-      if (entry.at < cutoff) pendingByInstance.delete(key);
+    for (const [callKey, entry] of activeCalls.entries()) {
+      if (entry.at < cutoff) activeCalls.delete(callKey);
     }
-    for (const [key, at] of activeSubagentOpens.entries()) {
-      if (at < cutoff) activeSubagentOpens.delete(key);
-    }
+  }
+
+  function instanceKey(input) {
+    return typeof input?.toolArgs?.instanceId === "string" && input.toolArgs.instanceId
+      ? input.toolArgs.instanceId
+      : "__default__";
   }
 
   return {
@@ -31,35 +34,56 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       if (!input || !invocation || invocation.sessionId !== sessionId) return;
       if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
       prune();
-      const key = typeof input.toolArgs?.instanceId === "string" && input.toolArgs.instanceId
-        ? input.toolArgs.instanceId
-        : "__default__";
+      const key = instanceKey(input);
       const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : null;
-      const stamped = now();
-      pendingByInstance.set(key, { agentId, at: stamped });
-      if (typeof agentId === "string" && agentId.length > 0) {
-        activeSubagentOpens.set(key, stamped);
-      }
+      const toolCallId =
+        (typeof input.toolCallId === "string" && input.toolCallId) ||
+        (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
+        null;
+      const callKey = toolCallId ? `call:${toolCallId}` : `anon:${++seq}`;
+      activeCalls.set(callKey, { key, agentId, at: now() });
     },
     observePostToolUse(input, invocation, sessionId) {
       if (!input || !invocation || invocation.sessionId !== sessionId) return;
       if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
-      const key = typeof input.toolArgs?.instanceId === "string" && input.toolArgs.instanceId
-        ? input.toolArgs.instanceId
-        : "__default__";
-      pendingByInstance.delete(key);
-      activeSubagentOpens.delete(key);
+      const toolCallId =
+        (typeof input.toolCallId === "string" && input.toolCallId) ||
+        (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
+        null;
+      if (toolCallId && activeCalls.delete(`call:${toolCallId}`)) return;
+      const key = instanceKey(input);
+      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : null;
+      for (const [callKey, entry] of activeCalls.entries()) {
+        if (entry.key === key && entry.agentId === agentId) {
+          activeCalls.delete(callKey);
+          return;
+        }
+      }
     },
     resolveOpenContext(ctx, sessionId) {
       if (!ctx || typeof ctx !== "object" || ctx.sessionId !== sessionId) return ctx;
       if (Object.hasOwn(ctx, "agentId")) return ctx;
       prune();
       const key = typeof ctx.instanceId === "string" && ctx.instanceId ? ctx.instanceId : "__default__";
-      const entry = pendingByInstance.get(key) || pendingByInstance.get("__default__");
-      if (entry) {
-        return { ...ctx, agentId: entry.agentId };
+      const hasActiveSubagent = [...activeCalls.values()].some(
+        (entry) => typeof entry.agentId === "string" && entry.agentId.length > 0,
+      );
+      const matching = [...activeCalls.values()].filter(
+        (entry) => entry.key === key || entry.key === "__default__",
+      );
+      if (matching.length > 0) {
+        const distinctAgents = new Set(matching.map((entry) => entry.agentId));
+        if (distinctAgents.size > 1) {
+          // Overlapping opens with conflicting caller identities fail closed.
+          return ctx;
+        }
+        const onlyAgent = [...distinctAgents][0];
+        if (onlyAgent === null && hasActiveSubagent) {
+          return ctx;
+        }
+        return { ...ctx, agentId: onlyAgent };
       }
-      if (activeSubagentOpens.size > 0) {
+      if (hasActiveSubagent) {
         return ctx;
       }
       // Copilot CLI/App session.canvas.open omits agentId on primary and direct UI opens.
@@ -198,7 +222,13 @@ export async function readSessionSources(session, timeoutMs = 10000) {
             const dbPath = join(session.workspacePath, "session.db");
             if (existsSync(dbPath)) {
               const queue = readProjectQueueFile(dbPath, Math.min(200, timeoutMs));
-              if (queue.ok && (queue.rows.length > 0 || queue.dependencies.length > 0)) {
+              if (!queue.ok) {
+                throw new Error(`Session project_queue read failed: ${queue.error || "unavailable"}`);
+              }
+              if (queue.truncated) {
+                throw new Error("Session project_queue read truncated (>2000 items); partial snapshot rejected");
+              }
+              if (queue.rows.length > 0 || queue.dependencies.length > 0) {
                 const merged = mergeCanonicalTasks(rows, dependencies, queue.rows, queue.dependencies);
                 rows = merged.rows;
                 dependencies = merged.dependencies;
