@@ -561,7 +561,7 @@ export function createFleetService({
       activeViewers.add(instanceId);
       if (wasEmpty) {
         await refreshFleet();
-        if (!stopped && activeViewers.has(instanceId) && viewerEpoch === activateEpoch) {
+        if (!stopped && activeViewers.size > 0 && viewerEpoch === activateEpoch) {
           scheduleNextTick();
         }
       }
