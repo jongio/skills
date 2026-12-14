@@ -94,7 +94,9 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
        independent queued item (`jongio-skills:dev`, `worker_mode`,
        `notify_on_idle: "always"`, validated `model_routing_json` in Copilot;
-       worktree thread/subagent in Codex).
+       worktree thread/subagent in Codex), passing confirmed `delivery_mode`
+       (`--delivery=local-main` when selected), `local_push_policy`, and
+       `merge_policy` in the kickoff prompt.
      - Keep branches small (spawn a fresh child after a committed deliverable
        or >2 follow-ups). Pre-check merges with `git -C <main_repo_path>
        merge-tree --write-tree`, run single-writer merges with every required

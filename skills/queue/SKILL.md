@@ -58,6 +58,10 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `model_routing_json.worker` (or `merge_worker` for integration merges:
        `model`, `reasoning_effort`, and `context_tier`).
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
+     - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
+       when selected), `local_push_policy`, and `merge_policy` from
+       `project_config` in every worker kickoff so workers follow the chosen
+       delivery path instead of falling back to defaults.
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, and the
        coordinator must immediately surface open child questions via `ask_user`

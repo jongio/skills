@@ -167,8 +167,10 @@ stop and say which step and why.
    hand off cleanly to the coordinating Project primary (passing the verified
    base/head commit OID and `READY` evidence for single-writer local merge, or
    merge into the local default branch directly only with explicit user
-   authorization and single-writer discipline, honoring the configured push
-   policy).
+   authorization and single-writer discipline after a `git merge-tree
+   --write-tree` precheck and every required CI check covering touched paths
+   passes on the merged `<default>` commit before pushing, honoring the
+   configured push policy).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.
