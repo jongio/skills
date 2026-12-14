@@ -270,7 +270,7 @@ export async function readSessionSources(session, timeoutMs = 10000) {
               if (queue.truncated) {
                 throw new Error("Session project_queue read truncated (>2000 items); partial snapshot rejected");
               }
-              if (queue.rows.length > 0 || queue.dependencies.length > 0) {
+              if (queue.hasTable || queue.rows.length > 0 || queue.dependencies.length > 0) {
                 const merged = mergeCanonicalTasks(rows, dependencies, queue.rows, queue.dependencies);
                 rows = merged.rows;
                 dependencies = merged.dependencies;

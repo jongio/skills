@@ -50,6 +50,9 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "resource_leases",
     'kickoff.agent: "jongio-skills:dev"',
     'notify_on_idle: "always"',
+    "Never run queued tasks inline",
+    "Immediately launch a new dedicated child session",
+    "model_routing_json.worker",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

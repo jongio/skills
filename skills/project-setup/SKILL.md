@@ -73,6 +73,13 @@ standards. Idempotent: re-run anytime to inspect or update settings.
        before editing.
    - **`max_parallel_workers`**: conservative default (`2`, dynamically
      throttled downward when host CPU or memory is under pressure).
+   - **`model_routing`** (optional, Project-local): inspect live available
+     models and supported reasoning efforts from `create_session`'s tool schema
+     at runtime (never hardcode model IDs) and let the user optionally pick
+     `{ model, reasoning_effort }` for **`worker`** (`dev` child sessions) and
+     **`architect`** (scheduled/review `architect` child), defaulting to
+     omitted (inherit host runtime defaults). Changed preferences apply to
+     future spawns, not already-running children.
    - **`session_board`**: open `session-progress` (`create-session-board-canvas`)
      on request only (default) or automatically during coordination. Whenever
      opening it for a Project, always pass an explicit scope:
@@ -98,7 +105,17 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      `delivery_mode`, `local_push_policy`, `worker_mode`, `manager_sweep`,
      `manager_automation_id`, `architect_automation`, `architect_session_id`,
      `architect_automation_id`, `max_parallel_workers`, `session_board`,
-     `repos_json`, `ui_harnesses_json`).
+     `repos_json`, `ui_harnesses_json`, `model_routing_json`).
+     - `model_routing_json`: store only Project-local `worker` and `architect`
+       overrides (`{ model, reasoning_effort }`). Precedence: explicit user
+       request for the task > Project role preference > omit optional routing
+       fields. Always validate model and reasoning effort against the actual
+       spawning tool's live schema; drop unsupported reasoning effort
+       independently if the model is valid. If a saved preference is
+       unavailable on the host, omit it (inherit host defaults) and disclose
+       once; if an explicit user-requested model is unavailable, ask instead of
+       silently substituting. Never blindly retry a timed-out `create_session`
+       without reconciling existing sessions first.
      - `resource_leases` / `resource_waitlist`: FIFO single-holder leases for
        shared local hardware or ports (emulators, simulators, devices); batch
        captures per slot and forbid cloning an active AVD image or running
@@ -108,13 +125,27 @@ standards. Idempotent: re-run anytime to inspect or update settings.
        re-debug the same baseline failure.
      - **Cross-repo Project coordination:** The Persistent Project primary is
        the cross-repo coordinator (no separate Manager child session is
-       needed). On every worker spawn pass `kickoff.agent: "jongio-skills:dev"`,
-       `kickoff.mode` from `worker_mode` (`autopilot` default), and
-       `notify_on_idle: "always"`. Because a Project primary runs outside repo
-       checkouts, inspect conflicts read-only via
+       needed). Never run `/queue` tasks inline in the Project primary: launch
+       a new dedicated child session per independent queued item with
+       `kickoff.agent: "jongio-skills:dev"`, `kickoff.mode` from `worker_mode`
+       (`autopilot` default), `notify_on_idle: "always"`, and validated
+       `model_routing_json`. Because a Project primary runs outside repo
+       checkouts, inspect conflicts via
        `git -C <main_repo_path> merge-tree --write-tree` and execute `local-main`
        merges through one single-writer integration worker per repo (or
        `<main_repo_path>` when unshared).
+     - **Post-merge `BASE-ADVANCED:` coordination:** When a repo's base ref
+       advances (`old_base_oid..new_base_oid` on `origin/<default>` in `pr`
+       mode or local `<default>` in `local-main` mode; treat unavailable refs
+       or failed Git reads as unknown, never clean), identify same-repo active
+       or `ready_to_merge` workers with confirmed conflicts, dependency
+       releases, or credible surface overlap, skip workers already containing
+       the new base, coalesce repeated advances, invalidate stale
+       `ready_to_merge` status, and send one non-interrupting `BASE-ADVANCED:`
+       message (`BASE-ADVANCED: <base>@<oid>. Impact: <reason>. Revalidate
+       affected work; rebase only for a confirmed conflict or enforced
+       freshness requirement. Return current base/head and READY.`). Accept
+       handoffs only against the current verified base/head pair.
    - Reconcile existing managed automations idempotently before creating new
      ones (inspect `get_session_automation` plus saved IDs):
      - For `manager_sweep`: update the existing `manager_automation_id` via
@@ -141,7 +172,8 @@ standards. Idempotent: re-run anytime to inspect or update settings.
 4. **Confirm active configuration.**
    Print a compact table summarizing:
    - Target repo(s) and default branch
-   - Active `delivery_mode`, push policy, and `worker_mode`
+   - Active `delivery_mode`, push policy, `worker_mode`, and `model_routing`
+     (per role, or host default)
    - Active automations (`manager_sweep`, `architect_automation`)
    - Concurrency cap and canvas setting
    - Discovered repo standards, preflight scripts, and per-platform live

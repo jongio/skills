@@ -1,5 +1,29 @@
 import { DatabaseSync } from "node:sqlite";
 
+export const QUEUE_ID_PREFIX = "queue:";
+const MAX_CANONICAL_ID_LENGTH = 128;
+const CANONICAL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+export class QueueIdentityError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "QueueIdentityError";
+    this.code = "QUEUE_IDENTITY_ERROR";
+  }
+}
+
+export function qualifyQueueId(rawId) {
+  const trimmed = String(rawId ?? "").trim();
+  if (!trimmed) throw new QueueIdentityError("Empty project_queue identifier");
+  const qualified = `${QUEUE_ID_PREFIX}${trimmed}`;
+  if (qualified.length > MAX_CANONICAL_ID_LENGTH || !CANONICAL_ID_RE.test(qualified)) {
+    throw new QueueIdentityError(
+      `Invalid or oversized project_queue identifier (${qualified.length} chars; max ${MAX_CANONICAL_ID_LENGTH})`,
+    );
+  }
+  return qualified;
+}
+
 const STATUS_MAP = Object.freeze({
   queued: "pending",
   pending: "pending",
@@ -76,18 +100,18 @@ export function normalizeQueueStatus(raw) {
 }
 
 export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
-  const hasTable = db
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue'")
-    .get();
+  const hasTable = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue'").get(),
+  );
   if (!hasTable) {
-    return { rows: [], dependencies: [], truncated: false, cancelledIds: new Set() };
+    return { hasTable: false, rows: [], dependencies: [], truncated: false, cancelledIds: new Set() };
   }
 
   const cols = new Set(
     db.prepare("PRAGMA table_info(project_queue)").all().map((c) => String(c.name)),
   );
   if (!cols.has("id") || !cols.has("title")) {
-    return { rows: [], dependencies: [], truncated: false, cancelledIds: new Set() };
+    return { hasTable: true, rows: [], dependencies: [], truncated: false, cancelledIds: new Set() };
   }
 
   const selectCols = [
@@ -116,59 +140,58 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
   const pendingDeps = [];
 
   for (const raw of bounded) {
-    const id = String(raw.id ?? "").trim();
-    if (!id) continue;
+    const rawId = String(raw.id ?? "").trim();
+    if (!rawId) continue;
     const status = normalizeQueueStatus(raw.status);
     if (status === null) {
-      cancelledIds.add(id);
+      cancelledIds.add(rawId);
       continue;
     }
+    const id = qualifyQueueId(rawId);
     rows.push({
       id,
-      title: String(raw.title ?? id).trim() || id,
+      title: String(raw.title ?? rawId).trim() || rawId,
       description: buildQueueDescription(raw),
       status,
       updatedAt: raw.updated_at ? String(raw.updated_at) : null,
     });
     for (const depId of parseStringList(raw.depends_on)) {
-      if (depId && depId !== id) {
-        pendingDeps.push({ todoId: id, dependsOn: depId });
+      if (depId && depId !== rawId) {
+        pendingDeps.push({ rawTodoId: rawId, rawDependsOn: depId });
       }
     }
   }
 
-  const dependencies = pendingDeps.filter((edge) => !cancelledIds.has(edge.dependsOn));
-  return { rows, dependencies, truncated, cancelledIds };
+  const dependencies = pendingDeps
+    .filter((edge) => !cancelledIds.has(edge.rawDependsOn))
+    .map((edge) => ({
+      todoId: qualifyQueueId(edge.rawTodoId),
+      dependsOn: qualifyQueueId(edge.rawDependsOn),
+    }));
+  return { hasTable: true, rows, dependencies, truncated, cancelledIds };
 }
 
 export function mergeCanonicalTasks(todoRows = [], todoDeps = [], queueRows = [], queueDeps = []) {
   const rows = [];
-  const todoIds = new Set();
+  const seenIds = new Set();
   for (const row of Array.isArray(todoRows) ? todoRows : []) {
-    if (!row || typeof row.id !== "string" || !row.id || todoIds.has(row.id)) continue;
-    todoIds.add(row.id);
+    if (!row || typeof row.id !== "string" || !row.id) continue;
+    if (row.id.startsWith(QUEUE_ID_PREFIX)) {
+      throw new QueueIdentityError(
+        `Todo identifier "${row.id}" uses reserved "${QUEUE_ID_PREFIX}" namespace`,
+      );
+    }
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
     rows.push(row);
   }
 
-  const allIds = new Set(todoIds);
-  const queueIdMap = new Map();
-  const allocateQueueId = (rawId) => {
-    if (!allIds.has(rawId)) return rawId;
-    let candidate = `queue:${rawId}`;
-    let suffix = 2;
-    while (allIds.has(candidate)) {
-      candidate = `queue-${suffix}:${rawId}`;
-      suffix += 1;
-    }
-    return candidate;
-  };
-
   for (const row of Array.isArray(queueRows) ? queueRows : []) {
-    if (!row || typeof row.id !== "string" || !row.id || queueIdMap.has(row.id)) continue;
-    const mappedId = allocateQueueId(row.id);
-    queueIdMap.set(row.id, mappedId);
-    allIds.add(mappedId);
-    rows.push(mappedId === row.id ? row : { ...row, id: mappedId });
+    if (!row || typeof row.id !== "string" || !row.id) continue;
+    const id = row.id.startsWith(QUEUE_ID_PREFIX) ? row.id : qualifyQueueId(row.id);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    rows.push(id === row.id ? row : { ...row, id });
   }
 
   const dependencies = [];
@@ -183,13 +206,18 @@ export function mergeCanonicalTasks(todoRows = [], todoDeps = [], queueRows = []
 
   for (const edge of Array.isArray(todoDeps) ? todoDeps : []) {
     if (!edge || typeof edge.todoId !== "string" || typeof edge.dependsOn !== "string") continue;
+    if (edge.todoId.startsWith(QUEUE_ID_PREFIX) || edge.dependsOn.startsWith(QUEUE_ID_PREFIX)) {
+      throw new QueueIdentityError(
+        `Todo dependency uses reserved "${QUEUE_ID_PREFIX}" namespace`,
+      );
+    }
     addEdge(edge.todoId, edge.dependsOn);
   }
   for (const edge of Array.isArray(queueDeps) ? queueDeps : []) {
     if (!edge || typeof edge.todoId !== "string" || typeof edge.dependsOn !== "string") continue;
-    const mappedTodoId = queueIdMap.get(edge.todoId) ?? (todoIds.has(edge.todoId) ? `queue:${edge.todoId}` : edge.todoId);
-    const mappedDependsOn = queueIdMap.get(edge.dependsOn) ?? (todoIds.has(edge.dependsOn) ? `queue:${edge.dependsOn}` : edge.dependsOn);
-    addEdge(mappedTodoId, mappedDependsOn);
+    const todoId = edge.todoId.startsWith(QUEUE_ID_PREFIX) ? edge.todoId : qualifyQueueId(edge.todoId);
+    const dependsOn = edge.dependsOn.startsWith(QUEUE_ID_PREFIX) ? edge.dependsOn : qualifyQueueId(edge.dependsOn);
+    addEdge(todoId, dependsOn);
   }
   return { rows, dependencies };
 }

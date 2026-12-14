@@ -423,37 +423,77 @@ test("readSessionSources projects project_queue rows and dependencies while excl
   };
   const out = await readSessionSources(session);
   assert.deepEqual(out.rows.map((r) => [r.id, r.status]), [
-    ["Q-01", "in_progress"],
-    ["Q-02", "pending"],
-    ["Q-04", "done"],
-    ["Q-05", "in_progress"],
+    ["queue:Q-01", "in_progress"],
+    ["queue:Q-02", "pending"],
+    ["queue:Q-04", "done"],
+    ["queue:Q-05", "in_progress"],
   ]);
   assert.match(out.rows[0].description, /P1 · ux · example-org\/sample-app · ratchet/);
   assert.match(out.rows[0].description, /Surfaces: Header, Nav/);
   assert.match(out.rows[3].description, /^ready to merge · P1 · feature · example-org\/sample-app/);
-  assert.deepEqual(out.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
+  assert.deepEqual(out.dependencies, [{ todoId: "queue:Q-02", dependsOn: "queue:Q-01" }]);
 
-  // Colliding ID between todos and project_queue preserves both records and rewrites queue dependency endpoints.
-  const mergedCollision = await readSessionSources({
+  // Two-refresh goal stability: adding an unrelated completed todo with raw ID "Q-01" never corrupts or completes a goal tracking "queue:Q-01",
+  // removing that todo keeps identity unchanged, and cancelling the queue item never transfers the goal to the todo.
+  let currentTodos = [];
+  let currentTodoDeps = [];
+  const dynamicSession = {
     workspacePath: dir,
     rpc: {
       plan: {
         read: async () => ({ exists: false, content: null }),
-        readSqlTodosWithDependencies: async () => ({
-          rows: [{ id: "Q-01", title: "Done todo", status: "done" }],
-          dependencies: [],
-        }),
+        readSqlTodosWithDependencies: async () => ({ rows: currentTodos, dependencies: currentTodoDeps }),
       },
     },
+  };
+  const service = await createProgressService({
+    sessionId: "queue-goal-stability",
+    store: { load: async () => null, save: async () => {} },
+    readSources: () => readSessionSources(dynamicSession),
   });
-  assert.deepEqual(mergedCollision.rows.map((r) => [r.id, r.status]), [
-    ["Q-01", "done"],
-    ["queue:Q-01", "in_progress"],
-    ["Q-02", "pending"],
-    ["Q-04", "done"],
-    ["Q-05", "in_progress"],
-  ]);
-  assert.deepEqual(mergedCollision.dependencies, [{ todoId: "Q-02", dependsOn: "queue:Q-01" }]);
+  await service.refresh();
+  await service.update(
+    { action: "goal", goalId: "g-queue", title: "Queue goal", taskIds: ["queue:Q-01"] },
+    { id: "primary", primary: true },
+  );
+  assert.deepEqual(service.snapshot().metrics, { done: 0, total: 1, percent: 0 });
+
+  currentTodos = [{ id: "Q-01", title: "Unrelated completed todo", status: "done" }];
+  await service.refresh();
+  assert.equal(service.snapshot().source.status, "live");
+  assert.deepEqual(service.snapshot().metrics, { done: 0, total: 1, percent: 0 });
+  assert.equal(service.snapshot().tasks.find((t) => t.id === "queue:Q-01")?.status, "in_progress");
+
+  // Missing queue dependency "Q-99" is qualified as "queue:Q-99" and never satisfied by a completed todo named "Q-99".
+  const depDb = new DatabaseSync(join(dir, "session.db"));
+  try {
+    depDb.exec("INSERT INTO project_queue (id, title, kind, target_repo, status, depends_on) VALUES ('Q-06', 'Needs missing dep', 'bug', 'example-org/sample-app', 'queued', '[\"Q-99\"]')");
+  } finally {
+    depDb.close();
+  }
+  currentTodos = [
+    { id: "Q-01", title: "Unrelated completed todo", status: "done" },
+    { id: "Q-99", title: "Completed todo with same raw ID", status: "done" },
+  ];
+  await service.refresh();
+  const q06 = service.snapshot().tasks.find((t) => t.id === "queue:Q-06");
+  assert.deepEqual(q06?.waitingOn, ["queue:Q-99"]);
+  assert.ok(q06?.issues.includes("Missing dependency: queue:Q-99"));
+
+  // Cancelling Q-01 while todo Q-01 still exists never transfers goal "g-queue" to the completed todo; source becomes stale retaining queue:Q-01.
+  const cancelDb = new DatabaseSync(join(dir, "session.db"));
+  try {
+    cancelDb.exec("UPDATE project_queue SET status = 'cancelled' WHERE id = 'Q-01'");
+  } finally {
+    cancelDb.close();
+  }
+  await service.refresh();
+  assert.equal(service.snapshot().source.status, "stale");
+  assert.deepEqual(service.snapshot().metrics, { done: 0, total: 1, percent: 0 });
+
+  // Todo using the reserved "queue:" prefix fails closed instead of colliding with queue records.
+  currentTodos = [{ id: "queue:Q-02", title: "Reserved prefix todo", status: "done" }];
+  await assert.rejects(readSessionSources(dynamicSession), /reserved "queue:" namespace/i);
 
   // Truncated (>2000 rows) or unreadable project_queue reads must fail closed rather than publishing partial live snapshots.
   const truncDir = mkdtempSync(join(tmpdir(), "board-queue-trunc-"));

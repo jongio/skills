@@ -51,12 +51,16 @@ const ROLE_AGENTS = [
       "project_findings",
       'notify_on_idle: "always"',
       "Zero noise",
+      "model_routing_json",
+      "BASE-ADVANCED:",
+      "Never run queued work inline",
     ],
   },
   {
     name: "architect",
     requiredPhrases: [
       "What, Why, and Quality Bar",
+      "Challenge speculative complexity",
       "Report deltas only",
       "zero noise",
       "report nothing at all",

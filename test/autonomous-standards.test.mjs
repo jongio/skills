@@ -19,13 +19,17 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.ok(rule.length <= 2000, `keep fallback rule lightweight (got ${rule.length} chars)`);
   assert.match(rule, /# Autonomous engineering standards/);
   assert.match(rule, /Read repository standards first/);
+  assert.match(rule, /Keep code simple and idiomatic/);
   assert.match(rule, /Propagate `dev` and worker mode on spawn/);
   assert.match(rule, /kickoff\.agent: "jongio-skills:dev"/);
   assert.match(rule, /notify_on_idle: "always"/);
+  assert.match(rule, /model_routing_json/);
   assert.match(rule, /Coordinate Persistent Projects quietly/);
+  assert.match(rule, /dedicated child session per queued task/);
+  assert.match(rule, /BASE-ADVANCED:/);
   assert.match(rule, /resource_leases/);
   assert.match(rule, /project_findings/);
-  assert.match(rule, /report nothing on no-op sweeps/);
+  assert.match(rule, /report nothing on no-op/);
   assert.match(rule, /Verify rendered UI and disclose gaps/);
   assert.match(rule, /Preserve work before archiving/);
 });

@@ -226,6 +226,13 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
       : [];
     return { ok: true, todos, dependencies, todosTruncated, workflows, factories };
   } catch (error) {
+    if (error?.code === "QUEUE_IDENTITY_ERROR") {
+      return {
+        ok: false,
+        locked: false,
+        identityError: String(error.message).slice(0, 200),
+      };
+    }
     return { ok: false, locked: true, error: String(error?.message || error).slice(0, 200) };
   } finally {
     try { db?.close(); } catch { /* ensure zero retained handles */ }
@@ -538,6 +545,16 @@ export function readLocalFleetSnapshot({
         cached.workflows = workflows;
         cached.factories = factories;
         // Only mark the cache current if no concurrent commit altered the DB or non-empty WAL during our read.
+        cached.dbSignature = postSignature === preSignature ? postSignature : null;
+      } else if (dbResult.identityError) {
+        // Namespace/identity violation is permanent until DB changes; fail closed without masking as a busy lock.
+        const postSignature = computeDbSignature(dbPath);
+        todos = [];
+        dependencies = [];
+        todosTruncated = true;
+        cached.todos = todos;
+        cached.dependencies = dependencies;
+        cached.todosTruncated = true;
         cached.dbSignature = postSignature === preSignature ? postSignature : null;
       } else {
         stats.sqliteBusySkips += 1;

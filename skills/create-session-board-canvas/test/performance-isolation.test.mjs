@@ -409,10 +409,32 @@ test("local fleet reader projects project_queue and fleet service parses live ob
   const coordLocal = localSnap.sessions.find((s) => s.id === "proj-coord-1");
   assert.ok(coordLocal);
   assert.deepEqual(coordLocal.todos.map((row) => [row.id, row.status]), [
-    ["Q-01", "done"],
-    ["Q-02", "in_progress"],
+    ["queue:Q-01", "done"],
+    ["queue:Q-02", "in_progress"],
   ]);
-  assert.deepEqual(coordLocal.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
+  assert.deepEqual(coordLocal.dependencies, [{ todoId: "queue:Q-02", dependsOn: "queue:Q-01" }]);
+
+  // Fleet reader fails closed (todosTruncated=true, no busy-lock misclassification) when a todo uses the reserved "queue:" prefix.
+  const badDir = join(home, "session-state", "bad-namespace-1");
+  mkdirSync(badDir, { recursive: true });
+  writeFileSync(join(badDir, "workspace.yaml"), "id: bad-namespace-1\nname: Bad Namespace\n");
+  const badDb = new DatabaseSync(join(badDir, "session.db"));
+  try {
+    badDb.exec(`
+      CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'done', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE todo_deps (todo_id TEXT NOT NULL, depends_on TEXT NOT NULL);
+      CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, target_repo TEXT NOT NULL, status TEXT DEFAULT 'in_progress', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO todos (id, title, status) VALUES ('queue:Q-01', 'Spoofed', 'done');
+      INSERT INTO project_queue (id, title, kind, target_repo, status) VALUES ('Q-01', 'Real work', 'bug', 'example-org/sample-app', 'in_progress');
+    `);
+  } finally {
+    badDb.close();
+  }
+  const badSnap = readLocalFleetSnapshot({ copilotHome: home, sqliteTimeoutMs: 50 });
+  assert.equal(badSnap.stats.sqliteBusySkips, 0);
+  const badSess = badSnap.sessions.find((s) => s.id === "bad-namespace-1");
+  assert.equal(badSess?.todosTruncated, true);
+  assert.deepEqual(badSess?.todos, []);
 
   const fleetService = createFleetService({
     hostSessionId: "proj-coord-1",

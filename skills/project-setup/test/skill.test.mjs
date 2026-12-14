@@ -56,6 +56,9 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     'notify_on_idle: "always"',
     "zero noise",
     "report nothing at all",
+    "model_routing_json",
+    "BASE-ADVANCED:",
+    "Never run `/queue` tasks inline",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }
