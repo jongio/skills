@@ -41,6 +41,9 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "send_session_message",
     "never edit application code",
     "spawn uncoordinated worktrees",
+    "standing scope",
+    "downstream follow-up queue item",
+    "one-time exception",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

@@ -41,6 +41,10 @@ const ROLE_AGENTS = [
       "per declared UI platform",
       "One verified platform or",
       "Before cutting a beta",
+      "worker_mode",
+      "kickoff.mode",
+      "standing scope",
+      "downstream item",
     ],
   },
   {

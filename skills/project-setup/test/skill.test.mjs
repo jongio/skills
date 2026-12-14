@@ -47,6 +47,8 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "live rendered test harness",
     "ui_harnesses_json",
     "no live runner",
+    "worker_mode",
+    "kickoff.mode",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

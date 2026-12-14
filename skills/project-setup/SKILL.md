@@ -60,6 +60,12 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      `create_session` (`kickoff.agent: "jongio-skills:architect"` with
      `schedule` set, default hourly delta-only sweep) or leave off (`off`,
      default).
+   - **`worker_mode`**:
+     - `autopilot` (default for autonomous Projects): passed explicitly as
+       `kickoff.mode` on spawned `dev` workers so they execute cleanly without
+       pausing for plan approval on routine queued tasks.
+     - `plan` (opt-in): spawned workers pause in plan mode for manual approval
+       before editing.
    - **`max_parallel_workers`**: conservative default (`2`, dynamically
      throttled downward when host CPU or memory is under pressure).
    - **`session_board`**: open `create-session-board-canvas` (`scope:
@@ -78,7 +84,7 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      primary's session SQLite database (when `sql` is available) and upsert the
      confirmed settings, discovered repository pointers, per-platform live
      rendered UI harnesses, and managed automation identities (`updated_at`,
-     `delivery_mode`, `local_push_policy`, `manager_sweep`,
+     `delivery_mode`, `local_push_policy`, `worker_mode`, `manager_sweep`,
      `manager_automation_id`, `architect_automation`, `architect_session_id`,
      `architect_automation_id`, `max_parallel_workers`, `session_board`,
      `repos_json`, `ui_harnesses_json`).
@@ -107,7 +113,7 @@ standards. Idempotent: re-run anytime to inspect or update settings.
 4. **Confirm active configuration.**
    Print a compact table summarizing:
    - Target repo(s) and default branch
-   - Active `delivery_mode` and push policy
+   - Active `delivery_mode`, push policy, and `worker_mode`
    - Active automations (`manager_sweep`, `architect_automation`)
    - Concurrency cap and canvas setting
    - Discovered repo standards, preflight scripts, and per-platform live

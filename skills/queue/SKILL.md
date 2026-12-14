@@ -47,6 +47,12 @@ spawning isolated sessions that collide on shared files.
    - If the new item overlaps an active worker or earlier queued item, record
      `depends_on` so `manager` holds it for the next wave rather than running
      both in parallel.
+   - Treat repo-declared parity rules (`AGENTS.md`, ADRs, sibling surfaces such
+     as websites, screenshots, or shared docs) as standing scope. When multiple
+     parallel items trigger the same shared sibling surface, automatically add
+     one downstream follow-up queue item (`depends_on` those parallel items) so
+     parallel workers stay conflict-free without contradicting repo rules or
+     asking the user for a one-time exception.
 
 3. **Record or hand off cleanly.**
    - **Inside a Copilot App Persistent Project primary (`manager`):** Ensure
