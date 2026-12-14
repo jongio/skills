@@ -462,7 +462,7 @@ export function readLocalFleetSnapshot({
 
   const candidates = [];
   for (const entry of dirEntries) {
-    if (!entry.isDirectory() || !SAFE_SESSION_ID.test(entry.name)) continue;
+    if (!entry.isDirectory() || entry.name.startsWith(".") || !SAFE_SESSION_ID.test(entry.name)) continue;
     const sessionDir = join(stateRoot, entry.name);
     let subEntries = null;
     try {
@@ -475,7 +475,7 @@ export function readLocalFleetSnapshot({
     const dbStat = safeStat(join(sessionDir, "session.db"));
     const walStat = dbStat ? safeStat(join(sessionDir, "session.db-wal")) : null;
     const dirStat = safeStat(sessionDir);
-    if (!wsStat && !dirStat && !eventsStat && !dbStat) continue;
+    if (!wsStat && !eventsStat && !dbStat) continue;
     const lockState = probeSessionLocks(sessionDir, subEntries, pidAlive);
     const isLive = Boolean(lockState.alive || serversBySession.has(entry.name));
     const recencyMs = Math.max(

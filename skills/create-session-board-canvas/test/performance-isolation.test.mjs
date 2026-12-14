@@ -491,3 +491,68 @@ test("local fleet reader projects project_queue and fleet service parses live ob
   assert.ok(w2Inbox);
   assert.equal(w2Inbox.canAnswerInline, false, "multi-question forms must link to the session instead of single-answer reply");
 });
+
+test("local reader skips dot and empty non-session dirs and project coordinators scope fleet view to their own children", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const stateRoot = join(home, "session-state");
+  // Hidden internal lock directory and empty optimistic-chat placeholder must be ignored.
+  mkdirSync(join(stateRoot, ".session-operation-locks"), { recursive: true });
+  writeFileSync(join(stateRoot, ".session-operation-locks", "abc.lock"), "");
+  mkdirSync(join(stateRoot, "optimistic-chat-11111111-2222-3333-4444-555555555555", "files"), { recursive: true });
+  // Real sessions: coordinator + 1 coordinated child + 1 unrelated CLI session on another repo.
+  mkdirSync(join(stateRoot, "proj-coord-scope"), { recursive: true });
+  writeFileSync(join(stateRoot, "proj-coord-scope", "workspace.yaml"), "id: proj-coord-scope\nname: My Project\n");
+  mkdirSync(join(stateRoot, "child-scope-1"), { recursive: true });
+  writeFileSync(join(stateRoot, "child-scope-1", "workspace.yaml"), "id: child-scope-1\nrepository: example-org/app-a\n");
+  mkdirSync(join(stateRoot, "unrelated-cli-1"), { recursive: true });
+  writeFileSync(join(stateRoot, "unrelated-cli-1", "workspace.yaml"), "id: unrelated-cli-1\nrepository: example-org/other-repo\nclient_name: github/cli\n");
+
+  const localSnap = readLocalFleetSnapshot({ copilotHome: home, sqliteTimeoutMs: 50 });
+  assert.deepEqual(
+    localSnap.sessions.map((s) => s.id).sort(),
+    ["child-scope-1", "proj-coord-scope", "unrelated-cli-1"],
+  );
+
+  const fleetService = createFleetService({
+    hostSessionId: "proj-coord-scope",
+    executeHostTool: async (name) => {
+      if (name === "list_repositories") {
+        return [
+          { id: "r1", name: "app-a", github_repo: "example-org/app-a", default_branch: "main" },
+          { id: "r2", name: "other-repo", github_repo: "example-org/other-repo", default_branch: "main" },
+        ];
+      }
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-scope", title: "My Project" },
+          { type: "session", id: "child-scope-1", name: "Child A", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
+          { type: "session", id: "unrelated-desktop-1", name: "Other Project Session", project_repo: "example-org/other-repo" },
+          { type: "chat", id: "unrelated-chat-1", title: "Random chat" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        // Persistent Project receives only itself + its coordinated child.
+        return [
+          { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
+          { id: "child-scope-1", project_repo: "example-org/app-a", activity: { status: "busy", busy_for_seconds: 12 } },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => localSnap,
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const fleet = await fleetService.refreshFleet();
+  assert.equal(fleet.coordinatorScoped, true);
+  assert.equal(fleet.projectScoped, true);
+  assert.deepEqual(
+    fleet.sessions.map((s) => s.id).sort(),
+    ["child-scope-1", "proj-coord-scope"],
+  );
+  assert.equal(fleet.projects.some((p) => p.key === "example-org/other-repo"), false);
+});

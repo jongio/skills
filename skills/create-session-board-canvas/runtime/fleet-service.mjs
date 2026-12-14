@@ -516,6 +516,7 @@ export function createFleetService({
     lastRefresh: null,
     hostToolsAvailable,
     coordinatorScoped: false,
+    projectScoped: false,
     pollIntervalMs: effectivePollMs,
     selectedSessionId: null,
     selectedDetail: null,
@@ -653,6 +654,31 @@ export function createFleetService({
           const id = String(item?.id || item?.session_id || "");
           return id && !statusById.has(id);
         });
+      const projectScoped = Boolean(
+        coordinatorScoped &&
+        hostSessionId &&
+        (statusById.has(hostSessionId) ||
+          unarchivedCatalog.some((item) => {
+            const parent = String(item?.coordinating_creator_session_id || item?.parent_session_id || "");
+            return parent === hostSessionId;
+          })),
+      );
+      const scopedSessionIds = projectScoped
+        ? new Set([
+            hostSessionId,
+            ...statusById.keys(),
+            ...unarchivedCatalog
+              .filter((item) => {
+                const parent = String(item?.coordinating_creator_session_id || item?.parent_session_id || "");
+                return parent === hostSessionId;
+              })
+              .map((item) => String(item?.id || item?.session_id || ""))
+              .filter(Boolean),
+          ])
+        : null;
+      const scopedCatalog = scopedSessionIds
+        ? unarchivedCatalog.filter((item) => scopedSessionIds.has(String(item?.id || item?.session_id || "")))
+        : unarchivedCatalog;
 
       const mergedSessions = [];
       const consumedLocalIds = new Set();
@@ -668,7 +694,7 @@ export function createFleetService({
         }
       }
 
-      for (const cat of unarchivedCatalog) {
+      for (const cat of scopedCatalog) {
         const id = String(cat?.id || cat?.session_id || "");
         if (!id) continue;
         const st = statusById.get(id) || null;
@@ -801,9 +827,13 @@ export function createFleetService({
         });
       }
 
-      // Append standalone CLI or local-only sessions not present in desktop catalog.
+      // Append standalone CLI or local-only sessions not present in desktop catalog
+      // (skipped for unrelated sessions when projectScoped restricts view to this Project and its children).
       for (const loc of localResult.sessions || []) {
         if (consumedLocalIds.has(loc.id) || (loc.mcSessionId && consumedLocalIds.has(loc.mcSessionId))) continue;
+        if (scopedSessionIds && !scopedSessionIds.has(loc.id) && !(loc.mcSessionId && scopedSessionIds.has(loc.mcSessionId))) {
+          continue;
+        }
         const isCli = !loc.clientName || /cli/i.test(loc.clientName);
         const surface = isCli ? "cli" : "desktop";
         const repo = normalizeRepoSlug(loc.repository);
@@ -1006,10 +1036,14 @@ export function createFleetService({
 
       // Group into Project rollups.
       const projectGroups = new Map();
+      const activeRepos = projectScoped
+        ? new Set(mergedSessions.map((s) => s.repo).filter(Boolean))
+        : null;
       for (const repoEntry of repositories) {
         const slug = normalizeRepoSlug(repoEntry?.github_repo);
         const key = slug || String(repoEntry?.name || repoEntry?.id || "");
         if (!key) continue;
+        if (activeRepos && (!slug || !activeRepos.has(slug))) continue;
         projectGroups.set(key, {
           key,
           name: slug || String(repoEntry.name || key),
@@ -1079,6 +1113,7 @@ export function createFleetService({
         lastRefresh: new Date(now()).toISOString(),
         hostToolsAvailable,
         coordinatorScoped,
+        projectScoped,
         pollIntervalMs: effectivePollMs,
         selectedSessionId,
         selectedDetail,

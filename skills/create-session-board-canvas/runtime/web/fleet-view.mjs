@@ -459,7 +459,10 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
       </div>
     </section>
 
-    ${model.coordinatorScoped && html`<div class="ck-callout freshness-notice" role="status">
+    ${model.projectScoped && html`<div class="ck-callout freshness-notice" role="status">
+      Project-scoped view: showing this Project and its coordinated child sessions.
+    </div>`}
+    ${model.coordinatorScoped && !model.projectScoped && html`<div class="ck-callout freshness-notice" role="status">
       Coordinator-scoped live status detected: sibling sessions outside this coordinator are enriched from local session-state artifacts.
     </div>`}
     ${model.hostToolsAvailable === false && html`<div class="ck-callout freshness-notice" role="status">
