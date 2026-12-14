@@ -480,6 +480,7 @@ export function createFleetService({
   let leaderLease = null;
   let resolvedWatchdog = watchdog;
   let watchdogInitPromise = null;
+  let stickyProjectScoped = false;
 
   async function releaseLeader() {
     if (!leaderLease) return;
@@ -654,24 +655,34 @@ export function createFleetService({
           const id = String(item?.id || item?.session_id || "");
           return id && !statusById.has(id);
         });
-      const projectScoped = Boolean(
-        coordinatorScoped &&
+      const hostStatus = hostSessionId ? statusById.get(hostSessionId) || null : null;
+      const isOwnedByHost = (item) => {
+        if (!hostSessionId || !item || typeof item !== "object") return false;
+        const parent = String(
+          item.coordinating_creator_session_id || item.parent_session_id || "",
+        ).trim();
+        return parent === hostSessionId;
+      };
+      const hasProjectCoordinatorMetadata = Boolean(
         hostSessionId &&
-        (statusById.has(hostSessionId) ||
-          unarchivedCatalog.some((item) => {
-            const parent = String(item?.coordinating_creator_session_id || item?.parent_session_id || "");
-            return parent === hostSessionId;
-          })),
+        (hostStatus?.session_type === "agent" ||
+          unarchivedCatalog.some(isOwnedByHost) ||
+          statusItems.some(isOwnedByHost)),
       );
+      if (hasProjectCoordinatorMetadata || (coordinatorScoped && hostSessionId && statusById.has(hostSessionId))) {
+        stickyProjectScoped = true;
+      }
+      const projectScoped = Boolean(stickyProjectScoped && hostSessionId);
       const scopedSessionIds = projectScoped
         ? new Set([
             hostSessionId,
-            ...statusById.keys(),
+            ...(coordinatorScoped ? statusById.keys() : []),
+            ...statusItems
+              .filter(isOwnedByHost)
+              .map((item) => String(item?.id || item?.session_id || item?.project_session_id || ""))
+              .filter(Boolean),
             ...unarchivedCatalog
-              .filter((item) => {
-                const parent = String(item?.coordinating_creator_session_id || item?.parent_session_id || "");
-                return parent === hostSessionId;
-              })
+              .filter(isOwnedByHost)
               .map((item) => String(item?.id || item?.session_id || ""))
               .filter(Boolean),
           ])

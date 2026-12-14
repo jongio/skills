@@ -555,4 +555,104 @@ test("local reader skips dot and empty non-session dirs and project coordinators
     ["child-scope-1", "proj-coord-scope"],
   );
   assert.equal(fleet.projects.some((p) => p.key === "example-org/other-repo"), false);
+
+  // Equal-sized catalog and status responses (only this Project + its child) must STILL enforce projectScoped and exclude unrelated local CLI sessions!
+  const equalSizedFleet = createFleetService({
+    hostSessionId: "proj-coord-scope",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-scope", title: "My Project" },
+          { type: "session", id: "child-scope-1", name: "Child A", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
+          { id: "child-scope-1", project_repo: "example-org/app-a", activity: { status: "busy" }, coordinating_creator_session_id: "proj-coord-scope" },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => localSnap,
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => equalSizedFleet.shutdown());
+  const eqSnap = await equalSizedFleet.refreshFleet();
+  assert.equal(eqSnap.coordinatorScoped, false);
+  assert.equal(eqSnap.projectScoped, true);
+  assert.deepEqual(
+    eqSnap.sessions.map((s) => s.id).sort(),
+    ["child-scope-1", "proj-coord-scope"],
+  );
+  assert.equal(eqSnap.sessions.some((s) => s.id === "unrelated-cli-1"), false);
+});
+
+test("reopen awaiting slow service.refresh does not override a newer set_scope('session') transition", async (t) => {
+  let blockRefresh = false;
+  let releaseRefresh = () => {};
+  let refreshStarted = () => {};
+  const refreshStartedPromise = new Promise((r) => { refreshStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "reopen-race-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      if (blockRefresh) {
+        refreshStarted();
+        await new Promise((r) => { releaseRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "reopen-race-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "reopen-race-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel in fleet mode first.
+  const panel = await runtime.openInstance({
+    instanceId: "panel-race",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "reopen-race-host", agentId: null },
+  });
+  assert.equal(fleetService.isPolling(), true);
+
+  // Start a fleet reopen blocked on service.refresh(), then switch to "session" before refresh resolves.
+  blockRefresh = true;
+  const pendingReopen = runtime.openInstance({
+    instanceId: "panel-race",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "reopen-race-host", agentId: null },
+  });
+  await refreshStartedPromise;
+
+  const actionUrl = new URL("/action", panel.url);
+  actionUrl.search = new URL(panel.url).search;
+  const switchRes = await fetch(actionUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actionName: "set_scope", input: { scope: "session" } }),
+  });
+  assert.equal(switchRes.status, 200);
+  assert.equal(fleetService.isPolling(), false);
+
+  // Now let the stale reopen's refresh finish; session scope must remain active and polling must stay off.
+  releaseRefresh();
+  await pendingReopen;
+  assert.equal(fleetService.isPolling(), false);
+  const stateUrl = new URL("/state", panel.url);
+  stateUrl.search = new URL(panel.url).search;
+  const finalState = await (await fetch(stateUrl)).json();
+  assert.equal(finalState.activeScope, "session");
 });

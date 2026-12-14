@@ -409,12 +409,16 @@ export function createProgressCanvas(
     onOpenInstance: async (instanceId, input, ctx, { isCurrent = () => true } = {}) => {
       if (!isCurrent()) return false;
       if (instanceId) allOpenPanels.add(instanceId);
+      const trusted = fleetService
+        ? (instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx))
+        : false;
+      const myScopeSeq = trusted ? ++scopeTransitionSeq : null;
       await service.refresh().catch(() => {});
       if (!isCurrent()) return false;
       ensureSessionRefreshTimer();
       if (!fleetService) return true;
-      const trusted = instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx);
-      if (!trusted) {
+      const stillTrusted = instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx);
+      if (!stillTrusted) {
         if (instanceId) {
           openPanels.delete(instanceId);
           await fleetService.setViewerActive(instanceId, false);
@@ -425,8 +429,9 @@ export function createProgressCanvas(
         }
         return false;
       }
-      const myScopeSeq = ++scopeTransitionSeq;
-      const isTransitionCurrent = () => isCurrent() && scopeTransitionSeq === myScopeSeq;
+      const isTransitionCurrent = () =>
+        isCurrent() && (myScopeSeq === null || scopeTransitionSeq === myScopeSeq);
+      if (!isTransitionCurrent()) return false;
       if (instanceId) openPanels.add(instanceId);
       const requested = input?.scope;
       if (requested === "fleet" || requested === "projects" || requested === "inbox") {
