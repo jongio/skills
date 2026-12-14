@@ -53,17 +53,22 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "model_routing_json.worker",
     "merge_worker",
     "Small-branch discipline",
+    "Cross-repo discovery & automatic routing",
+    "avoiding duplicate launches",
+    "verify the integrated cross-repo outcome",
     "even in `autopilot`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }
 });
 
-test("evals cover overlap holding, ratchet tagging, and child-session handoff", () => {
+test("evals cover overlap holding, ratchet tagging, child-session handoff, and cross-repo routing", () => {
   for (const name of [
     "queue-overlapping-ux-regression-with-ratchet",
     "queue-from-child-forwards-to-project",
     "queue-splits-compound-request",
+    "queue-cross-repo-initial-intake",
+    "queue-cross-repo-midtask-discovery",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }

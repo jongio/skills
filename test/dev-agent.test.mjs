@@ -61,6 +61,7 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /Not visually verified on <platform>/);
   assert.match(source, /hypothetical-case scaffolding/);
   assert.match(source, /On base advances/i);
+  assert.match(source, /Cross-repo prerequisites/i);
   assert.match(source, /even in `autopilot`/);
 });
 

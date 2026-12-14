@@ -61,6 +61,9 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "Never run `/queue` tasks inline",
     "compares the selected target ref's OID against the last successfully swept target ref OID",
     "forbid skipping required test, size, or provenance suites",
+    "Cross-repo delivery:",
+    "avoiding duplicate launches",
+    "verify the integrated cross-repo outcome",
     "archive_session",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

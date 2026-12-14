@@ -108,6 +108,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        keeping merge execution coordinator-gated (workers stop at pre-merge
        handoff pinned to the exact head OID until the coordinator clears
        `merge-tree`, required `architect` review, and `merge_policy`).
+     - **Cross-repo delivery:** When approved work spans attached repos (at
+       intake or mid-task), keep isolated worktrees and honor explicit
+       do-not-edit/approval limits; route missing upstream prerequisites
+       automatically to an existing owning-repo worker or one new owning-repo
+       worktree (avoiding duplicate launches and never asking the user just to
+       choose or route repos), record upstream -> downstream `depends_on`
+       edges, and verify the integrated cross-repo outcome before marking the
+       downstream item `done`.
      - Keep branches small (spawn a fresh child after a committed deliverable
        or >2 follow-ups). Pre-check merges with `git -C <main_repo_path>
        merge-tree --write-tree`, run single-writer merges with every required

@@ -20,7 +20,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
 ## Workflow
 
 1. **Normalize the item(s).**
-   Split unrelated compound requests into separate records:
+   Split unrelated compound requests and cross-repo deliverables into separate
+   per-repo records (`target_repo` each) with explicit upstream -> downstream
+   `depends_on` edges:
    - `id`: allocated centrally (`Q-01`, `Q-02`) by the coordinator (from a child
      session, send a session-scoped `request_token` instead of minting `Q-##`).
    - `title`, `kind` (`bug`, `feature`, `ux`, `arch`, `ratchet`), `priority`
@@ -31,10 +33,21 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      `done`, `cancelled`; track `depends_on`, `owner_session_id`, and
      `local_commit`.
 
-2. **Check overlap and enforce small branches.**
+2. **Check overlap, cross-repo prerequisites, and small branches.**
    - Inspect active sessions (`get_sessions_status` when available) and
      `project_queue` for overlapping files, shared UI hubs, assets, or shared
      devices. Record `depends_on` so colliding work waits for the next wave.
+   - **Cross-repo discovery & automatic routing:** Within approved Project
+     scope, discover missing upstream prerequisites across attached repos at
+     intake and mid-task. Keep isolated worktrees and preserve explicit
+     do-not-edit or approval limits. Distinguish mechanical repo routing from
+     genuine product, UX, or scope questions: never ask the user merely to
+     choose or route between attached repos when ownership is clear. Before
+     spawning an owning-repo worker, check active sessions and `project_queue`
+     to reuse an existing owning-repo worker or launch one new worktree
+     (avoiding duplicate launches), record upstream -> downstream `depends_on`
+     edges, and verify the integrated cross-repo outcome before declaring the
+     downstream item `done`.
    - **Small-branch discipline:** Once an active worker branch already has a
      committed deliverable or >2 post-kickoff follow-up tweaks, spawn a fresh
      next-wave child for new queued items instead of piling work onto it.
@@ -73,10 +86,15 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        in-scope review bugs on already-approved tasks directly instead of
        stopping to ask). The coordinator must immediately surface open child
        questions via `ask_user` (or `relay_session_input`).
-   - **Child session:** Never spawn an uncoordinated side worktree. Send a
-     concise `QUEUE-ADD:` handoff via `send_session_message` to the
-     coordinating Project primary with `request_token` and the normalized
-     fields.
+   - **Child session:** Never spawn an uncoordinated side worktree or violate
+     explicit do-not-edit/approval boundaries. When you discover a missing
+     prerequisite in another attached Project repo within approved scope, do
+     not ask the user to manage repo routing: send a concise `QUEUE-ADD:`
+     handoff via `send_session_message` to the coordinating Project primary
+     with `request_token`, upstream `target_repo`, required contract, and the
+     blocked consumer item ID so the coordinator reuses or launches one
+     owning-repo worker without duplicates, records `depends_on`, and resumes
+     you once ready to verify the integrated outcome.
 
 4. **Reply in one line per item** with ID, priority, launched child or hold
    dependency, and `ratchet` flag.

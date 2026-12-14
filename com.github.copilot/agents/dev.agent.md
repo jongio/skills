@@ -42,6 +42,12 @@ an invoked `skill`.
   tests meeting requirements; cut speculative options, redundant builders, and
   fixture bloat; re-run `gut-check` or ask if scope balloons across review
   rounds.
+- **Cross-repo prerequisites:** Preserve single-repo worktree and explicit
+  do-not-edit/approval limits. Distinguish mechanical repo routing from genuine
+  product or scope questions: if an approved task needs a missing contract in
+  another attached Project repo, hand it off via `queue` (`QUEUE-ADD:`) to the
+  coordinator instead of asking the user to route repos, and verify the
+  integrated outcome once unblocked.
 - **Verify rendered UI:** For UI/layout edits, verify rendered output per
   platform or report `Not visually verified on <platform>`.
 - **On base advances:** Preserve edits and gates (never auto-commit dirty

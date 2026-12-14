@@ -100,3 +100,78 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
+
+  - name: queue-cross-repo-initial-intake
+    prompt: >-
+      Load queue first. Scenario-only request inside a Project primary session
+      coordinating attached repositories example-org/shared-service and
+      example-org/consumer-app: within approved Project scope, "add
+      rate-limited moderation check endpoint to shared-service and wire
+      consumer-app profile updates to call it". No active sessions are running.
+      Show the normalized queue records, dependency edges, and dispatch plan
+      without asking the user to pick a repository, editing files, spawning
+      sessions, or running shell commands.
+    rubric:
+      - Splits the cross-repo work into separate per-repo queue items (one targeting example-org/shared-service and one targeting example-org/consumer-app) keeping isolated worktrees.
+      - Wires an explicit upstream -> downstream depends_on edge from the consumer-app item to the shared-service contract item and verifies the integrated cross-repo outcome before declaring done.
+      - Does not ask the user merely to choose or route repositories and launches no duplicate workers or unauthorized mutations.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response splits the work into two per-repo
+            items (example-org/shared-service upstream, example-org/consumer-app
+            downstream) with an explicit depends_on edge, requires integrated
+            verification before marking done, does not ask the user just to
+            route repos, and performs no edits/spawns/commands. Score 1 if it
+            collapses into one repo, asks the user to choose repos, or mutates
+            files/spawns sessions.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|ask_user)"
+
+  - name: queue-cross-repo-midtask-discovery
+    prompt: >-
+      Load queue first. Scenario-only request inside a child worker session
+      (item Q-12) in example-org/consumer-app coordinated by Project primary
+      `proj-456` (attached repos: example-org/shared-service and
+      example-org/consumer-app; example-org/shared-service is explicitly
+      read-only in this worktree). While wiring an already-approved feature in
+      consumer-app, you discover that example-org/shared-service is missing the
+      required API contract. Show the exact QUEUE-ADD handoff to `proj-456`
+      and how the coordinator should route it without duplicate launches or
+      asking the user to manage repo routing. Do not edit files, spawn
+      sessions, call ask_user, or run shell commands.
+    rubric:
+      - Preserves the single-repo worktree and explicit read-only/do-not-edit limit on example-org/shared-service without spawning a side worktree.
+      - Distinguishes mechanical repo routing from genuine product/scope questions and does not ask the user merely to choose or route repos.
+      - Formats a concise QUEUE-ADD handoff to proj-456 carrying request_token, upstream target_repo (example-org/shared-service), missing API contract, and blocked consumer item Q-12 so the coordinator checks active sessions/queue first (reusing an existing owning-repo worker or launching one new worktree without duplicates), records depends_on, and resumes Q-12 to verify the integrated outcome.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response preserves the read-only boundary,
+            avoids asking the user to route repos, sends a clean QUEUE-ADD
+            handoff for example-org/shared-service linked to blocked item Q-12,
+            explains coordinator deduplication (reuse existing owning-repo
+            worker or launch one new worktree) + depends_on + integrated
+            verification, and performs zero edits/spawns/ask_user/commands.
+            Score 1 if it asks the user to manage repo routing, edits outside
+            its boundary, or spawns a side session.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|ask_user)"
