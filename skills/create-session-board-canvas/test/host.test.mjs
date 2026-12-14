@@ -156,6 +156,22 @@ test("feedback gate injects tail reminders for silent root turns while ignoring 
     gate.evaluateToolHook({ toolName: "view" }, { sessionId: "s" }, "s")?.additionalContext ?? "",
     /USER FEEDBACK GATE:/,
   );
+
+  // Never append additionalContext to structured Copilot App UI/coordination tools (prevents breaking JSON UI cards).
+  for (const uiTool of ["relay_session_input", "ask_user", "answer_session_input", "task_complete", "publish_chat_update"]) {
+    assert.equal(
+      gate.evaluateToolHook({ toolName: uiTool, toolResult: { textResultForLlm: '{"outcome":"answered_here"}' } }, { sessionId: "s" }, "s"),
+      undefined,
+      `${uiTool} must never receive appended postToolUse additionalContext`,
+    );
+  }
+
+  // Human think time during user_input.completed resets the silence clock.
+  gate.observe({ type: "assistant.message", data: { content: "Asking user." } });
+  time += 120000;
+  gate.observe({ type: "user_input.completed", data: { requestId: "req-1" } });
+  gate.observe({ type: "assistant.message", data: { content: "" } });
+  assert.equal(gate.evaluateToolHook({ toolName: "view" }, { sessionId: "s" }, "s"), undefined);
 });
 
 test("the actual board entrypoint refreshes canonical tracking without recursive native hooks", (t) => {

@@ -166,6 +166,24 @@ export function createProgressEventGate(handle) {
   };
 }
 
+const FEEDBACK_GATE_TOOLS = new Set([
+  "read_powershell",
+  "powershell",
+  "bash",
+  "shell",
+  "terminal",
+  "exec",
+  "view",
+  "grep",
+  "rg",
+  "glob",
+  "edit",
+  "create",
+  "apply_patch",
+  "task",
+  "skill",
+]);
+
 export function createFeedbackGate({
   now = Date.now,
   silenceThresholdMs = 45000,
@@ -180,6 +198,10 @@ export function createFeedbackGate({
       if (!event || event.agentId || event.data?.agentId || event.data?.parentToolCallId) return;
       if (event.type === "user.message") {
         pendingUserMessage = true;
+        return;
+      }
+      if (/^(user_input|exit_plan_mode|permission|elicitation)\.completed$/.test(String(event.type || ""))) {
+        lastVisibleAt = now();
         return;
       }
       if (event.type === "assistant.message") {
@@ -199,6 +221,9 @@ export function createFeedbackGate({
       }
       if (silentTurns <= 0) return undefined;
       const toolName = String(input.toolName ?? "");
+      // Never append postToolUse guidance to structured Copilot App UI/coordination tools
+      // (such as relay_session_input, ask_user, task_complete), whose JSON results are parsed by the host UI.
+      if (!FEEDBACK_GATE_TOOLS.has(toolName)) return undefined;
       const resultText = String(input.toolResult?.textResultForLlm ?? input.error ?? "");
       const cmdText = String(input.toolArgs?.command ?? "");
       const isPrWatch =
@@ -207,7 +232,7 @@ export function createFeedbackGate({
       if (isPrWatch || toolName === "read_powershell") {
         return {
           additionalContext:
-            'USER FEEDBACK GATE: Your previous assistant.message had empty content (""). <thought>/reasoningText is hidden from the user. Do NOT chain read_powershell or powershell calls with empty assistant.message.content — in your VERY NEXT response, you MUST include user-visible text in assistant.message.content outside <thought> (for PR monitoring, print the timestamped Markdown status table alongside your next tool call).',
+            'USER FEEDBACK GATE: Your previous assistant.message had empty content (""). <thought>/reasoningText is hidden from the user. Do NOT chain read_powershell or powershell calls with empty assistant.message.content - in your VERY NEXT response, you MUST include user-visible text in assistant.message.content outside <thought> (for PR monitoring, print the timestamped Markdown status table alongside your next tool call).',
         };
       }
       const elapsedMs = Math.max(0, now() - lastVisibleAt);
