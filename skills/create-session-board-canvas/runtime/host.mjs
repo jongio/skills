@@ -1,9 +1,72 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { isOperatorEvent, isRootCancellation } from "./progress.mjs";
+import { mergeCanonicalTasks, readProjectQueueFile } from "./queue-source.mjs";
 import { trackingChangeKind } from "./references.mjs";
 
 export const isProgressEvent = (event) => isOperatorEvent(event.type) || isRootCancellation(event) ||
   /^(subagent\.|session\.(?:plan_changed|todos_changed|resume|compaction_complete))/.test(event.type) ||
   trackingChangeKind(event) !== null;
+
+export const isMutatingSqlTool = (input) =>
+  input?.toolName === "sql" &&
+  /\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(String(input?.toolArgs?.query ?? ""));
+
+export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}) {
+  const pendingByInstance = new Map();
+  const activeSubagentOpens = new Map();
+
+  function prune() {
+    const cutoff = now() - ttlMs;
+    for (const [key, entry] of pendingByInstance.entries()) {
+      if (entry.at < cutoff) pendingByInstance.delete(key);
+    }
+    for (const [key, at] of activeSubagentOpens.entries()) {
+      if (at < cutoff) activeSubagentOpens.delete(key);
+    }
+  }
+
+  return {
+    observePreToolUse(input, invocation, sessionId) {
+      if (!input || !invocation || invocation.sessionId !== sessionId) return;
+      if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
+      prune();
+      const key = typeof input.toolArgs?.instanceId === "string" && input.toolArgs.instanceId
+        ? input.toolArgs.instanceId
+        : "__default__";
+      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : null;
+      const stamped = now();
+      pendingByInstance.set(key, { agentId, at: stamped });
+      if (typeof agentId === "string" && agentId.length > 0) {
+        activeSubagentOpens.set(key, stamped);
+      }
+    },
+    observePostToolUse(input, invocation, sessionId) {
+      if (!input || !invocation || invocation.sessionId !== sessionId) return;
+      if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
+      const key = typeof input.toolArgs?.instanceId === "string" && input.toolArgs.instanceId
+        ? input.toolArgs.instanceId
+        : "__default__";
+      pendingByInstance.delete(key);
+      activeSubagentOpens.delete(key);
+    },
+    resolveOpenContext(ctx, sessionId) {
+      if (!ctx || typeof ctx !== "object" || ctx.sessionId !== sessionId) return ctx;
+      if (Object.hasOwn(ctx, "agentId")) return ctx;
+      prune();
+      const key = typeof ctx.instanceId === "string" && ctx.instanceId ? ctx.instanceId : "__default__";
+      const entry = pendingByInstance.get(key) || pendingByInstance.get("__default__");
+      if (entry) {
+        return { ...ctx, agentId: entry.agentId };
+      }
+      if (activeSubagentOpens.size > 0) {
+        return ctx;
+      }
+      // Copilot CLI/App session.canvas.open omits agentId on primary and direct UI opens.
+      return { ...ctx, agentId: null };
+    },
+  };
+}
 
 const trackedTargetSchema = {
   type: "object", properties: {
@@ -128,7 +191,22 @@ export async function readSessionSources(session, timeoutMs = 10000) {
   try {
     return await Promise.race([
       Promise.all([session.rpc.plan.read(), session.rpc.plan.readSqlTodosWithDependencies()])
-        .then(([plan, todos]) => ({ plan, rows: todos.rows, dependencies: todos.dependencies })),
+        .then(([plan, todos]) => {
+          let rows = todos.rows;
+          let dependencies = todos.dependencies;
+          if (typeof session.workspacePath === "string" && session.workspacePath) {
+            const dbPath = join(session.workspacePath, "session.db");
+            if (existsSync(dbPath)) {
+              const queue = readProjectQueueFile(dbPath, Math.min(200, timeoutMs));
+              if (queue.ok && (queue.rows.length > 0 || queue.dependencies.length > 0)) {
+                const merged = mergeCanonicalTasks(rows, dependencies, queue.rows, queue.dependencies);
+                rows = merged.rows;
+                dependencies = merged.dependencies;
+              }
+            }
+          }
+          return { plan, rows, dependencies };
+        }),
       new Promise((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error("Session progress source read timed out")), timeoutMs);
       }),

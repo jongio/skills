@@ -144,7 +144,7 @@
       "name": "create-session-board-canvas",
       "source": "./skills/create-session-board-canvas",
       "description": "Show a live session progress board with canonical tasks, blockers, and primary/subagent updates.",
-      "version": "1.1.1"
+      "version": "1.1.2"
     },
     {
       "name": "repo-maintain",

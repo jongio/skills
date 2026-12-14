@@ -45,6 +45,7 @@ const ROLE_AGENTS = [
       "kickoff.mode",
       "standing scope",
       "downstream item",
+      'input: { scope: "fleet" }',
     ],
   },
   {

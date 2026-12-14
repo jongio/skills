@@ -57,6 +57,10 @@ spawning isolated sessions that collide on shared files.
 3. **Record or hand off cleanly.**
    - **Inside a Copilot App Persistent Project primary (`manager`):** Ensure
      the session SQLite `project_queue` table exists and insert the item(s).
+     `project_queue` is the single canonical source of truth for Project work
+     (read directly by `session-progress`; do not duplicate rows into `todos`).
+     When `project_config.session_board` is enabled, open or focus the board
+     with explicit `input: { scope: "fleet" }` (or `"inbox"`).
      If the repository explicitly maintains a configured JSON backlog, note or
      sync it only within repository rules. If a capacity slot is open, no
      overlap exists, and the user asked to start immediately, let `manager`

@@ -44,6 +44,8 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "standing scope",
     "downstream follow-up queue item",
     "one-time exception",
+    'input: { scope: "fleet" }',
+    "single canonical source of truth",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

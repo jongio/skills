@@ -49,6 +49,8 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "no live runner",
     "worker_mode",
     "kickoff.mode",
+    'input: { scope: "fleet" }',
+    "single canonical task source",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

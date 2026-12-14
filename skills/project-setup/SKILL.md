@@ -68,9 +68,14 @@ standards. Idempotent: re-run anytime to inspect or update settings.
        before editing.
    - **`max_parallel_workers`**: conservative default (`2`, dynamically
      throttled downward when host CPU or memory is under pressure).
-   - **`session_board`**: open `create-session-board-canvas` (`scope:
-     "fleet"` or `"inbox"`) on request only (default) or automatically during
-     coordination.
+   - **`session_board`**: open `session-progress` (`create-session-board-canvas`)
+     on request only (default) or automatically during coordination. Whenever
+     opening it for a Project, always pass an explicit scope:
+     `open_canvas({ canvasId: "session-progress", instanceId: "session-progress",`
+     `input: { scope: "fleet" } })` (or `"inbox"`), never omitting `input.scope`
+     (which defaults to single-session view). `project_queue` is the single
+     canonical task source read directly by `session-progress`; do not mirror
+     rows into `todos`.
 
 3. **Persist Project state and wire approved automations.**
    - **Coordinator vs. child session routing:** Session SQLite is isolated per

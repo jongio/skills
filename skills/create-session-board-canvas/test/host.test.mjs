@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actorFor, createFeedbackGate, createProgressEventGate, isProgressEvent, readSessionSources, progressInputSchema } from "../runtime/host.mjs";
+import {
+  actorFor,
+  createCanvasOpenerTracker,
+  createFeedbackGate,
+  createProgressEventGate,
+  isMutatingSqlTool,
+  isProgressEvent,
+  readSessionSources,
+  progressInputSchema,
+} from "../runtime/host.mjs";
+import { DatabaseSync } from "node:sqlite";
 import { acquireProvider } from "../runtime/provider.mjs";
 import { validate } from "../runtime/canvas-kit/validate.mjs";
 import { createProgressService } from "../runtime/progress.mjs";
@@ -176,8 +186,10 @@ test("the actual board entrypoint refreshes canonical tracking without recursive
             rows: [{ id: "task", title: "Canonical task", status: "pending" }], dependencies: [],
           }) },
           tools: { execute: async ({ name, arguments: args }) => {
+            if (!["session_prs", "session_issues"].includes(name)) {
+              return { resultType: "success", textResultForLlm: "[]" };
+            }
             assert.ok(++reads <= 20, "recursive native tracking read");
-            assert.ok(["session_prs", "session_issues"].includes(name));
             assert.deepEqual(args, { action: "list" });
             if (readBarrier) await readBarrier;
             const result = { resultType: "success", textResultForLlm: JSON.stringify(name === "session_prs" ? prs : issues) };
@@ -331,6 +343,14 @@ test("the actual board entrypoint refreshes canonical tracking without recursive
         { sessionId },
       );
       assert.match(failGate?.additionalContext ?? "", /USER FEEDBACK GATE:/);
+      // Verify primary open_canvas with scope="fleet" succeeds when SDK omits agentId (real Copilot App/CLI shape).
+      const fleetPanel = await configuration.canvases[0].open({ sessionId, instanceId: "fleet-panel", input: { scope: "fleet" } });
+      assert.ok(fleetPanel.url, "Primary open with scope=fleet must succeed when SDK omits agentId");
+      const fleetStateUrl = new URL("state", fleetPanel.url);
+      fleetStateUrl.search = new URL(fleetPanel.url).search;
+      const fleetState = await fetch(fleetStateUrl).then((r) => r.json());
+      assert.equal(fleetState.activeScope, "projects");
+      await configuration.canvases[0].onClose({ sessionId, instanceId: "fleet-panel" });
       console.log("native adapter boundaries passed");
       process.emit("SIGTERM");
     `], { encoding: "utf8", timeout: 15000, windowsHide: true, env: process.env });
@@ -343,4 +363,100 @@ test("the actual board entrypoint refreshes canonical tracking without recursive
       else process.env[key] = value;
     }
   }
+});
+
+test("readSessionSources projects project_queue rows and dependencies while excluding cancelled entries", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "board-queue-source-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = new DatabaseSync(join(dir, "session.db"));
+  try {
+    db.exec(`
+      CREATE TABLE project_queue (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        priority TEXT NOT NULL DEFAULT 'P1',
+        target_repo TEXT NOT NULL,
+        predicted_surfaces TEXT NOT NULL DEFAULT '[]',
+        ratchet INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'queued',
+        depends_on TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    const ins = db.prepare(
+      "INSERT INTO project_queue (id, title, kind, priority, target_repo, predicted_surfaces, ratchet, status, depends_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    ins.run("Q-01", "Fix layout", "ux", "P1", "example-org/sample-app", '["Header","Nav"]', 1, "in_progress", "[]");
+    ins.run("Q-02", "Follow-up parity", "bug", "P1", "example-org/sample-app", '["Site"]', 0, "queued", '["Q-01","Q-03"]');
+    ins.run("Q-03", "Dropped option", "bug", "P2", "example-org/sample-app", "[]", 0, "cancelled", "[]");
+    ins.run("Q-04", "Completed check", "ratchet", "P1", "example-org/sample-app", "[]", 1, "done", "[]");
+  } finally {
+    db.close();
+  }
+
+  const session = {
+    workspacePath: dir,
+    rpc: {
+      plan: {
+        read: async () => ({ exists: false, content: null }),
+        readSqlTodosWithDependencies: async () => ({ rows: [], dependencies: [] }),
+      },
+    },
+  };
+  const out = await readSessionSources(session);
+  assert.deepEqual(out.rows.map((r) => [r.id, r.status]), [
+    ["Q-01", "in_progress"],
+    ["Q-02", "pending"],
+    ["Q-04", "done"],
+  ]);
+  assert.match(out.rows[0].description, /P1 · ux · example-org\/sample-app · ratchet/);
+  assert.match(out.rows[0].description, /Surfaces: Header, Nav/);
+  assert.deepEqual(out.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
+});
+
+test("canvas opener tracker attributes primary and direct UI opens without agentId while blocking subagents", () => {
+  let time = 1000;
+  const tracker = createCanvasOpenerTracker({ now: () => time, ttlMs: 5000 });
+
+  // Direct UI / host open without agentId resolves as primary for the joined session only.
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "panel-1" }, "s1"),
+    { sessionId: "s1", instanceId: "panel-1", agentId: null },
+  );
+  // Cross-session context is never elevated.
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "other", instanceId: "panel-1" }, "s1"),
+    { sessionId: "other", instanceId: "panel-1" },
+  );
+  // Subagent open_canvas observed via onPreToolUse propagates subagent agentId and fails closed for concurrent opens.
+  tracker.observePreToolUse(
+    { toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
+    { sessionId: "s1", agentId: "worker-9" },
+    "s1",
+  );
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sub-panel" }, "s1"),
+    { sessionId: "s1", instanceId: "sub-panel", agentId: "worker-9" },
+  );
+  assert.equal(
+    Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "other-panel" }, "s1"), "agentId"),
+    false,
+  );
+  tracker.observePostToolUse(
+    { toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sub-panel" } },
+    { sessionId: "s1", agentId: "worker-9" },
+    "s1",
+  );
+  // Explicit host-supplied agentId is preserved verbatim.
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "panel-1", agentId: "explicit-sub" }, "s1"),
+    { sessionId: "s1", instanceId: "panel-1", agentId: "explicit-sub" },
+  );
+
+  // Mutating SQL detector flags writes and ignores read-only SELECT queries.
+  assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "INSERT INTO project_queue VALUES ('Q-01')" } }), true);
+  assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "UPDATE project_queue SET status = 'done'" } }), true);
+  assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "SELECT * FROM project_queue" } }), false);
+  assert.equal(isMutatingSqlTool({ toolName: "view", toolArgs: { query: "INSERT" } }), false);
 });

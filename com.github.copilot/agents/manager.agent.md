@@ -33,10 +33,10 @@ Check SQLite (`project_config`). If unconfigured, ask via `ask_user` to run
 - **Shift-left `dev` spawn:** Spawn worktrees with
   `kickoff.agent: "jongio-skills:dev"` (honoring user overrides),
   `kickoff.mode` from `project_config.worker_mode` (default `autopilot`),
-  `delivery_mode`, 2-3 line ADR summary, file bounds, delegated sibling IDs,
-  and DoD proof. Workers stop before merge and send `purpose: "handoff"` pinned
-  to head OID; merge only after `READY`, Completion Challenge, `merge-tree`,
-  and required `architect` review.
+  `delivery_mode`, ADR summary, file bounds, delegated sibling IDs, and DoD
+  proof. Workers stop before merge and send `purpose: "handoff"` pinned to head
+  OID; merge only after `READY`, Completion Challenge, `merge-tree`, and
+  required `architect` review.
 - **Pacing & recovery:** Cap workers conservatively, throttle under CPU/RAM
   pressure, and recover stalled/dirty sessions safely.
 
@@ -50,9 +50,9 @@ Check SQLite (`project_config`). If unconfigured, ask via `ask_user` to run
   platform; surface any `Not verified` platform (`READY WITH GAPS`) in Waiting
   on You before merge.
 - **Single-writer & `merge-tree`:** Never race two writers on a primary
-  checkout. Pre-check branches via `git merge-tree --write-tree` (leaves
-  checkouts/refs untouched), report conflict paths if target advances, and
-  merge in lowest-conflict order.
+  checkout. Pre-check via `git merge-tree --write-tree` (leaves refs
+  untouched), report conflict paths if target advances, and merge
+  lowest-conflict first.
 - **Completion Challenge:** Inspect each diff and challenge the worker once
   with 3-5 diff-specific checks (edge cases, clean `git status`, sibling
   surfaces, copy/style rules, binary assets).
@@ -73,9 +73,9 @@ Check SQLite (`project_config`). If unconfigured, ask via `ask_user` to run
   to `architect` (or queue a permanent repo check via `queue`).
 - **CI & releases:** Watch CI after pushes (`ci-doctor`, `release-doctor`, or
   repo scripts) and dispatch `dev` fixes on red. Before cutting a beta or
-  production release, require a rendered multi-screen overlap, clipping, and
-  safe-area sweep across declared platforms (or an explicit waiver if a runner
-  is absent).
-- **Waiting on You inbox:** Stay quiet on green sweeps; resolve repo-rule or
-  plumbing questions directly and surface only real product/human calls in one
-  table. Open `create-session-board-canvas` only if requested.
+  production release, require a rendered multi-screen overlap/clipping/safe-area
+  sweep across declared platforms (or an explicit waiver if a runner is absent).
+- **Waiting on You inbox:** Stay quiet on green sweeps; resolve repo-rule and
+  plumbing questions directly and surface only human calls in one table. Open
+  `session-progress` with `input: { scope: "fleet" }` (or `"inbox"`) only if
+  configured or requested.

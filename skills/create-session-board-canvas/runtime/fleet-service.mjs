@@ -86,24 +86,58 @@ function computeLeafMetrics(todos = [], hierarchy = [], { truncated = false } = 
   };
 }
 
+function extractActivityStatus(raw) {
+  if (typeof raw === "string") return raw.trim().toLowerCase();
+  if (raw && typeof raw === "object") {
+    if (raw.waiting_on) return "waiting";
+    if (typeof raw.status === "string" && raw.status.trim()) {
+      return raw.status.trim().toLowerCase();
+    }
+  }
+  return "";
+}
+
+function extractBusyDurationMs(st) {
+  if (Number.isFinite(st?.busy_duration_ms)) return st.busy_duration_ms;
+  if (Number.isFinite(st?.activity?.busy_for_seconds)) {
+    return Math.round(st.activity.busy_for_seconds * 1000);
+  }
+  return null;
+}
+
 function normalizeAwaitingInput(raw) {
   if (!raw || typeof raw !== "object") return null;
   const requestId = String(raw.request_id || raw.requestId || "").trim();
-  const question = String(raw.question || raw.prompt || raw.message || "").trim();
+  const questions = Array.isArray(raw.questions) ? raw.questions.filter((q) => q && typeof q === "object") : [];
+  const singleQuestion = questions.length === 1 ? questions[0] : null;
+  const multiQuestion = questions.length > 1;
+  const question = String(
+    raw.question || raw.prompt || raw.message || singleQuestion?.text || questions[0]?.text || "",
+  ).trim();
   if (!question && !requestId) return null;
-  const choices = Array.isArray(raw.choices) ? raw.choices.map((c) => String(c)) : [];
+  const rawChoices = Array.isArray(raw.choices)
+    ? raw.choices
+    : Array.isArray(singleQuestion?.choices)
+      ? singleQuestion.choices
+      : [];
+  const choices = rawChoices.map((c) => String(c));
   const isElicitation = Boolean(raw.is_elicitation || raw.kind === "elicitation" || raw.mcp_server);
-  const allowFreeform = raw.allow_freeform !== undefined
-    ? Boolean(raw.allow_freeform)
-    : raw.allowFreeform !== undefined
-      ? Boolean(raw.allowFreeform)
-      : choices.length === 0;
+  const explicitFreeform =
+    raw.allow_freeform !== undefined
+      ? Boolean(raw.allow_freeform)
+      : raw.allowFreeform !== undefined
+        ? Boolean(raw.allowFreeform)
+        : singleQuestion?.allow_freeform !== undefined
+          ? Boolean(singleQuestion.allow_freeform)
+          : undefined;
+  const allowFreeform = explicitFreeform !== undefined ? explicitFreeform : choices.length === 0;
   return {
     requestId,
     question: question || "Input required",
     choices,
     allowFreeform,
     isElicitation,
+    multiQuestion,
   };
 }
 
@@ -254,7 +288,9 @@ function mergeSubagentRecords(boardAgents = [], tailAgents = []) {
 function enrichPrList(catalogEntry, localEntry, prCache = {}) {
   const byUrl = new Map();
   const catUrl = catalogEntry?.pr_url || catalogEntry?.pull_request_url || catalogEntry?.created_pr_html_url || null;
-  const catRepo = normalizeRepoSlug(catalogEntry?.repo_full_name || catalogEntry?.repository || localEntry?.repository);
+  const catRepo = normalizeRepoSlug(
+    catalogEntry?.created_pr_repo || catalogEntry?.repo_full_name || catalogEntry?.project_repo || catalogEntry?.repository || localEntry?.repository,
+  );
   const catNum = Number(catalogEntry?.pr_number || catalogEntry?.pull_request_number || catalogEntry?.created_pr_number || 0);
   const synthesizedCatUrl = catUrl || (catRepo && catNum > 0 ? `https://github.com/${catRepo}/pull/${catNum}` : null);
   const catHead = typeof catalogEntry?.pr_head_sha === "string" && catalogEntry.pr_head_sha.trim()
@@ -643,9 +679,14 @@ export function createFleetService({
         }
 
         const repo = normalizeRepoSlug(
-          cat.repo_full_name || cat.github_repo || st?.repo_full_name || loc?.repository,
+          cat.repo_full_name || cat.github_repo || cat.project_repo || st?.repo_full_name || st?.project_repo || loc?.repository,
         );
-        const isChat = Boolean(cat.session_kind === "chat" || cat.kind === "chat" || (!repo && !cat.path && !loc?.cwd));
+        const isChat = Boolean(
+          cat.type === "chat" ||
+          cat.session_kind === "chat" ||
+          cat.kind === "chat" ||
+          (!repo && !cat.path && !loc?.cwd),
+        );
         const surface = isChat ? "chat" : "desktop";
 
         const rawInputs = Array.isArray(st?.awaiting_inputs) && st.awaiting_inputs.length > 0
@@ -666,11 +707,14 @@ export function createFleetService({
         const boardOp = resolveBoardOperatorState(loc?.board, todos, rootCancelled);
         const serverAttention = !rootCancelled && String(loc?.liveServer?.status || "").toLowerCase() === "attention";
 
-        let activity = String(st?.activity || st?.status || loc?.liveServer?.status || loc?.tailState?.activity || "idle").toLowerCase();
+        const stActivity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status);
+        let activity = stActivity || extractActivityStatus(loc?.liveServer?.status) || extractActivityStatus(loc?.tailState?.activity) || "idle";
         if (activity === "working") activity = "busy";
         if (activity === "attention") activity = "waiting";
         const awaitingOperator = Boolean(
           activity === "waiting" ||
+          st?.awaiting_user_input === true ||
+          st?.awaiting_plan_approval === true ||
           serverAttention ||
           boardOp.waiting ||
           awaitingInput ||
@@ -700,23 +744,29 @@ export function createFleetService({
         const unverifiedCoordinatorOmission = Boolean(
           coordinatorScoped && !st && surface === "desktop" && (!loc?.tailState || loc.tailState.truncatedStart),
         );
+        const parentSessionId = String(
+          cat.coordinating_creator_session_id || st?.coordinating_creator_session_id || cat.parent_session_id || "",
+        ).trim() || null;
 
         mergedSessions.push({
           id,
           title: String(cat.name || cat.title || loc?.name || id),
           surface,
           repo,
-          projectName: repo || String(cat.project_name || (isChat ? "Standalone Chats" : "Local Workspaces")),
+          parentSessionId,
+          projectName: repo || String(
+            cat.project_name || (st?.session_type === "agent" ? (cat.title || cat.name || "Projects") : (isChat ? "Standalone Chats" : "Local Workspaces")),
+          ),
           branch: String(cat.branch || st?.branch || loc?.branch || ""),
           mode: String(st?.mode || cat.mode || "interactive"),
           activity,
           lifecycleUnknown: Boolean(
             activity !== "waiting" &&
-              ((!st?.activity && !st?.status && !loc?.liveServer?.status && loc?.tailState?.lifecycleUnknown) ||
+              ((!stActivity && !loc?.liveServer?.status && loc?.tailState?.lifecycleUnknown) ||
                 unverifiedCoordinatorOmission),
           ),
           rootCancelled,
-          busyDurationMs: Number.isFinite(st?.busy_duration_ms) ? st.busy_duration_ms : null,
+          busyDurationMs: extractBusyDurationMs(st),
           wasInterrupted,
           interruptionReason,
           lastError,
@@ -883,7 +933,11 @@ export function createFleetService({
             question: session.awaitingInput.question,
             choices: session.awaitingInput.choices,
             allowFreeform: session.awaitingInput.allowFreeform,
-            canAnswerInline: session.surface !== "cli" && Boolean(session.awaitingInput.requestId) && hostToolsAvailable,
+            canAnswerInline:
+              session.surface !== "cli" &&
+              Boolean(session.awaitingInput.requestId) &&
+              !session.awaitingInput.multiQuestion &&
+              hostToolsAvailable,
             deepLink: session.deepLink,
           });
         }

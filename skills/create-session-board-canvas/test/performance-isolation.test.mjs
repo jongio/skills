@@ -384,3 +384,110 @@ test("fleet service coalesces concurrent refreshes and backs off polling when ho
   // Slow RPC (>30ms) backs off the interval from 100ms to 200ms.
   assert.equal(fleetService.currentPollIntervalMs(), 200);
 });
+
+test("local fleet reader projects project_queue and fleet service parses live object activity, project_repo, and questions", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const coordDir = join(home, "session-state", "proj-coord-1");
+  mkdirSync(coordDir, { recursive: true });
+  writeFileSync(join(coordDir, "workspace.yaml"), "id: proj-coord-1\nname: Sample Project\n");
+  const db = new DatabaseSync(join(coordDir, "session.db"));
+  try {
+    db.exec(`
+      CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE todo_deps (todo_id TEXT NOT NULL, depends_on TEXT NOT NULL);
+      CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, priority TEXT DEFAULT 'P1', target_repo TEXT NOT NULL, predicted_surfaces TEXT DEFAULT '[]', ratchet INTEGER DEFAULT 0, status TEXT DEFAULT 'queued', depends_on TEXT DEFAULT '[]', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO project_queue (id, title, kind, target_repo, status, depends_on) VALUES
+        ('Q-01', 'Ship feature', 'feature', 'example-org/sample-app', 'done', '[]'),
+        ('Q-02', 'Verify layout', 'ux', 'example-org/sample-app', 'in_progress', '["Q-01"]'),
+        ('Q-03', 'Dropped task', 'bug', 'example-org/sample-app', 'cancelled', '[]');
+    `);
+  } finally {
+    db.close();
+  }
+
+  const localSnap = readLocalFleetSnapshot({ copilotHome: home, sqliteTimeoutMs: 50 });
+  const coordLocal = localSnap.sessions.find((s) => s.id === "proj-coord-1");
+  assert.ok(coordLocal);
+  assert.deepEqual(coordLocal.todos.map((row) => [row.id, row.status]), [
+    ["Q-01", "done"],
+    ["Q-02", "in_progress"],
+  ]);
+  assert.deepEqual(coordLocal.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
+
+  const fleetService = createFleetService({
+    hostSessionId: "proj-coord-1",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-1", title: "Sample Project", app_url: "ghapp://sessions/proj-coord-1" },
+          {
+            type: "session",
+            id: "worker-1",
+            name: "UI worker",
+            project_repo: "example-org/sample-app",
+            coordinating_creator_session_id: "proj-coord-1",
+            app_url: "ghapp://sessions/worker-1",
+          },
+          {
+            type: "session",
+            id: "worker-2",
+            name: "Multi-question worker",
+            project_repo: "example-org/sample-app",
+            coordinating_creator_session_id: "proj-coord-1",
+            app_url: "ghapp://sessions/worker-2",
+          },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-coord-1", session_type: "agent", activity: { status: "idle" }, mode: "interactive" },
+          {
+            id: "worker-1",
+            project_repo: "example-org/sample-app",
+            activity: { status: "busy", busy_for_seconds: 42 },
+            mode: "autopilot",
+          },
+          {
+            id: "worker-2",
+            project_repo: "example-org/sample-app",
+            activity: { status: "busy", busy_for_seconds: 90, waiting_on: "user_input" },
+            mode: "plan",
+            awaiting_user_input: true,
+            awaiting_input: {
+              request_id: "req-multi-1",
+              prompt: "Choose behavior and scope",
+              questions: [
+                { id: "q1", text: "Behavior", choices: ["A", "B"] },
+                { id: "q2", text: "Scope", choices: ["X", "Y"] },
+              ],
+            },
+          },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => localSnap,
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const fleet = await fleetService.refreshFleet();
+  const coord = fleet.sessions.find((s) => s.id === "proj-coord-1");
+  assert.deepEqual(coord.taskProgress, { done: 1, total: 2, percent: 50, truncated: false });
+  assert.equal(coord.projectName, "Sample Project");
+
+  const w1 = fleet.sessions.find((s) => s.id === "worker-1");
+  assert.equal(w1.activity, "busy");
+  assert.equal(w1.busyDurationMs, 42000);
+  assert.equal(w1.repo, "example-org/sample-app");
+  assert.equal(w1.parentSessionId, "proj-coord-1");
+
+  const w2 = fleet.sessions.find((s) => s.id === "worker-2");
+  assert.equal(w2.activity, "waiting");
+  const w2Inbox = fleet.inbox.find((item) => item.sessionId === "worker-2" && item.kind === "ask_user");
+  assert.ok(w2Inbox);
+  assert.equal(w2Inbox.canAnswerInline, false, "multi-question forms must link to the session instead of single-answer reply");
+});

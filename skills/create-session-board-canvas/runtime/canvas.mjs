@@ -128,13 +128,36 @@ export function attachCanvasLifecycle(runtime, canvasConfig = runtime?.config) {
   return runtime;
 }
 
-export function createProgressCanvas(service, sessionId, { refreshTracking = async () => {}, fleetService = null } = {}) {
+export function createProgressCanvas(
+  service,
+  sessionId,
+  { refreshTracking = async () => {}, fleetService = null, sessionRefreshIntervalMs = 15000 } = {},
+) {
   let activeScope = "session";
   let scopeTransitionSeq = 0;
   const operatorDomainId = `${sessionId}:operator`;
+  const allOpenPanels = new Set();
   const openPanels = new Set();
   const trustedPanels = new Set();
   const panelTrustByInstance = new Map();
+  let sessionRefreshTimer = null;
+  const stopSessionRefreshTimer = () => {
+    if (sessionRefreshTimer) {
+      clearInterval(sessionRefreshTimer);
+      sessionRefreshTimer = null;
+    }
+  };
+  const ensureSessionRefreshTimer = () => {
+    if (sessionRefreshTimer || sessionRefreshIntervalMs <= 0 || allOpenPanels.size === 0) return;
+    sessionRefreshTimer = setInterval(() => {
+      if (allOpenPanels.size === 0) {
+        stopSessionRefreshTimer();
+        return;
+      }
+      void service.refresh().catch(() => {});
+    }, sessionRefreshIntervalMs);
+    sessionRefreshTimer.unref?.();
+  };
   const isTrustedOpener = (ctx) => {
     try {
       return actorFor(ctx || {}, sessionId).primary === true;
@@ -384,7 +407,12 @@ export function createProgressCanvas(service, sessionId, { refreshTracking = asy
       }
     },
     onOpenInstance: async (instanceId, input, ctx, { isCurrent = () => true } = {}) => {
-      if (!fleetService || !isCurrent()) return false;
+      if (!isCurrent()) return false;
+      if (instanceId) allOpenPanels.add(instanceId);
+      await service.refresh().catch(() => {});
+      if (!isCurrent()) return false;
+      ensureSessionRefreshTimer();
+      if (!fleetService) return true;
       const trusted = instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx);
       if (!trusted) {
         if (instanceId) {
@@ -417,6 +445,10 @@ export function createProgressCanvas(service, sessionId, { refreshTracking = asy
       return isTransitionCurrent() ? hadFleetScope : false;
     },
     onCloseInstance: async (instanceId, { canMutatePanel = () => true } = {}) => {
+      if (instanceId && canMutatePanel()) {
+        allOpenPanels.delete(instanceId);
+        if (allOpenPanels.size === 0) stopSessionRefreshTimer();
+      }
       if (!fleetService) return;
       if (instanceId && canMutatePanel()) {
         openPanels.delete(instanceId);
@@ -436,6 +468,8 @@ export function createProgressCanvas(service, sessionId, { refreshTracking = asy
       }
     },
     onShutdown: async () => {
+      allOpenPanels.clear();
+      stopSessionRefreshTimer();
       if (!fleetService) return;
       scopeTransitionSeq += 1;
       activeScope = "session";

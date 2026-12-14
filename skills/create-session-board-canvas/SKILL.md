@@ -3,14 +3,15 @@ name: create-session-board-canvas
 description: >-
   Open and maintain a live canvas for the current session's plan, kanban tasks, primary/subagent team, progress, blockers, owned PRs/issues, head-pinned CI, and delivery status, with opt-in cross-session project rollups and an operator attention inbox. USE FOR: create a canvas that shows session progress, session board canvas, session kanban, show session tasks and agents, show session PRs and CI in a canvas, go progress board, project status board, all sessions board, session attention inbox. DO NOT USE FOR: generic canvas apps (use create-canvas-app), footer pill management (use session-statusline), implementation workflow (use go).
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Create Session Board Canvas
 
 Use the bundled shared canvas, not newly generated code or a coordinator agent.
-The session plan and SQL `todos`/`todo_deps` remain canonical. The board is a
-read-only view for the user; primary and subagents report through `session_progress`.
+The session plan and SQL `todos`/`todo_deps` (plus `project_queue` in
+coordinated Projects) remain canonical. The board is a read-only view for the
+user; primary and subagents report through `session_progress`.
 
 ## Workflow
 
