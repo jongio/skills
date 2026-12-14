@@ -29,7 +29,9 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /BASE-ADVANCED:/);
   assert.match(rule, /resource_leases/);
   assert.match(rule, /project_findings/);
-  assert.match(rule, /report nothing on no-op/);
+  assert.match(rule, /merge_policy/);
+  assert.match(rule, /always use `ask_user`/);
+  assert.match(rule, /stay silent on no-op/);
   assert.match(rule, /Verify rendered UI and disclose gaps/);
   assert.match(rule, /Preserve work before archiving/);
 });

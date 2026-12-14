@@ -19,14 +19,14 @@ Apply only when matching actions occur; keep plain questions free of ceremony.
   `notify_on_idle: "always"`, and validated `model_routing_json` (omit if
   unavailable).
 - **Coordinate Persistent Projects quietly:** Treat repo rules as standing
-  scope; launch a new dedicated child session per queued task immediately when
-  unblocked (never run `/queue` inline); serialize shared devices/ports via
-  `resource_leases`; log verified base failures once (`project_findings`); cap
-  branch scope; run Completion Challenge + selective `architect` `REVIEW-REQ:`
-  + `merge-tree` / single-writer merging; send non-interrupting
-  `BASE-ADVANCED:` to impacted workers on base advances (rebase only for
-  confirmed conflicts or enforced freshness); and report nothing on no-op
-  sweeps.
+  scope; launch a dedicated child session per queued task when unblocked (never
+  run `/queue` inline); serialize devices/ports via `resource_leases`; log base
+  failures once (`project_findings`); cap branch scope; run Completion
+  Challenge + selective `architect` `REVIEW-REQ:` + `merge-tree` /
+  single-writer merging honoring `merge_policy` (`auto` vs. `ask`); send
+  `BASE-ADVANCED:` on base advances (rebase only for conflicts/freshness);
+  always use `ask_user` for user questions or merge approvals (never plain
+  text); and stay silent on no-op sweeps.
 - **Verify rendered UI and disclose gaps:** Run repo design/copy checks on UI
   or visual edits, inspect rendered output per platform, and disclose gaps.
 - **Preserve work before archiving:** Verify disposition (edits, commits,

@@ -53,6 +53,15 @@ standards. Idempotent: re-run anytime to inspect or update settings.
        pushing to `origin`.
      - `auto-push`: push to `origin/<default>` automatically after a clean
        local merge.
+   - **`merge_policy`**:
+     - `ask` (default): when a branch passes all gates (`READY`, Completion
+       Challenge, `merge-tree`, required `architect` review), immediately call
+       `ask_user` (never ask in plain text) with the exact commit/PR head OID
+       and merge options.
+     - `auto` (explicit user opt-in): merge verified branches automatically via
+       the single-writer path once all gates pass with zero unverified platform
+       gaps, explicit holds, or unresolved conflicts; whenever a gap, hold, or
+       decision exists, call `ask_user` instead of asking in plain text.
    - **`manager_sweep`**: prefer event-driven wakeups (`notify_on_idle:
      "always"` on every spawned worker) plus an optional quiet fallback sweep
      via `save_session_automation` (`execution: "coordinator_subagent"` or a
@@ -102,8 +111,8 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      primary's session SQLite database (when `sql` is available) and upsert the
      confirmed settings, discovered repository pointers, per-platform live
      rendered UI harnesses, and managed automation identities (`updated_at`,
-     `delivery_mode`, `local_push_policy`, `worker_mode`, `manager_sweep`,
-     `manager_automation_id`, `architect_automation`, `architect_session_id`,
+     `delivery_mode`, `local_push_policy`, `merge_policy`, `worker_mode`,
+     `manager_sweep`, `manager_automation_id`, `architect_automation`, `architect_session_id`,
      `architect_automation_id`, `max_parallel_workers`, `session_board`,
      `repos_json`, `ui_harnesses_json`, `model_routing_json`).
      - `model_routing_json`: store only Project-local `worker` and `architect`
@@ -150,9 +159,11 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      ones (inspect `get_session_automation` plus saved IDs):
      - For `manager_sweep`: update the existing `manager_automation_id` via
        `save_session_automation` when enabled (or create once if missing;
-       include the zero-noise rule and worker spawn/review/merge-tree contract
-       in the prompt), and disable/clear it (`save_session_automation(clear:
-       true)`) on an explicitly confirmed switch to `off`.
+       include the zero-noise rule, `merge_policy`, strict `ask_user` for any
+       human question or merge approval instead of plain text, and worker
+       spawn/review/merge-tree contract in the prompt), and disable/clear it
+       (`save_session_automation(clear: true)`) on an explicitly confirmed
+       switch to `off`.
      - For `architect_automation`: reuse the existing `architect_session_id` /
        `architect_automation_id` when enabled (passing the confirmed
        `delivery_mode` so sweeps target the local default branch in
@@ -172,8 +183,8 @@ standards. Idempotent: re-run anytime to inspect or update settings.
 4. **Confirm active configuration.**
    Print a compact table summarizing:
    - Target repo(s) and default branch
-   - Active `delivery_mode`, push policy, `worker_mode`, and `model_routing`
-     (per role, or host default)
+   - Active `delivery_mode`, push policy, `merge_policy`, `worker_mode`, and
+     `model_routing` (per role, or host default)
    - Active automations (`manager_sweep`, `architect_automation`)
    - Concurrency cap and canvas setting
    - Discovered repo standards, preflight scripts, and per-platform live

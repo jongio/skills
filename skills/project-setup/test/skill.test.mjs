@@ -59,6 +59,8 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "model_routing_json",
     "BASE-ADVANCED:",
     "Never run `/queue` tasks inline",
+    "merge_policy",
+    "never ask in plain text",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

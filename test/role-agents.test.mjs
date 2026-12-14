@@ -54,6 +54,8 @@ const ROLE_AGENTS = [
       "model_routing_json",
       "BASE-ADVANCED:",
       "Never run queued work inline",
+      "merge_policy",
+      "always use `ask_user`",
     ],
   },
   {
