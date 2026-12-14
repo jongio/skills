@@ -35,10 +35,13 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
 
 2. **Check overlap, cross-repo prerequisites, and small branches.**
    - Inspect active sessions (`get_sessions_status` when available) and
-     `project_queue` for overlapping files, shared UI hubs, assets, or shared
-     devices. Keep `predicted_surfaces` concrete to actual touched files/areas
-     (avoid whole-repo catch-all masks that starve unrelated queued items).
-     Record `depends_on` so colliding work waits for the next wave.
+     `project_queue` for concrete same-file, same-contract, shared-asset, or
+     shared-device collisions. Bias toward parallel execution: keep
+     `predicted_surfaces` concrete to actual touched files/symbols (never use
+     whole-repo or broad-module catch-all masks, and do not serialize unrelated
+     screens or features merely because they live in the same repo or app -
+     disjoint changes merge cleanly via `git merge-tree`). Record `depends_on`
+     only for genuine overlap or upstream prerequisites.
    - **Cross-repo discovery & automatic routing:** Within approved Project
      scope, discover missing upstream prerequisites across attached repos at
      intake and mid-task. Keep isolated worktrees and preserve explicit
@@ -65,8 +68,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      hosts without SQLite such as Codex; do not duplicate into `todos`). Open
      `session-progress` with `input: { scope: "fleet" }` only if configured.
      On every intake (including `QUEUE-ADD` batches from feedback/intake
-     sessions) and every worker completion, promote `blocked` rows whose
-     `depends_on` are all `done`/`cancelled` to `queued`, resume any parked
+     sessions) and every worker completion or error, assertively drive the
+     backlog down to zero: promote `blocked` rows whose `depends_on` are all
+     `done`/`cancelled` to `queued` (dropping speculative non-file holds),
+     immediately retry/recover errored workers, keep the single-writer merge
+     pipeline moving across `ready_to_merge` branches, resume any parked
      `owner_session_id` whose upstream merged, and immediately launch/drain
      ready non-overlapping `queued` items up to `max_parallel_workers` (when
      `auto`, check host CPU/RAM/disk health before each launch and keep scaling
@@ -74,8 +80,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      updates like `"set max_parallel_workers to auto"` or `"bump workers to 8"`
      by updating `project_config` in place and draining immediately; order by
      priority, then oldest-first FIFO so earlier user feedback is never
-     starved) unless the user asked to defer or requested a scenario-only
-     preview:
+     starved; when `project_queue` runs low, proactively pull or propose ready
+     items from discovered structured repo backlogs or triaged issues) unless
+     the user asked to defer or requested a scenario-only preview:
      - In Copilot: read `project_config` before spawning and call
        `create_session` with `kickoff.agent` from `worker_agent`
        (`"jongio-skills:dev"` default for code work) whenever `create_session`
