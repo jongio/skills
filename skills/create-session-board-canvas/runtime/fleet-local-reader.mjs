@@ -239,21 +239,22 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
   }
 }
 
-function computeDbSignature(dbPath) {
+function inspectDbState(dbPath) {
   const dbStat = safeStat(dbPath);
   if (!dbStat) return null;
   const walStat = safeStat(`${dbPath}-wal`);
   // A 0-byte WAL file contains zero uncheckpointed frames (identical to an absent -wal file).
+  const walMtime = walStat && walStat.size > 0 && Number.isFinite(walStat.mtimeMs) ? walStat.mtimeMs : 0;
   const walPart = walStat && walStat.size > 0 ? `${walStat.mtimeMs}:${walStat.size}` : "0:0";
-  return `${dbStat.mtimeMs}:${dbStat.size}:${walPart}`;
+  const fileMtimeMs = Math.max(Number.isFinite(dbStat.mtimeMs) ? dbStat.mtimeMs : 0, walMtime) || null;
+  return {
+    signature: `${dbStat.mtimeMs}:${dbStat.size}:${walPart}`,
+    fileMtimeMs,
+  };
 }
 
-function computeDbFreshnessMs(dbPath, todos = []) {
-  const dbStat = safeStat(dbPath);
-  const walStat = safeStat(`${dbPath}-wal`);
-  let maxMs = 0;
-  if (dbStat && Number.isFinite(dbStat.mtimeMs)) maxMs = Math.max(maxMs, dbStat.mtimeMs);
-  if (walStat && walStat.size > 0 && Number.isFinite(walStat.mtimeMs)) maxMs = Math.max(maxMs, walStat.mtimeMs);
+function computeSnapshotFreshnessMs(fileMtimeMs, todos = []) {
+  let maxMs = Number.isFinite(fileMtimeMs) ? fileMtimeMs : 0;
   for (const row of todos || []) {
     const parsed = row?.updatedAt ? Date.parse(row.updatedAt) : NaN;
     if (Number.isFinite(parsed)) maxMs = Math.max(maxMs, parsed);
@@ -534,7 +535,8 @@ export function readLocalFleetSnapshot({
 
     // 3. Ephemeral read-only SQLite (todos, todo_deps, workflow_runs, factory_runs)
     const dbPath = join(item.sessionDir, "session.db");
-    const preSignature = computeDbSignature(dbPath);
+    const preState = inspectDbState(dbPath);
+    const preSignature = preState?.signature ?? null;
 
     let todos = cached.todos || [];
     let dependencies = cached.dependencies || [];
@@ -548,26 +550,33 @@ export function readLocalFleetSnapshot({
       stats.sqliteOpens += 1;
       const dbResult = readSessionSqliteEphemeral(dbPath, sqliteTimeoutMs);
       if (dbResult.ok) {
-        const postSignature = computeDbSignature(dbPath);
+        const postState = inspectDbState(dbPath);
+        const signatureStable = Boolean(postState && postState.signature === preSignature);
         todos = dbResult.todos;
         dependencies = dbResult.dependencies;
         todosTruncated = Boolean(dbResult.todosTruncated);
-        todosObservedAtMs = computeDbFreshnessMs(dbPath, todos);
-        todosIncomplete = todosTruncated;
         workflows = dbResult.workflows;
         factories = dbResult.factories;
         cached.todos = todos;
         cached.dependencies = dependencies;
         cached.todosTruncated = todosTruncated;
-        cached.todosObservedAtMs = todosObservedAtMs;
-        cached.todosIncomplete = todosIncomplete;
         cached.workflows = workflows;
         cached.factories = factories;
-        // Only mark the cache current if no concurrent commit altered the DB or non-empty WAL during our read.
-        cached.dbSignature = postSignature === preSignature ? postSignature : null;
+        if (signatureStable) {
+          todosObservedAtMs = computeSnapshotFreshnessMs(postState.fileMtimeMs, todos);
+          todosIncomplete = todosTruncated;
+          cached.todosObservedAtMs = todosObservedAtMs;
+          cached.todosIncomplete = todosIncomplete;
+          cached.dbSignature = postState.signature;
+        } else {
+          // Concurrent commit altered DB/WAL during read: mark incomplete, keep prior freshness, and retry next poll.
+          todosIncomplete = true;
+          cached.todosIncomplete = true;
+          cached.dbSignature = null;
+        }
       } else if (dbResult.identityError) {
         // Namespace/identity violation is permanent until DB changes; fail closed without masking as a busy lock.
-        const postSignature = computeDbSignature(dbPath);
+        const postState = inspectDbState(dbPath);
         todos = [];
         dependencies = [];
         todosTruncated = true;
@@ -576,7 +585,7 @@ export function readLocalFleetSnapshot({
         cached.dependencies = dependencies;
         cached.todosTruncated = true;
         cached.todosIncomplete = true;
-        cached.dbSignature = postSignature === preSignature ? postSignature : null;
+        cached.dbSignature = postState && postState.signature === preSignature ? postState.signature : null;
       } else {
         // Preserve last successful cached snapshot and freshness timestamp, while flagging this skipped read incomplete.
         todosIncomplete = true;
