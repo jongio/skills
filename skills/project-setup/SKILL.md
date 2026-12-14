@@ -44,18 +44,22 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
    - **`merge_policy`**: `ask` (default: proactively call `ask_user` with
      merge/hold/review options as soon as a branch reaches `ready_to_merge`) or
      `auto` (explicit opt-in once all gates pass with zero gaps or holds).
-   - **`worker_mode`**: `autopilot` (default, passed as `kickoff.mode`) or
-     `plan` (opt-in).
+   - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
+     `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
+     `worker_agent` (`"jongio-skills:dev"` in Copilot) directly in
+     `project_config` so every pre-spawn config read preserves `kickoff.agent`
+     across long sessions and compactions.
    - **`max_parallel_workers`**: default `2`.
    - **`model_routing`** (optional): inspect live models, reasoning efforts,
      and context tiers (`context_tier`: `default` vs. `long_context`) from the
-     host spawn schema (never hardcode model IDs) and let the user select
-     `{ model, reasoning_effort, context_tier }` per role (`worker`,
-     `merge_worker`, `architect`), defaulting to host defaults. Drop an
-     unsupported `reasoning_effort` or `context_tier` independently if the
-     chosen model is valid. Warn if the coordinator uses Auto/Fusion or a
-     high-multiplier model that children inherit it unless `model_routing_json`
-     sets a lower-cost model.
+     host spawn schema (never hardcode model IDs) and store structured role
+     objects in `model_routing_json` (never bare model strings), for example:
+     `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"},`
+     `"merge_worker":{...},"architect":{...}}` (defaulting omitted fields to
+     host defaults). Drop an unsupported `reasoning_effort` or `context_tier` independently if the chosen model is
+     valid. Warn if the coordinator uses Auto/Fusion or a high-multiplier model
+     that children inherit it unless `model_routing_json` sets a lower-cost
+     model.
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 30-60m, zero noise).
@@ -88,8 +92,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      );
      ```
      Valid `status` values: `queued`, `in_progress`, `ready_to_merge`,
-     `blocked`, `done`, `cancelled`. Serialize shared devices or baseline fixes
-     through normal `project_queue` items and `depends_on`.
+     `blocked`, `done`, `cancelled`. If an existing Project already uses a
+     single-row wide-column `project_config` table, update those columns in
+     place (adding any missing columns via `ALTER TABLE`) rather than dropping
+     or recreating it. Serialize shared devices or baseline fixes through
+     normal `project_queue` items and `depends_on`.
    - **Standing coordination rules for the coordinator:**
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
        independent queued item (`jongio-skills:dev`, `worker_mode`,

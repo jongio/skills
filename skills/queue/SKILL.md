@@ -52,11 +52,12 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      Whenever capacity is open and no overlap exists (unless the user asked to
      defer or requested a scenario-only preview), immediately launch a new
      dedicated worktree child:
-     - In Copilot: `create_session` with `kickoff.agent: "jongio-skills:dev"`
-       (for code work), `kickoff.mode` from `worker_mode` (`autopilot`
-       default), `notify_on_idle: "always"`, and validated
-       `model_routing_json.worker` (or `merge_worker` for integration merges:
-       `model`, `reasoning_effort`, and `context_tier`).
+     - In Copilot: read `project_config` before spawning and call
+       `create_session` with `kickoff.agent` from `worker_agent`
+       (`"jongio-skills:dev"` default for code work), `kickoff.mode` from
+       `worker_mode` (`autopilot` default), `notify_on_idle: "always"`, and
+       validated `model_routing_json.worker` (or `merge_worker` for integration
+       merges: structured `{ model, reasoning_effort, context_tier }` object).
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected) and `local_push_policy` from `project_config` in every
