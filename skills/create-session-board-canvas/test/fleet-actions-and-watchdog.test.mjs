@@ -1069,4 +1069,90 @@ test("leader handover, viewer-close cancellation, cross-instance policy sync, RP
   assert.equal(Object.hasOwn(cancelWatchdog.snapshot().entries, "__proto__"), false);
 });
 
+test("per-session recovery leases and store lock prevent duplicate wakes across standalone and Project boards while preserving disjoint Project retries", async () => {
+  let nowMs = Date.parse("2026-11-12T12:00:00.000Z");
+  let persisted = null;
+  const sharedStore = {
+    load: async (fb = null) => {
+      await new Promise((r) => setTimeout(r, 5));
+      return persisted ? structuredClone(persisted) : fb;
+    },
+    save: async (next) => {
+      await new Promise((r) => setTimeout(r, 5));
+      persisted = structuredClone(next);
+    },
+  };
+
+  const heldLocks = new Set();
+  const tryAcquire = async (key) => {
+    if (heldLocks.has(key)) return null;
+    heldLocks.add(key);
+    return { close: async () => { heldLocks.delete(key); } };
+  };
+
+  const dispatched = [];
+  const makeWatchdog = (label) =>
+    createRecoveryWatchdog({
+      store: sharedStore,
+      now: () => nowMs,
+      graceMs: 60_000,
+      baseBackoffMs: 30_000,
+      maxRetries: 3,
+      isLeader: () => true,
+      acquireSessionLease: (sessionId) => tryAcquire(`session:${sessionId}`),
+      acquireStoreLock: () => tryAcquire("recovery-store"),
+      storeLockRetryMs: 5,
+      recoverSession: async (action) => {
+        await new Promise((r) => setTimeout(r, 15));
+        dispatched.push({ label, ...action });
+      },
+    });
+
+  const standaloneWatchdog = await makeWatchdog("standalone");
+  const projectAWatchdog = await makeWatchdog("project-a");
+  const projectBWatchdog = await makeWatchdog("project-b");
+  await standaloneWatchdog.setPolicy("autopilot_only");
+
+  const sharedWorker = {
+    id: "worker-a-1",
+    surface: "desktop",
+    mode: "autopilot",
+    activity: "idle",
+    wasInterrupted: true,
+    interruptionReason: "stream reset",
+    failedAtMs: nowMs - 120_000,
+    incompleteLeafCount: 1,
+    progressFingerprint: "fp:a1",
+  };
+  const projectBWorker = {
+    ...sharedWorker,
+    id: "worker-b-1",
+    progressFingerprint: "fp:b1",
+  };
+
+  // Concurrent evaluation: standalone + Project A overlap on worker-a-1, while Project B concurrently recovers worker-b-1.
+  await Promise.all([
+    standaloneWatchdog.evaluate([sharedWorker]),
+    projectAWatchdog.evaluate([sharedWorker]),
+    projectBWatchdog.evaluate([projectBWorker]),
+  ]);
+
+  const aDispatches = dispatched.filter((d) => d.sessionId === "worker-a-1");
+  const bDispatches = dispatched.filter((d) => d.sessionId === "worker-b-1");
+  assert.equal(aDispatches.length, 1, "overlapping standalone and Project watchdogs must dispatch only one wake");
+  assert.equal(bDispatches.length, 1, "disjoint Project B must still recover its own worker concurrently");
+  assert.equal(persisted.entries["worker-a-1"].attempts, 1);
+  assert.equal(persisted.entries["worker-b-1"].attempts, 1);
+  assert.equal(persisted.history.filter((h) => h.sessionId === "worker-a-1").length, 1);
+  assert.equal(persisted.history.filter((h) => h.sessionId === "worker-b-1").length, 1);
+
+  // Sequential evaluation within backoff window by the other board must also respect the persisted attempt without double-waking.
+  nowMs += 5_000;
+  await standaloneWatchdog.evaluate([sharedWorker]);
+  await projectAWatchdog.evaluate([sharedWorker]);
+  assert.equal(dispatched.filter((d) => d.sessionId === "worker-a-1").length, 1);
+  assert.equal(persisted.entries["worker-a-1"].attempts, 1);
+});
+
+
 

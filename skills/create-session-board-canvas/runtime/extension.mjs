@@ -187,10 +187,12 @@ if (lease) {
       workerClient,
       acquireLeader: (scopeSuffix = "") =>
         acquireFleetLeader(scopeSuffix ? `${copilotHome}:${scopeSuffix}` : copilotHome),
-      createWatchdog: async ({ isLeader }) =>
+      createWatchdog: async ({ isLeader, acquireSessionLease, acquireStoreLock }) =>
         createRecoveryWatchdog({
           store: userStore("session-progress", "fleet-recovery.json"),
           isLeader,
+          acquireSessionLease,
+          acquireStoreLock,
           recoverSession: async ({ sessionId: targetId, prompt }) => {
             const toolResult = await session.rpc.tools.execute({
               name: "send_session_message",

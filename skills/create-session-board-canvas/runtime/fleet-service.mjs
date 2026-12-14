@@ -512,7 +512,15 @@ export function createFleetService({
     if (resolvedWatchdog) return resolvedWatchdog;
     if (!createWatchdog) return null;
     watchdogInitPromise ||= Promise.resolve(
-      createWatchdog({ isLeader: () => leaderLease !== null }),
+      createWatchdog({
+        isLeader: () => leaderLease !== null,
+        acquireSessionLease: acquireLeader
+          ? (targetId) => Promise.resolve(acquireLeader(`session:${targetId}`)).catch(() => null)
+          : null,
+        acquireStoreLock: acquireLeader
+          ? () => Promise.resolve(acquireLeader("recovery-store")).catch(() => null)
+          : null,
+      }),
     ).then((instance) => {
       resolvedWatchdog = instance;
       return instance;

@@ -176,6 +176,33 @@ function buildRecoveryPrompt(session, classified) {
   return "Automated recovery check: the previous turn stopped unexpectedly while canonical tasks remain incomplete. Verify git status and SQL todos first, then continue safely from the last verified state.";
 }
 
+function historyKey(item) {
+  if (!item || typeof item !== "object") return "";
+  if (typeof item.attemptId === "string" && item.attemptId) return `id:${item.attemptId}`;
+  return `${item.sessionId || ""}|${item.at || ""}|${item.attempt || ""}|${item.mode || ""}`;
+}
+
+function mergeHistory(localHistory = [], diskHistory = []) {
+  const seen = new Set();
+  const merged = [];
+  for (const item of [...(diskHistory || []), ...(localHistory || [])]) {
+    if (!item || typeof item !== "object") continue;
+    const key = historyKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(structuredClone(item));
+  }
+  merged.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+  return merged.slice(-50);
+}
+
+class StoreLockTimeoutError extends Error {
+  constructor() {
+    super("Timed out waiting for exclusive recovery store lock");
+    this.name = "StoreLockTimeoutError";
+  }
+}
+
 export async function createRecoveryWatchdog({
   store,
   now = Date.now,
@@ -184,6 +211,10 @@ export async function createRecoveryWatchdog({
   maxRetries = 3,
   zombieThresholdMs = 900_000,
   isLeader = () => false,
+  acquireSessionLease = null,
+  acquireStoreLock = null,
+  storeLockRetryMs = 20,
+  storeLockMaxAttempts = 50,
   recoverSession = async () => {},
 } = {}) {
   function normalizeStoreData(data) {
@@ -194,6 +225,22 @@ export async function createRecoveryWatchdog({
       entries: createEntryMap(data.entries),
       history: Array.isArray(data.history) ? structuredClone(data.history.slice(-50)) : [],
     };
+  }
+
+  async function withStoreLock(work) {
+    if (!acquireStoreLock) return work();
+    let lock = null;
+    for (let attempt = 0; attempt < storeLockMaxAttempts; attempt += 1) {
+      lock = await Promise.resolve(acquireStoreLock()).catch(() => null);
+      if (lock) break;
+      await new Promise((resolve) => setTimeout(resolve, storeLockRetryMs));
+    }
+    if (!lock) throw new StoreLockTimeoutError();
+    try {
+      return await work();
+    } finally {
+      await lock.close?.().catch(() => {});
+    }
   }
 
   const initialLoaded = normalizeStoreData(await store?.load?.(null));
@@ -248,9 +295,7 @@ export async function createRecoveryWatchdog({
     if (!disk) return;
     state.policy = disk.policy;
     mergeEntries(state.entries, disk.entries);
-    if (disk.history.length > state.history.length) {
-      state.history = disk.history.slice(-50);
-    }
+    state.history = mergeHistory(state.history, disk.history);
   }
 
   async function rollbackCancelledAttempt(sessionId, attemptId, { priorAttempts, priorLastAttemptMs, priorReason }) {
@@ -266,45 +311,45 @@ export async function createRecoveryWatchdog({
       state.history = state.history.filter((item) => item.attemptId !== attemptId);
       return local;
     }
-    const disk = normalizeStoreData(await store.load(null));
-    if (disk) {
-      state.policy = disk.policy;
-      mergeEntries(state.entries, disk.entries);
-      if (disk.history.length > state.history.length) {
-        state.history = disk.history.slice(-50);
+    return withStoreLock(async () => {
+      const disk = normalizeStoreData(await store.load(null));
+      if (disk) {
+        state.policy = disk.policy;
+        mergeEntries(state.entries, disk.entries);
+        state.history = mergeHistory(state.history, disk.history);
+        const diskTarget = Object.hasOwn(disk.entries, sessionId) ? disk.entries[sessionId] : null;
+        if (diskTarget && diskTarget.pendingAttemptId && diskTarget.pendingAttemptId !== attemptId) {
+          // A newer attempt was already recorded by another active leader; preserve that newer accounting!
+          state.entries[sessionId] = structuredClone(diskTarget);
+          state.history = state.history.filter((item) => item.attemptId !== attemptId).slice(-50);
+          await store.save(state);
+          return state.entries[sessionId];
+        }
       }
-      const diskTarget = Object.hasOwn(disk.entries, sessionId) ? disk.entries[sessionId] : null;
-      if (diskTarget && diskTarget.pendingAttemptId && diskTarget.pendingAttemptId !== attemptId) {
-        // A newer attempt was already recorded by another active leader; preserve that newer accounting!
-        state.entries[sessionId] = structuredClone(diskTarget);
-        state.history = disk.history.filter((item) => item.attemptId !== attemptId).slice(-50);
-        await store.save(state);
-        return state.entries[sessionId];
+      const target = Object.hasOwn(state.entries, sessionId) ? state.entries[sessionId] : null;
+      if (target && target.pendingAttemptId === attemptId) {
+        target.attempts = priorAttempts;
+        target.lastAttemptMs = priorLastAttemptMs;
+        target.lastReason = priorReason ?? null;
+        target.pendingAttemptId = null;
       }
-    }
-    const target = Object.hasOwn(state.entries, sessionId) ? state.entries[sessionId] : null;
-    if (target && target.pendingAttemptId === attemptId) {
-      target.attempts = priorAttempts;
-      target.lastAttemptMs = priorLastAttemptMs;
-      target.lastReason = priorReason ?? null;
-      target.pendingAttemptId = null;
-    }
-    state.history = state.history.filter((item) => item.attemptId !== attemptId).slice(-50);
-    await store.save(state);
-    return state.entries[sessionId];
+      state.history = state.history.filter((item) => item.attemptId !== attemptId);
+      await store.save(state);
+      return state.entries[sessionId];
+    });
   }
 
   async function persist({ preservePolicy = false } = {}) {
     if (!store?.save) return;
-    const disk = normalizeStoreData(await store?.load?.(null));
-    if (disk) {
-      if (!preservePolicy) state.policy = disk.policy;
-      mergeEntries(state.entries, disk.entries);
-      if (disk.history.length > state.history.length) {
-        state.history = disk.history.slice(-50);
+    await withStoreLock(async () => {
+      const disk = normalizeStoreData(await store?.load?.(null));
+      if (disk) {
+        if (!preservePolicy) state.policy = disk.policy;
+        mergeEntries(state.entries, disk.entries);
+        state.history = mergeHistory(state.history, disk.history);
       }
-    }
-    await store.save(state);
+      await store.save(state);
+    });
   }
 
   function setPolicy(nextPolicy) {
@@ -312,14 +357,16 @@ export async function createRecoveryWatchdog({
       if (!POLICIES.has(nextPolicy)) {
         throw new Error(`Invalid recovery policy: ${String(nextPolicy)}`);
       }
-      const disk = normalizeStoreData(await store?.load?.(null));
-      if (disk) {
-        // Adopt authoritative persisted retry/breaker entries on policy-only writes so a follower never clobbers leader state.
-        state.entries = createEntryMap(disk.entries);
-        state.history = structuredClone(disk.history);
-      }
-      state.policy = nextPolicy;
-      await store?.save?.(state);
+      await withStoreLock(async () => {
+        const disk = normalizeStoreData(await store?.load?.(null));
+        if (disk) {
+          // Adopt authoritative persisted retry/breaker entries on policy-only writes so a follower never clobbers leader state.
+          state.entries = createEntryMap(disk.entries);
+          state.history = structuredClone(disk.history);
+        }
+        state.policy = nextPolicy;
+        await store?.save?.(state);
+      });
       return state.policy;
     });
   }
@@ -400,56 +447,132 @@ export async function createRecoveryWatchdog({
             const requiredWait = prev.attempts === 0 ? 0 : baseBackoffMs * 2 ** (prev.attempts - 1);
             const sinceLast = prev.lastAttemptMs == null ? Infinity : currentMs - prev.lastAttemptMs;
             if (sinceLast >= requiredWait && canDispatch()) {
-              const prompt = buildRecoveryPrompt(session, classified);
-              const priorAttempts = prev.attempts;
-              const priorLastAttemptMs = prev.lastAttemptMs;
-              const priorReason = prev.lastReason ?? null;
-              const attemptId = `${session.id}:${currentMs}:${Math.random().toString(36).slice(2, 8)}`;
-              prev.attempts += 1;
-              prev.lastAttemptMs = currentMs;
-              prev.lastReason = classified.reason;
-              prev.pendingAttemptId = attemptId;
-              state.entries[session.id] = prev;
-              state.history.push({
-                attemptId,
-                sessionId: session.id,
-                at: new Date(currentMs).toISOString(),
-                attempt: prev.attempts,
-                mode: "auto",
-                reason: classified.reason,
-              });
-              if (state.history.length > 50) state.history = state.history.slice(-50);
-              await persist();
-              dirty = false;
-
-              // Recheck leader, policy, and active-viewer cancellation after async persistence before dispatching!
-              const stillAllowed =
-                state.policy !== "off" &&
-                (state.policy === "all_active" || (state.policy === "autopilot_only" && session.mode === "autopilot")) &&
-                isLeader() &&
-                canDispatch();
-              if (!stillAllowed) {
-                const rolledBack = await rollbackCancelledAttempt(session.id, attemptId, {
-                  priorAttempts,
-                  priorLastAttemptMs,
-                  priorReason,
-                });
-                evaluations[session.id].attempts = rolledBack?.attempts ?? priorAttempts;
+              const sessionLease = acquireSessionLease
+                ? await Promise.resolve(acquireSessionLease(session.id)).catch(() => null)
+                : null;
+              if (acquireSessionLease && !sessionLease) {
+                state.entries[session.id] = prev;
                 continue;
               }
-
-              prev.pendingAttemptId = null;
-              evaluations[session.id].attempts = prev.attempts;
               try {
-                await recoverSession({
-                  sessionId: session.id,
-                  prompt,
-                  attempt: prev.attempts,
-                  reason: classified.reason,
-                  manual: false,
-                });
-              } catch (dispatchError) {
-                evaluations[session.id].dispatchError = String(dispatchError?.message || dispatchError).slice(0, 200);
+                const prompt = buildRecoveryPrompt(session, classified);
+                const attemptId = `${session.id}:${currentMs}:${Math.random().toString(36).slice(2, 8)}`;
+                let claim = null;
+                try {
+                  claim = await withStoreLock(async () => {
+                    const disk = normalizeStoreData(await store?.load?.(null));
+                    if (disk) {
+                      state.policy = disk.policy;
+                      mergeEntries(state.entries, disk.entries);
+                      state.history = mergeHistory(state.history, disk.history);
+                    }
+                    const latest = Object.hasOwn(state.entries, session.id) ? state.entries[session.id] : prev;
+                    const diskEntry = disk && Object.hasOwn(disk.entries, session.id) ? disk.entries[session.id] : null;
+                    if (
+                      diskEntry &&
+                      (diskEntry.progressFingerprint === latest.progressFingerprint ||
+                        (diskEntry.lastAttemptMs || 0) > (latest.lastAttemptMs || 0))
+                    ) {
+                      latest.attempts = diskEntry.attempts || 0;
+                      latest.circuitOpen = Boolean(diskEntry.circuitOpen);
+                      latest.lastAttemptMs = diskEntry.lastAttemptMs ?? null;
+                      latest.lastReason = diskEntry.lastReason ?? null;
+                      latest.pendingAttemptId = diskEntry.pendingAttemptId ?? null;
+                    }
+                    const latestModeAllowed =
+                      state.policy === "all_active" ||
+                      (state.policy === "autopilot_only" && session.mode === "autopilot");
+                    if (state.policy === "off" || !latestModeAllowed || !isLeader() || !canDispatch()) {
+                      return { claimed: false, entry: latest };
+                    }
+                    if (latest.circuitOpen || latest.attempts >= maxRetries) {
+                      if (!latest.circuitOpen) {
+                        latest.circuitOpen = true;
+                        state.entries[session.id] = latest;
+                        await store?.save?.(state);
+                      }
+                      return { claimed: false, entry: latest };
+                    }
+                    const latestWait = latest.attempts === 0 ? 0 : baseBackoffMs * 2 ** (latest.attempts - 1);
+                    const latestSince = latest.lastAttemptMs == null ? Infinity : currentMs - latest.lastAttemptMs;
+                    if (latestSince < latestWait) {
+                      return { claimed: false, entry: latest };
+                    }
+                    const priorAttempts = latest.attempts;
+                    const priorLastAttemptMs = latest.lastAttemptMs;
+                    const priorReason = latest.lastReason ?? null;
+                    latest.attempts += 1;
+                    latest.lastAttemptMs = currentMs;
+                    latest.lastReason = classified.reason;
+                    latest.pendingAttemptId = attemptId;
+                    state.entries[session.id] = latest;
+                    state.history.push({
+                      attemptId,
+                      sessionId: session.id,
+                      at: new Date(currentMs).toISOString(),
+                      attempt: latest.attempts,
+                      mode: "auto",
+                      reason: classified.reason,
+                    });
+                    if (state.history.length > 50) state.history = state.history.slice(-50);
+                    await store?.save?.(state);
+                    dirty = false;
+                    return {
+                      claimed: true,
+                      entry: latest,
+                      priorAttempts,
+                      priorLastAttemptMs,
+                      priorReason,
+                    };
+                  });
+                } catch (lockError) {
+                  if (lockError instanceof StoreLockTimeoutError) {
+                    state.entries[session.id] = prev;
+                    continue;
+                  }
+                  throw lockError;
+                }
+
+                const claimedEntry = claim.entry;
+                evaluations[session.id].attempts = claimedEntry.attempts;
+                evaluations[session.id].circuitOpen = Boolean(claimedEntry.circuitOpen);
+                if (!claim.claimed) {
+                  state.entries[session.id] = claimedEntry;
+                  continue;
+                }
+
+                // Recheck leader, policy, and active-viewer cancellation after async persistence before dispatching!
+                const stillAllowed =
+                  state.policy !== "off" &&
+                  (state.policy === "all_active" || (state.policy === "autopilot_only" && session.mode === "autopilot")) &&
+                  isLeader() &&
+                  canDispatch();
+                if (!stillAllowed) {
+                  const rolledBack = await rollbackCancelledAttempt(session.id, attemptId, {
+                    priorAttempts: claim.priorAttempts,
+                    priorLastAttemptMs: claim.priorLastAttemptMs,
+                    priorReason: claim.priorReason,
+                  });
+                  evaluations[session.id].attempts = rolledBack?.attempts ?? claim.priorAttempts;
+                  continue;
+                }
+
+                claimedEntry.pendingAttemptId = null;
+                try {
+                  await recoverSession({
+                    sessionId: session.id,
+                    prompt,
+                    attempt: claimedEntry.attempts,
+                    reason: classified.reason,
+                    manual: false,
+                  });
+                } catch (dispatchError) {
+                  evaluations[session.id].dispatchError = String(dispatchError?.message || dispatchError).slice(0, 200);
+                }
+                state.entries[session.id] = claimedEntry;
+                continue;
+              } finally {
+                await sessionLease?.close?.().catch(() => {});
               }
             }
           }
@@ -458,7 +581,13 @@ export async function createRecoveryWatchdog({
         state.entries[session.id] = prev;
       }
 
-      if (dirty) await persist();
+      if (dirty) {
+        try {
+          await persist();
+        } catch (lockError) {
+          if (!(lockError instanceof StoreLockTimeoutError)) throw lockError;
+        }
+      }
       return evaluations;
     });
   }
@@ -476,43 +605,63 @@ export async function createRecoveryWatchdog({
       if (session.rootCancelled) {
         throw new Error("Session turn was cancelled by the operator; send an explicit message in the composer to resume.");
       }
-      await syncPolicyFromStore();
-      const currentMs = now();
-      const classified = classifyRecoveryCandidate(session, currentMs, { graceMs: 0, zombieThresholdMs });
-      if (classified.action === "attention_only") {
-        throw new Error(classified.reason || "Session has a non-retryable blocker");
+      const sessionLease = acquireSessionLease
+        ? await Promise.resolve(acquireSessionLease(session.id)).catch(() => null)
+        : null;
+      if (acquireSessionLease && !sessionLease) {
+        throw new Error("Recovery is already in progress for this session.");
       }
-      const prev = Object.hasOwn(state.entries, session.id)
-        ? state.entries[session.id]
-        : {
-        attempts: 0,
-        circuitOpen: false,
-        lastAttemptMs: null,
-        firstObservedFailureMs: null,
-        progressFingerprint: session.progressFingerprint || null,
-      };
-      prev.circuitOpen = false;
-      prev.attempts += 1;
-      prev.lastAttemptMs = currentMs;
-      state.entries[session.id] = prev;
-      const prompt = buildRecoveryPrompt(session, classified);
-      state.history.push({
-        sessionId: session.id,
-        at: new Date(currentMs).toISOString(),
-        attempt: prev.attempts,
-        mode: "manual",
-        reason: classified.reason || "Manual operator recovery wake",
-      });
-      if (state.history.length > 50) state.history = state.history.slice(-50);
-      await persist();
-      await recoverSession({
-        sessionId: session.id,
-        prompt,
-        attempt: prev.attempts,
-        reason: classified.reason || "Manual operator recovery wake",
-        manual: true,
-      });
-      return { ok: true, sessionId: session.id, attempt: prev.attempts };
+      try {
+        const currentMs = now();
+        const classified = classifyRecoveryCandidate(session, currentMs, { graceMs: 0, zombieThresholdMs });
+        if (classified.action === "attention_only") {
+          throw new Error(classified.reason || "Session has a non-retryable blocker");
+        }
+        const prompt = buildRecoveryPrompt(session, classified);
+        const attemptId = `${session.id}:${currentMs}:${Math.random().toString(36).slice(2, 8)}`;
+        const claimed = await withStoreLock(async () => {
+          const disk = normalizeStoreData(await store?.load?.(null));
+          if (disk) {
+            state.policy = disk.policy;
+            mergeEntries(state.entries, disk.entries);
+            state.history = mergeHistory(state.history, disk.history);
+          }
+          const prev = Object.hasOwn(state.entries, session.id)
+            ? state.entries[session.id]
+            : {
+            attempts: 0,
+            circuitOpen: false,
+            lastAttemptMs: null,
+            firstObservedFailureMs: null,
+            progressFingerprint: session.progressFingerprint || null,
+          };
+          prev.circuitOpen = false;
+          prev.attempts += 1;
+          prev.lastAttemptMs = currentMs;
+          state.entries[session.id] = prev;
+          state.history.push({
+            attemptId,
+            sessionId: session.id,
+            at: new Date(currentMs).toISOString(),
+            attempt: prev.attempts,
+            mode: "manual",
+            reason: classified.reason || "Manual operator recovery wake",
+          });
+          if (state.history.length > 50) state.history = state.history.slice(-50);
+          await store?.save?.(state);
+          return prev;
+        });
+        await recoverSession({
+          sessionId: session.id,
+          prompt,
+          attempt: claimed.attempts,
+          reason: classified.reason || "Manual operator recovery wake",
+          manual: true,
+        });
+        return { ok: true, sessionId: session.id, attempt: claimed.attempts };
+      } finally {
+        await sessionLease?.close?.().catch(() => {});
+      }
     });
   }
 
