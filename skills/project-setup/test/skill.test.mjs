@@ -61,6 +61,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "Never run `/queue` tasks inline",
     "merge_policy",
     "never ask in plain text",
+    "automatically archives that child via `archive_session`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

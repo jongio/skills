@@ -132,17 +132,23 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      - `project_findings`: log verified pre-existing base-branch failures once,
        assign one owner, and notify sibling workers so parallel sessions do not
        re-debug the same baseline failure.
-     - **Cross-repo Project coordination:** The Persistent Project primary is
-       the cross-repo coordinator (no separate Manager child session is
-       needed). Never run `/queue` tasks inline in the Project primary: launch
-       a new dedicated child session per independent queued item with
-       `kickoff.agent: "jongio-skills:dev"`, `kickoff.mode` from `worker_mode`
-       (`autopilot` default), `notify_on_idle: "always"`, and validated
-       `model_routing_json`. Because a Project primary runs outside repo
-       checkouts, inspect conflicts via
-       `git -C <main_repo_path> merge-tree --write-tree` and execute `local-main`
-       merges through one single-writer integration worker per repo (or
-       `<main_repo_path>` when unshared).
+     - **Cross-repo Project coordination & auto-archiving:** The Persistent
+       Project primary is the cross-repo coordinator (no separate Manager child
+       session is needed). Never run `/queue` tasks inline in the Project
+       primary: launch a new dedicated child session per independent queued
+       item with `kickoff.agent: "jongio-skills:dev"`, `kickoff.mode` from
+       `worker_mode` (`autopilot` default), `notify_on_idle: "always"`, and
+       validated `model_routing_json`. Because a Project primary runs outside
+       repo checkouts, inspect conflicts via
+       `git -C <main_repo_path> merge-tree --write-tree` and execute
+       `local-main` merges through one single-writer integration worker per
+       repo (or `<main_repo_path>` when unshared), requiring the repo's
+       preflight/test check to pass on the merged `<default>` commit **before**
+       pushing. Once all work from a worker (or integration worker) is verified
+       merged to `<default>` (and pushed if required) with clean `git status`,
+       no unmerged commits or assets, and no open questions or concerns, the
+       Project coordinator automatically archives that child via
+       `archive_session` and updates `project_queue` to `done`.
      - **Post-merge `BASE-ADVANCED:` coordination:** When a repo's base ref
        advances (`old_base_oid..new_base_oid` on `origin/<default>` in `pr`
        mode or local `<default>` in `local-main` mode; treat unavailable refs

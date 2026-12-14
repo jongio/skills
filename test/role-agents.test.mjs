@@ -56,6 +56,7 @@ const ROLE_AGENTS = [
       "Never run queued work inline",
       "merge_policy",
       "always use `ask_user`",
+      "Auto-archive verified merges",
     ],
   },
   {

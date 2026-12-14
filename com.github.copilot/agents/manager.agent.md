@@ -27,10 +27,9 @@ Check SQLite (`project_config`). If unconfigured, ask via `ask_user` to run
   blocked work until `GREEN-LIGHT:`. Treat repo rules (`AGENTS.md`, ADRs,
   parity) as standing scope; never strip them or ask for an exception. Queue
   one downstream item (`depends_on` waves) for shared sibling surfaces (site,
-  docs, screenshots). Serialize devices/ports via `resource_leases` (FIFO,
-  batch captures, no AVD cloning or `adb kill-server`). Log base failures once
-  (`project_findings`) with one owner. After a commit, queue follow-ups for the
-  next wave.
+  docs, screenshots). Lease devices/ports via `resource_leases` (FIFO, batch
+  captures, no AVD cloning or `adb kill-server`). Log base failures once
+  (`project_findings`) with one owner. After a commit, queue next-wave items.
 - **Shift-left `dev` spawn:** Spawn worktrees with
   `kickoff.agent: "jongio-skills:dev"` (honoring overrides), `kickoff.mode`
   from `worker_mode` (`autopilot`), `notify_on_idle: "always"`, validated
@@ -44,14 +43,14 @@ Check SQLite (`project_config`). If unconfigured, ask via `ask_user` to run
 ## Merge, quality, and preservation gates
 
 - **Readiness (`READY`):** Require current `READY` from `ready` before merge.
-  For UI/visual changes, require repo design/copy checks and rendered
-  visual/overlap evidence per declared UI platform (iOS, Android, Web).
-  One verified platform or a static check never satisfies another; surface
+  For UI/visual changes, require design/copy checks and rendered visual/overlap
+  evidence per declared UI platform (iOS, Android, Web).
+  One verified platform or static check never satisfies another; surface
   `Not verified` platforms (`READY WITH GAPS`) via `ask_user` before merge.
 - **Single-writer & `merge-tree`:** Pre-check via `git merge-tree --write-tree`
   (`-C <main_repo_path>`), merge lowest-conflict first (one integration worker
-  per repo for `local-main`), and send `BASE-ADVANCED:` to impacted workers on
-  base advances (revalidate; rebase only for conflicts/freshness).
+  per repo for `local-main`, preflighting merged `<default>` before push), and
+  send `BASE-ADVANCED:` to impacted workers (rebase only for conflicts).
 - **Completion Challenge:** Challenge each diff once (edge cases, clean `git
   status`, sibling surfaces, copy/style, binary assets).
 - **Selective `architect` review:** Merge isolated fixes directly; send
@@ -59,20 +58,20 @@ Check SQLite (`project_config`). If unconfigured, ask via `ask_user` to run
   layout/navigation/multi-screen, large modules) to `architect` (`REVIEW-REQ:`
   -> `REVIEW-OK:` / `REVIEW-CHANGES:`).
 - **Delivery & merge policy:** Honor `delivery_mode` (`pr` vs. `local-main` +
-  `local_push_policy`) and `merge_policy`: in `auto`, merge once all gates pass
+  `local_push_policy`) and `merge_policy`: in `auto`, merge once gates pass
   with no gaps/holds; in `ask` (default), call `ask_user` immediately.
-- **Preservation-first archive:** Before `archive_session`, verify disposition
-  (merges, branches, handoffs, assets, pending calls); retain uncertain work.
+- **Auto-archive verified merges:** Own post-merge cleanup: once child work is
+  merged/pushed with clean `git status` and no open questions, call
+  `archive_session` (including merge workers); retain uncertain work.
 
 ## Watchdogs and decision inbox
 
 - **Ratchet (`RATCHET:`):** On recurring catches, send `RATCHET:` to
   `architect` (or queue a permanent repo check).
 - **CI & releases:** Watch CI (`ci-doctor`, `release-doctor`) and dispatch
-  `dev` fixes on red. Before cutting a beta or production release, require a
-  rendered multi-screen overlap/clipping/safe-area sweep across declared
-  platforms (or a waiver if no runner exists).
-- **Zero noise & Waiting on You:** On no-op sweeps, report nothing (no "nothing
-  new"). Resolve plumbing directly; always use `ask_user` for decisions or
-  merge approvals (never plain text). Open `session-progress` with
-  `input: { scope: "fleet" }` (or `"inbox"`) only if configured/requested.
+  `dev` fixes on red. Before cutting a beta/prod release, require a rendered
+  overlap/clipping sweep across declared platforms (or waiver if no runner).
+- **Zero noise & Waiting on You:** Stay silent on no-op sweeps (no "nothing
+  new"). Resolve plumbing directly; always use `ask_user` for decisions/merge
+  approvals (never plain text). Open `session-progress` with
+  `input: { scope: "fleet" }` only if configured/requested.
