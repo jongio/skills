@@ -143,8 +143,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        test, size, or provenance suites via partial flags; skip redundant
        re-runs if `<default>` did not move since its verified `READY` commit),
        and pushes `HEAD:refs/heads/<default>` with
-       `--force-with-lease=refs/heads/<default>:<expected_oid>` (or fast-forwards
-       local `<default>` when `local_push_policy` is `ask`). Spawn a separate
+       `--force-with-lease=refs/heads/<default>:<expected_oid>` (explicitly
+       state user-confirmed `local_push_policy=auto-push` and
+       `merge_policy=auto` in the lock handoff so the worker pushes directly
+       without a duplicate `ask_user` prompt, or fast-forward local `<default>`
+       when `local_push_policy` is `ask`; use `relay_user_message` whenever
+       forwarding an explicit user merge approval). Spawn a separate
        merge session only when batch-merging 2+ `local-main` branches together
        in one pass or if the original worker session is unavailable. Notify
        impacted workers when the base advances (rebase only for

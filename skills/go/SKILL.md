@@ -166,13 +166,17 @@ stop and say which step and why.
    refresh, and verified staging/commit still run on this worktree branch; then
    hand off cleanly to the coordinating Project primary (passing the verified
    base/head commit OID and `READY` evidence; once the coordinator grants the
-   per-repo single-writer merge lock, reuse this same worker session to fetch
-   `origin/<default>`, integrate and re-run required CI checks on the merged
-   tree if `<default>` moved, and push `HEAD:refs/heads/<default>` with
-   `--force-with-lease=refs/heads/<default>:<expected_oid>`, or merge locally
-   per `local_push_policy`; in standalone mode without a coordinator, merge
-   directly only with explicit user authorization after `git merge-tree
-   --write-tree` and required CI checks pass on the merged `<default>` commit).
+   per-repo single-writer merge lock for an exact verified head and base OID,
+   reuse this same worker session to fetch `origin/<default>`, integrate and
+   re-run required CI checks on the merged tree if `<default>` moved, and push
+   `HEAD:refs/heads/<default>` with
+   `--force-with-lease=refs/heads/<default>:<expected_oid>` directly without a
+   duplicate `ask_user` push prompt when the coordinator's lock confirms
+   user-configured `local_push_policy=auto-push` and `merge_policy=auto`, or
+   merge locally / prompt per `ask` policy; in standalone mode without a
+   coordinator, merge directly only with explicit user authorization after
+   `git merge-tree --write-tree` and required CI checks pass on the merged
+   `<default>` commit).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.
