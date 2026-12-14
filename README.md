@@ -84,11 +84,9 @@ turns a one-line prompt into a working canvas:
 This plugin ships three lightweight, permission-free role agents under [`agents/`](agents/) (mirrored to `com.github.copilot/agents/`):
 
 - [`dev`](agents/dev.agent.md) - implementation worker that checks installed skills first, invokes the matching workflow skill (`go`, `pr`, `ready`, `queue`, `project-setup`, `git-tidy`, `refactor`, `test-doctor`, `deps-doctor`, etc.), and holds every read-only and approval gate while handling plain questions and small local edits without over-triggering.
-- [`manager`](agents/manager.agent.md) - Project coordinator owning When, Who, Queue, Waves, and Merge Queue: auto-detects `project-setup`, drains `project_queue` in non-overlapping waves, spawns coding worktrees as `jongio-skills:dev`, runs `git merge-tree` and Completion Challenges, enforces preservation-first archiving and CI/release watchdogs, and consolidates human decisions into one Waiting-on-You inbox.
-- [`architect`](agents/architect.agent.md) - architecture and quality-bar guardian owning What, Why, and Quality Bar: runs scheduled delta-only sweeps of the default branch, stewards ADRs and cross-repo extraction waves, runs selective 1-turn pre-merge reviews (`REVIEW-REQ:`), and converts recurring `RATCHET:` catches into permanent deterministic repo checks.
-
-- From a checkout: `copilot --plugin-dir . --agent jongio-skills:dev` (or `:manager`, `:architect`)
-- With the complete plugin installed: `copilot --agent jongio-skills:dev` (or `:manager`, `:architect`)
+- [`architect`](agents/architect.agent.md) - architecture and quality-bar guardian owning What, Why, and Quality Bar: runs scheduled delta-only sweeps of the default branch (short-circuiting silently when target ref OID is unchanged), stewards ADRs and cross-repo extraction waves, runs selective 1-turn pre-merge reviews, and converts recurring defects into permanent deterministic repo checks.
+- From a checkout: `copilot --plugin-dir . --agent jongio-skills:dev` (or `:architect`)
+- With the complete plugin installed: `copilot --agent jongio-skills:dev` (or `:architect`)
 - Project-local copy: place `agents/dev.agent.md` at `.github/agents/dev.agent.md` and run `copilot --agent dev`
 
 See [`evals/dev/README.md`](evals/dev/README.md) for the routing evals and paired A/B benchmark results against Copilot's built-in `general-purpose` subagent.

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+
 import {
   buildPullRequestDeepLink,
   buildSessionDeepLink,
@@ -150,20 +150,6 @@ function normalizePendingPlan(raw) {
     requestId,
     summary: summary || "Plan awaiting review.",
   };
-}
-
-function resolveProgressUpdatedAt(loc, prs) {
-  const candidates = [];
-  if (Number.isFinite(loc?.todosObservedAtMs)) candidates.push(loc.todosObservedAtMs);
-  const prMs = prs?.[0]?.headRefOid && Number.isFinite(prs[0].observedAtMs) ? prs[0].observedAtMs : null;
-  if (prMs != null) candidates.push(prMs);
-  return candidates.length > 0 ? Math.max(...candidates) : null;
-}
-
-function buildProgressFingerprint({ todos = [], headSha = "" }) {
-  const todoSummary = todos.map((t) => `${t.id}:${t.status}`).sort().join(",");
-  const hash = createHash("sha256").update(todoSummary).digest("hex").slice(0, 12);
-  return `todos:${hash}|head:${headSha || "-"}`;
 }
 
 function normalizeRepoSlug(raw) {
@@ -477,7 +463,6 @@ export function createFleetService({
   workerClient,
   watchdog = null,
   createWatchdog = null,
-  acquireLeader = null,
   pollIntervalMs = 5000,
   maxPollIntervalMs = 30000,
   slowRpcThresholdMs = 250,
@@ -492,51 +477,15 @@ export function createFleetService({
   let hostToolsAvailable = Boolean(executeHostTool);
   let selectedSessionId = null;
   let stopped = false;
-  let leaderLease = null;
-  let leaderLeaseScope = null;
   let resolvedWatchdog = watchdog;
   let watchdogInitPromise = null;
   let stickyProjectScoped = false;
   const confirmedOwnedIds = new Set();
 
-  async function releaseLeader() {
-    if (!leaderLease) return;
-    const current = leaderLease;
-    leaderLease = null;
-    leaderLeaseScope = null;
-    await current.close?.().catch(() => {});
-  }
-
-  async function ensureLeaderIfActive(scopeSuffix = "") {
-    if (stopped || activeViewers.size === 0 || !acquireLeader) return;
-    if (leaderLease && leaderLeaseScope === scopeSuffix) return;
-    if (leaderLease && leaderLeaseScope !== scopeSuffix) {
-      await releaseLeader();
-    }
-    const epochAtStart = viewerEpoch;
-    const acquired = await Promise.resolve(acquireLeader(scopeSuffix)).catch(() => null);
-    if (stopped || activeViewers.size === 0 || viewerEpoch !== epochAtStart) {
-      await acquired?.close?.().catch(() => {});
-      return;
-    }
-    leaderLease = acquired;
-    leaderLeaseScope = acquired ? scopeSuffix : null;
-  }
-
   async function ensureWatchdog() {
     if (resolvedWatchdog) return resolvedWatchdog;
     if (!createWatchdog) return null;
-    watchdogInitPromise ||= Promise.resolve(
-      createWatchdog({
-        isLeader: () => leaderLease !== null,
-        acquireSessionLease: acquireLeader
-          ? (targetId) => Promise.resolve(acquireLeader(`session:${targetId}`)).catch(() => null)
-          : null,
-        acquireStoreLock: acquireLeader
-          ? () => Promise.resolve(acquireLeader("recovery-store")).catch(() => null)
-          : null,
-      }),
-    ).then((instance) => {
+    watchdogInitPromise ||= Promise.resolve(createWatchdog()).then((instance) => {
       resolvedWatchdog = instance;
       return instance;
     });
@@ -552,7 +501,6 @@ export function createFleetService({
     pollIntervalMs: effectivePollMs,
     selectedSessionId: null,
     selectedDetail: null,
-    recoveryPolicy: watchdog?.getPolicy?.() || "off",
     recoveryHistory: [],
     summary: {
       totalSessions: 0,
@@ -602,10 +550,7 @@ export function createFleetService({
     activeViewers.clear();
     clearTimeout(pollTimer);
     pollTimer = null;
-    await Promise.all([
-      workerClient?.stop?.().catch(() => {}),
-      releaseLeader(),
-    ]);
+    await workerClient?.stop?.().catch(() => {});
   }
 
   async function setViewerActive(instanceId, active) {
@@ -627,10 +572,7 @@ export function createFleetService({
         inFlightRefresh = null;
         clearTimeout(pollTimer);
         pollTimer = null;
-        await Promise.all([
-          workerClient?.stop?.().catch(() => {}),
-          releaseLeader(),
-        ]);
+        await workerClient?.stop?.().catch(() => {});
       }
     }
   }
@@ -879,12 +821,6 @@ export function createFleetService({
           deepLink,
           restartDeepLink,
           updatedAt: String(cat.updated_at || loc?.updatedAt || new Date(now()).toISOString()),
-          progressUpdatedAt: resolveProgressUpdatedAt(loc, prs),
-          progressIncomplete: Boolean(leafMetrics.truncated || loc?.todosIncomplete),
-          progressFingerprint: buildProgressFingerprint({
-            todos,
-            headSha: prs[0]?.headRefOid || "",
-          }),
         });
       }
 
@@ -979,12 +915,6 @@ export function createFleetService({
           deepLink: surface === "desktop" ? buildSessionDetailDeepLink(loc.id) : null,
           restartDeepLink: surface === "desktop" ? buildSessionRestartDeepLink(loc.id) : null,
           updatedAt: loc.updatedAt,
-          progressUpdatedAt: resolveProgressUpdatedAt(loc, prs),
-          progressIncomplete: Boolean(leafMetrics.truncated || loc.todosIncomplete),
-          progressFingerprint: buildProgressFingerprint({
-            todos,
-            headSha: prs[0]?.headRefOid || "",
-          }),
         });
       }
 
@@ -993,18 +923,10 @@ export function createFleetService({
         return structuredClone(state);
       }
 
-      // Evaluate recovery watchdog on merged sessions; scope Project leader leases per Project so disjoint Projects never starve each other.
-      if (!stopped && activeViewers.size > 0 && refreshEpoch === viewerEpoch) {
-        await ensureLeaderIfActive(projectScoped ? `project:${hostSessionId}` : "");
-      }
+      // Observational classification only (never auto-dispatches wakes from the board).
       const activeWatchdog = await ensureWatchdog();
-      const canDispatchRecovery = () =>
-        !stopped &&
-        activeViewers.size > 0 &&
-        refreshEpoch === viewerEpoch &&
-        (acquireLeader ? leaderLease !== null : true);
       const recoveryEvaluations = activeWatchdog
-        ? await activeWatchdog.evaluate(mergedSessions, { canDispatch: canDispatchRecovery })
+        ? await activeWatchdog.evaluate(mergedSessions)
         : {};
 
       // Build unified operator Attention Inbox.
@@ -1180,7 +1102,6 @@ export function createFleetService({
         pollIntervalMs: effectivePollMs,
         selectedSessionId,
         selectedDetail,
-        recoveryPolicy: watchdogSnap?.policy || "off",
         recoveryHistory: watchdogSnap?.history || [],
         summary: {
           totalSessions: mergedSessions.length,
@@ -1203,10 +1124,7 @@ export function createFleetService({
         inFlightRefresh = null;
       }
       if (stopped || activeViewers.size === 0) {
-        await Promise.all([
-          workerClient?.stop?.().catch(() => {}),
-          releaseLeader(),
-        ]);
+        await workerClient?.stop?.().catch(() => {});
       }
     });
     inFlightRefresh = currentRefresh;
@@ -1329,16 +1247,6 @@ export function createFleetService({
     return { ok: true, targetSessionId: id };
   }
 
-  async function setRecoveryPolicy(policy) {
-    const activeWatchdog = await ensureWatchdog();
-    if (!activeWatchdog) throw new Error("Recovery watchdog is not configured");
-    const updated = await activeWatchdog.setPolicy(policy);
-    state = { ...state, revision: state.revision + 1, recoveryPolicy: updated };
-    if (activeViewers.size > 0) await refreshFleet();
-    else await onChange(state);
-    return { ok: true, policy: updated };
-  }
-
   async function triggerRecovery({ targetSessionId }) {
     const activeWatchdog = await ensureWatchdog();
     if (!activeWatchdog) throw new Error("Recovery watchdog is not configured");
@@ -1356,10 +1264,7 @@ export function createFleetService({
     activeViewers.clear();
     clearTimeout(pollTimer);
     pollTimer = null;
-    await Promise.all([
-      workerClient?.stop?.().catch(() => {}),
-      releaseLeader(),
-    ]);
+    await workerClient?.stop?.().catch(() => {});
   }
 
   return {
@@ -1370,7 +1275,6 @@ export function createFleetService({
     answerInput,
     respondPlan,
     sendMessage,
-    setRecoveryPolicy,
     triggerRecovery,
     snapshot: () => structuredClone(state),
     isPolling: () => pollTimer !== null,

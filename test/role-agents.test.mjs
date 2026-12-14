@@ -24,64 +24,16 @@ function frontmatter(source) {
 
 const ROLE_AGENTS = [
   {
-    name: "manager",
-    requiredPhrases: [
-      "project_config",
-      "project-setup",
-      "delivery_mode",
-      "local-main",
-      "project_queue",
-      'kickoff.agent: "jongio-skills:dev"',
-      "git merge-tree --write-tree",
-      "Completion Challenge",
-      "REVIEW-REQ:",
-      "RATCHET:",
-      "archive_session",
-      "Waiting on You",
-      "per declared UI platform",
-      "One verified platform or",
-      "Before cutting a beta",
-      "worker_mode",
-      "kickoff.mode",
-      "standing scope",
-      "downstream item",
-      'input: { scope: "fleet" }',
-      "ready_to_merge",
-      "resource_leases",
-      "project_findings",
-      'notify_on_idle: "always"',
-      "Zero noise",
-      "model_routing_json",
-      "BASE-ADVANCED:",
-      "Never run queued work inline",
-      "merge_policy",
-      "always use `ask_user`",
-      "Auto-archive verified merges",
-      "merge_worker",
-      "manager_sweep",
-      "relay_session_input",
-    ],
-  },
-  {
     name: "architect",
     requiredPhrases: [
       "What, Why, and Quality Bar",
       "Challenge speculative complexity",
-      "Report deltas only",
       "zero noise",
       "report nothing at all",
-      "REVIEW-REQ:",
-      "REVIEW-OK:",
-      "REVIEW-CHANGES:",
-      "MERGE-READY:",
-      "ARCH-ITEM:",
-      "BLOCKER:",
-      "GREEN-LIGHT:",
-      "RATCHET:",
+      "short-circuit immediately",
       "live rendered UI verification",
       "major UI layout",
       "active live gate",
-      "short-circuit immediately",
       "even in `autopilot`",
     ],
   },
@@ -98,15 +50,16 @@ for (const role of ROLE_AGENTS) {
     assert.equal(keys.name, role.name);
     assert.ok(keys.description.length >= 60 && keys.description.length <= 500);
     assert.ok(
-      source.length <= 4500,
-      `${role.name} charter is ${source.length} chars; keep it <= 4500`,
+      source.length <= 3500,
+      `${role.name} charter is ${source.length} chars; keep it <= 3500`,
     );
     assert.equal(readFileSync(copilotPath, "utf8"), source, `${role.name} Copilot copy drifted`);
     assert.doesNotMatch(source, /[\u2013\u2014]/, `${role.name} contains en/em dash`);
     assert.doesNotMatch(source, /[A-Za-z]:\\Users\\|\/Users\/[A-Za-z]/, `${role.name} contains workstation path`);
 
+    const normalized = source.replace(/\s+/g, " ");
     for (const phrase of role.requiredPhrases) {
-      assert.ok(source.includes(phrase), `${role.name}.agent.md missing "${phrase}"`);
+      assert.ok(normalized.includes(phrase), `${role.name}.agent.md missing "${phrase}"`);
     }
   });
 

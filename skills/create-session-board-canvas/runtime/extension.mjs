@@ -11,7 +11,6 @@ import { createFleetWorkerClient } from "./fleet-worker-client.mjs";
 import {
   actorFor,
   createCanvasOpenerTracker,
-  createFeedbackGate,
   createProgressEventGate,
   isMutatingSqlTool,
   isProgressEvent,
@@ -20,7 +19,7 @@ import {
 } from "./host.mjs";
 import { acquireProvider } from "./provider.mjs";
 import { createTrackingSync, trackingChangeKind, trackingResult } from "./references.mjs";
-import { acquireFleetLeader, createRecoveryWatchdog } from "./watchdog.mjs";
+import { createRecoveryWatchdog } from "./watchdog.mjs";
 
 // One SDK connection is required: disconnect/rejoin loses canvas callbacks on
 // the supported host. An OS-owned session lease prevents duplicate loaders.
@@ -74,7 +73,6 @@ if (lease) {
     },
     onClose: async (ctx) => { await ready; await runtime.closeInstance(ctx.instanceId); },
   });
-  const feedbackGate = createFeedbackGate();
   const session = await joinSession({
     hooks: {
       onPreToolUse: async (input, invocation) => {
@@ -105,12 +103,10 @@ if (lease) {
             await logTrackingError(error);
           }
         }
-        return feedbackGate.evaluateToolHook(input, invocation, process.env.SESSION_ID);
       },
       onPostToolUseFailure: async (input, invocation) => {
         if (invocation.sessionId !== process.env.SESSION_ID) return;
         canvasOpener.observePostToolUse(input, invocation, process.env.SESSION_ID);
-        return feedbackGate.evaluateToolHook(input, invocation, process.env.SESSION_ID);
       },
     },
     canvases: [canvas],
@@ -158,7 +154,6 @@ if (lease) {
   };
   const events = createProgressEventGate(handle);
   const unsubscribe = session.on((event) => {
-    feedbackGate.observe(event);
     canvasOpener.observeEvent(event);
     if (isProgressEvent(event)) events.push(event);
   });
@@ -185,14 +180,9 @@ if (lease) {
       executeHostTool: (name, args) => session.rpc.tools.execute({ name, arguments: args }),
       askHostAgent: (prompt) => session.send({ prompt }),
       workerClient,
-      acquireLeader: (scopeSuffix = "") =>
-        acquireFleetLeader(scopeSuffix ? `${copilotHome}:${scopeSuffix}` : copilotHome),
-      createWatchdog: async ({ isLeader, acquireSessionLease, acquireStoreLock }) =>
+      createWatchdog: async () =>
         createRecoveryWatchdog({
           store: userStore("session-progress", "fleet-recovery.json"),
-          isLeader,
-          acquireSessionLease,
-          acquireStoreLock,
           recoverSession: async ({ sessionId: targetId, prompt }) => {
             const toolResult = await session.rpc.tools.execute({
               name: "send_session_message",

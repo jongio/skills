@@ -593,7 +593,7 @@ test("repo-ready remains self-contained when installed individually", async (t) 
 });
 
 test("Copilot v1 ships only the reviewed agents and matches their evaluated charters", async () => {
-  const expectedAgents = ["architect.agent.md", "dev.agent.md", "manager.agent.md"];
+  const expectedAgents = ["architect.agent.md", "dev.agent.md"];
   for (const dir of ["agents", path.join("com.github.copilot", "agents")]) {
     assert.deepEqual(
       (await readdir(path.join(root, dir))).sort(),

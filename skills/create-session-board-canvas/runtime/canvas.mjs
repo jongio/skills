@@ -340,23 +340,6 @@ export function createProgressCanvas(
         return result;
       },
     };
-    actions.set_recovery_policy = {
-      description: "Set automatic recovery watchdog policy (off, autopilot_only, or all_active).",
-      inputSchema: {
-        type: "object",
-        properties: {
-          policy: { type: "string", enum: ["off", "autopilot_only", "all_active"] },
-        },
-        required: ["policy"],
-        additionalProperties: false,
-      },
-      handler: async ({ input, set, ctx }) => {
-        requireOperatorUi(ctx);
-        const result = await fleetService.setRecoveryPolicy(input.policy);
-        set(composeSnapshot(operatorDomainId));
-        return result;
-      },
-    };
     actions.trigger_recovery = {
       description: "Manually send a state-verifying recovery wake message to an interrupted or stalled desktop session.",
       inputSchema: {

@@ -53,18 +53,14 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.deepEqual(Object.keys(keys).sort(), ["description", "name"]);
   assert.equal(keys.name, "dev");
   assert.ok(keys.description.length >= 60 && keys.description.length <= 500);
-  assert.ok(source.length <= 4500, `charter is ${source.length} chars; keep it lightweight (<= 4500)`);
+  assert.ok(source.length <= 3500, `charter is ${source.length} chars; keep it lightweight (<= 3500)`);
   assert.match(source, /Check available skills first/i);
   assert.match(source, /Do not over-trigger/i);
-  assert.match(source, /Never skip or assume past a required choice or approval gate/i);
-  assert.match(source, /Guard PR proportionality and scope/i);
-  assert.match(source, /default to code and tests as simple as possible while meeting all requirements/i);
-  assert.match(source, /benchmark initial and cumulative production vs\. test diff size against base, comparable sibling code, and the user's goal/i);
-  assert.match(source, /cut speculative CLI flags or parsers, redundant builders, and repetitive test fixtures before shipping/i);
+  assert.match(source, /Never skip approval gates or exit with unanswered questions/i);
+  assert.match(source, /Keep diffs simple and proportional/i);
   assert.match(source, /Not visually verified on <platform>/);
   assert.match(source, /hypothetical-case scaffolding/);
-  assert.match(source, /BASE-ADVANCED:/);
-  assert.match(source, /unanswered user\/product\/scope questions/);
+  assert.match(source, /On base advances/i);
   assert.match(source, /even in `autopilot`/);
 });
 

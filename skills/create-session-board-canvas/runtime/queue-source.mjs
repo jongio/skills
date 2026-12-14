@@ -24,34 +24,18 @@ export function qualifyQueueId(rawId) {
   return qualified;
 }
 
+// Canonical 6-status contract shared with skills/project-setup and skills/queue.
 const STATUS_MAP = Object.freeze({
   queued: "pending",
-  pending: "pending",
-  ready: "pending",
   in_progress: "in_progress",
-  active: "in_progress",
-  running: "in_progress",
   ready_to_merge: "ready_to_merge",
-  ready_for_merge: "ready_to_merge",
-  awaiting_merge: "ready_to_merge",
-  review: "in_progress",
-  in_review: "in_progress",
   blocked: "blocked",
-  waiting: "blocked",
   done: "done",
-  completed: "done",
-  merged: "done",
   cancelled: null,
-  canceled: null,
-  dropped: null,
 });
 
 const STAGE_LABELS = Object.freeze({
   ready_to_merge: "ready to merge",
-  ready_for_merge: "ready to merge",
-  awaiting_merge: "awaiting merge",
-  review: "in review",
-  in_review: "in review",
 });
 
 function parseStringList(raw) {
@@ -67,10 +51,10 @@ function parseStringList(raw) {
         return parsed.map((item) => String(item ?? "").trim()).filter(Boolean);
       }
     } catch {
-      /* fall through to delimited split */
+      /* fall through */
     }
   }
-  return text.split(",").map((item) => item.trim()).filter(Boolean);
+  return [];
 }
 
 function buildQueueDescription(row) {
@@ -111,7 +95,7 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
     db.prepare("PRAGMA table_info(project_queue)").all().map((c) => String(c.name)),
   );
   if (!cols.has("id") || !cols.has("title")) {
-    return { hasTable: true, rows: [], dependencies: [], truncated: false, cancelledIds: new Set() };
+    throw new QueueIdentityError("project_queue table is missing required id or title columns");
   }
 
   const selectCols = [

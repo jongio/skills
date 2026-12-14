@@ -19,7 +19,7 @@
 
 ## Agents
 
-- **Allowlist:** `agents/` holds only reviewed `*.agent.md` files (`architect.agent.md`, `dev.agent.md`, and `manager.agent.md`), pinned by an exact list in `test/distribution-manifests.test.mjs`. Keep frontmatter to `name` and `description` only (no `tools`, hooks, `mcpServers`, or `permissionMode`), and keep every agent charter nimble (under the 4,500-char cap in `test/dev-agent.test.mjs` and `test/role-agents.test.mjs`).
+- **Allowlist:** `agents/` holds only reviewed `*.agent.md` files (`architect.agent.md` and `dev.agent.md`), pinned by an exact list in `test/distribution-manifests.test.mjs`. Keep frontmatter to `name` and `description` only (no `tools`, hooks, `mcpServers`, or `permissionMode`), and keep every agent charter nimble (under the 3,500-char cap in `test/dev-agent.test.mjs` and `test/role-agents.test.mjs`).
 - **Copilot v1 distribution:** Edit `agents/<name>.agent.md`, then copy it byte-for-byte to `com.github.copilot/agents/<name>.agent.md`. The aggregate plugin declares the v1 schema so Copilot CLI reads `com.github.copilot/agents/`.
 - **Evals live in `evals/`:** Agent eval specs and fixtures live under `evals/` (Vally's default evals directory), outside both agent directories so plugin hosts never register them as agents. Never hand-edit `evals/dev/comparison.eval.yaml`; regenerate it with `node evals/dev/scripts/build-comparison.mjs`.
 - **Cost boundary:** CI lints agent eval specs statically only; paid A/B runs are executed manually.

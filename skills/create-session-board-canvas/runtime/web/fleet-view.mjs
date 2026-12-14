@@ -396,7 +396,6 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
   const [search, setSearch] = useState("");
   const [surfaceFilter, setSurfaceFilter] = useState("");
   const [activityFilter, setActivityFilter] = useState("");
-  const [policyBusy, setPolicyBusy] = useState(false);
 
   const model = fleet || {};
   const summary = model.summary || { totalSessions: 0, busy: 0, waiting: 0, attention: 0, idle: 0, totalProjects: 0 };
@@ -404,15 +403,6 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
   const projects = list(model.projects);
   const chatsLink = buildChatsDeepLink();
   const newAutoLink = buildNewAutomationDeepLink({});
-
-  async function handlePolicyChange(nextPolicy) {
-    setPolicyBusy(true);
-    try {
-      await invoke("set_recovery_policy", { policy: nextPolicy });
-    } finally {
-      setPolicyBusy(false);
-    }
-  }
 
   async function inspectSession(sessionId) {
     await invoke("select_session", { targetSessionId: sessionId });
@@ -433,7 +423,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
     .filter((proj) => proj.matchingSessions.length > 0 || (!q && !surfaceFilter && !activityFilter && proj.workflowCount > 0));
 
   return html`<div class="fleet-container">
-    <section class="fleet-kpi-bar ck-card" aria-label="Fleet summary and recovery policy">
+    <section class="fleet-kpi-bar ck-card" aria-label="Fleet summary">
       <div class="kpi-metrics">
         <div class="kpi-cell"><span class="ck-caption">Projects</span><strong>${summary.totalProjects}</strong></div>
         <div class="kpi-cell"><span class="ck-caption">Sessions</span><strong>${summary.totalSessions}</strong></div>
@@ -442,19 +432,6 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
         <div class="kpi-cell"><span class="ck-caption">Inbox</span><strong class=${summary.attention > 0 ? "tone-danger" : ""}>${summary.attention}</strong></div>
       </div>
       <div class="kpi-controls">
-        <label class="policy-label">
-          <span class="ck-caption">Auto-recover</span>
-          <select
-            class="ck-select"
-            value=${model.recoveryPolicy || "off"}
-            disabled=${policyBusy}
-            onChange=${(e) => handlePolicyChange(e.target.value)}
-          >
-            <option value="off">Off (manual)</option>
-            <option value="autopilot_only">Autopilot only</option>
-            <option value="all_active">All active</option>
-          </select>
-        </label>
         ${chatsLink && html`<a class="ck-btn ck-btn-sm" href=${chatsLink} target="_blank" rel="noopener noreferrer">Chats</a>`}
         ${newAutoLink && html`<a class="ck-btn ck-btn-sm" href=${newAutoLink} target="_blank" rel="noopener noreferrer">+ Automation</a>`}
       </div>

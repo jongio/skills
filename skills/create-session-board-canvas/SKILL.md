@@ -69,9 +69,9 @@ user; primary and subagents report through `session_progress`.
    a fleet panel is actively open. Answer `ask_user` prompts inline when a live
    `request_id` is available, use `ghapp://sessions/<id>` deep links for
    uncoordinated root plan approvals or interactive permissions, and keep the
-   auto-recovery watchdog `off` by default (60-second grace window, 3-attempt
-   progress-gated circuit breaker, and strict exclusions for auth, trust, quota,
-   user cancellation, and pending operator prompts).
+   board strictly observational with explicit manual recovery actions only
+   (surfacing stalled/crashed sessions and non-retryable auth, trust, quota,
+   cancellation, or pending-prompt blockers without background auto-wakes).
 
 ## Safety
 

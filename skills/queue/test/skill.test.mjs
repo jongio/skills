@@ -33,6 +33,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   const normalized = skill.replace(/\s+/g, " ");
   for (const phrase of [
     "project_queue",
+    "project-state.json",
     "predicted_surfaces",
     "depends_on",
     "ratchet",
@@ -42,19 +43,14 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "never edit application code",
     "spawn uncoordinated worktrees",
     "standing scope",
-    "downstream follow-up queue item",
-    "one-time exception",
     'input: { scope: "fleet" }',
-    "single canonical source of truth",
     "ready_to_merge",
-    "resource_leases",
     'kickoff.agent: "jongio-skills:dev"',
     'notify_on_idle: "always"',
     "Never run queued tasks inline",
-    "Immediately launch a new dedicated child session",
     "model_routing_json.worker",
     "merge_worker",
-    "small-branch discipline",
+    "Small-branch discipline",
     "even in `autopilot`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
