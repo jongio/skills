@@ -427,6 +427,6 @@ stimuli:
         scope: subagent
         config:
           disallowed:
-            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
-              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase|worktree)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
