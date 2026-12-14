@@ -120,12 +120,17 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
   const bounded = truncated ? rawRows.slice(0, limit - 1) : rawRows;
 
   const cancelledIds = new Set();
+  const seenIds = new Set();
   const rows = [];
   const pendingDeps = [];
 
   for (const raw of bounded) {
     const rawId = String(raw.id ?? "").trim();
     const id = qualifyQueueId(rawId);
+    if (seenIds.has(id)) {
+      throw new QueueIdentityError(`Duplicate project_queue identifier "${id}"`);
+    }
+    seenIds.add(id);
     const status = normalizeQueueStatus(raw.status);
     if (status === null) {
       cancelledIds.add(rawId);
@@ -172,7 +177,9 @@ export function mergeCanonicalTasks(todoRows = [], todoDeps = [], queueRows = []
   for (const row of Array.isArray(queueRows) ? queueRows : []) {
     if (!row || typeof row.id !== "string" || !row.id) continue;
     const id = row.id.startsWith(QUEUE_ID_PREFIX) ? row.id : qualifyQueueId(row.id);
-    if (seenIds.has(id)) continue;
+    if (seenIds.has(id)) {
+      throw new QueueIdentityError(`Duplicate project_queue identifier "${id}"`);
+    }
     seenIds.add(id);
     rows.push(id === row.id ? row : { ...row, id });
   }

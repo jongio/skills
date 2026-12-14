@@ -507,6 +507,31 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     /Empty project_queue identifier/i,
   );
 
+  // Distinct SQLite IDs that normalize to the same qualified ID fail closed rather than silently dropping unfinished work.
+  const dupIdDir = mkdtempSync(join(tmpdir(), "board-queue-dup-id-"));
+  t.after(() => rmSync(dupIdDir, { recursive: true, force: true }));
+  const dupIdDb = new DatabaseSync(join(dupIdDir, "session.db"));
+  try {
+    dupIdDb.exec(`
+      CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT DEFAULT 'queued');
+      INSERT INTO project_queue (id, title, status) VALUES ('Q-01', 'Done item', 'done'), (' Q-01 ', 'Hidden active item', 'in_progress');
+    `);
+  } finally {
+    dupIdDb.close();
+  }
+  await assert.rejects(
+    readSessionSources({
+      workspacePath: dupIdDir,
+      rpc: {
+        plan: {
+          read: async () => ({ exists: false, content: null }),
+          readSqlTodosWithDependencies: async () => ({ rows: [], dependencies: [] }),
+        },
+      },
+    }),
+    /Duplicate project_queue identifier/i,
+  );
+
   // Exclusive writer lock on session.db causes readSessionSources to fail closed so cached queue tasks stay retained as stale.
   const lockedDb = new DatabaseSync(join(dir, "session.db"), { timeout: 1000 });
   try {
