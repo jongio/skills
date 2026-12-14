@@ -48,9 +48,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      once all gates pass with zero gaps or holds).
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
-     `worker_agent` (`"jongio-skills:dev"` in Copilot) directly in
-     `project_config` so every pre-spawn config read preserves `kickoff.agent`
-     across long sessions and compactions.
+     `worker_agent` (`"jongio-skills:dev"` in Copilot) in `project_config` and
+     pass `kickoff.agent` whenever `create_session`'s live schema declares it.
+     When the host's spawn schema omits `kickoff.agent` (for example Persistent
+     Projects or Codex), begin every coding `kickoff.prompt` by explicitly
+     instructing the worker to invoke the matching workflow skill first (`go`
+     with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`, etc.).
    - **`max_parallel_workers`**: default `2`.
    - **`model_routing`** (optional): inspect live models, reasoning efforts,
      and context tiers (`context_tier`: `default` vs. `long_context`) from the
@@ -101,13 +104,16 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      normal `project_queue` items and `depends_on`.
    - **Standing coordination rules for the coordinator:**
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
-       independent queued item (`jongio-skills:dev`, `worker_mode`,
-       `notify_on_idle: "always"`, validated `model_routing_json` in Copilot;
-       worktree thread/subagent in Codex), passing confirmed `delivery_mode`
-       (`--delivery=local-main` when selected) and `local_push_policy` while
-       keeping merge execution coordinator-gated (workers stop at pre-merge
-       handoff pinned to the exact head OID until the coordinator clears
-       `merge-tree`, required `architect` review, and `merge_policy`).
+       independent queued item (`worker_agent` via `kickoff.agent` when
+       declared in the host spawn schema, otherwise instructing the worker at
+       the top of `kickoff.prompt` to invoke `go` or the matching workflow
+       skill first; `worker_mode`, `notify_on_idle: "always"`, validated
+       `model_routing_json` in Copilot; worktree thread/subagent in Codex),
+       passing confirmed `delivery_mode` (`--delivery=local-main` when
+       selected) and `local_push_policy` while keeping merge execution
+       coordinator-gated (workers stop at pre-merge handoff pinned to the exact
+       head OID until the coordinator clears `merge-tree`, required `architect`
+       review, and `merge_policy`).
      - **Cross-repo delivery:** When approved work spans attached repos (at
        intake or mid-task), keep isolated worktrees and honor explicit
        do-not-edit/approval limits; route missing upstream prerequisites

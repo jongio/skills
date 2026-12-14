@@ -48,6 +48,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     'kickoff.agent',
     '"jongio-skills:dev"',
     'worker_agent',
+    'omits `kickoff.agent`',
     'notify_on_idle: "always"',
     "Never run queued tasks inline",
     "model_routing_json.worker",

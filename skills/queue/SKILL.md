@@ -67,10 +67,16 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      dedicated worktree child:
      - In Copilot: read `project_config` before spawning and call
        `create_session` with `kickoff.agent` from `worker_agent`
-       (`"jongio-skills:dev"` default for code work), `kickoff.mode` from
-       `worker_mode` (`autopilot` default), `notify_on_idle: "always"`, and
-       validated `model_routing_json.worker` (or `merge_worker` for integration
-       merges: structured `{ model, reasoning_effort, context_tier }` object).
+       (`"jongio-skills:dev"` default for code work) whenever `create_session`
+       declares `kickoff.agent`, `kickoff.mode` from `worker_mode` (`autopilot`
+       default), `notify_on_idle: "always"`, and validated
+       `model_routing_json.worker` (or `merge_worker` for integration merges:
+       structured `{ model, reasoning_effort, context_tier }` object). When the
+       host spawn schema omits `kickoff.agent` (such as Persistent Projects or
+       Codex), start `kickoff.prompt` by explicitly instructing the worker to
+       invoke the matching workflow skill first (`go` with confirmed
+       `delivery_mode` for implementation, or `test-doctor` / `secops-doctor`
+       for specialist audits) so quality gates still run consistently.
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected) and `local_push_policy` from `project_config` in every
