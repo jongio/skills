@@ -611,6 +611,64 @@ test("local reader skips dot and empty non-session dirs and project coordinators
     ["child-scope-1", "proj-coord-scope"],
   );
   assert.equal(eqSnap.sessions.some((s) => s.id === "unrelated-cli-1"), false);
+
+  // 1. Standalone host receiving a partial status response (no Project/parent metadata) must NOT be trapped in projectScoped.
+  const standaloneFleet = createFleetService({
+    hostSessionId: "standalone-host",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "session", id: "standalone-host", name: "Host", project_repo: "example-org/app-a" },
+          { type: "session", id: "other-desktop", name: "Sibling", project_repo: "example-org/other-repo" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [{ id: "standalone-host", activity: { status: "idle" } }];
+      }
+      return [];
+    },
+    workerClient: { scan: async () => localSnap, stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => standaloneFleet.shutdown());
+  const standaloneSnap = await standaloneFleet.refreshFleet();
+  assert.equal(standaloneSnap.coordinatorScoped, true);
+  assert.equal(standaloneSnap.projectScoped, false);
+  assert.equal(standaloneSnap.sessions.some((s) => s.id === "other-desktop"), true);
+  assert.equal(standaloneSnap.sessions.some((s) => s.id === "unrelated-cli-1"), true);
+
+  // 2. Conflicting parent metadata excludes another Project's worker even if it appears in get_sessions_status,
+  //    and Project recovery leases are scoped per Project so two open Project boards never starve each other.
+  const leaseScopes = [];
+  const projectWithForeignWorker = createFleetService({
+    hostSessionId: "proj-coord-scope",
+    acquireLeader: async (scopeSuffix) => {
+      leaseScopes.push(scopeSuffix);
+      return { close: async () => {} };
+    },
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-scope", title: "My Project" },
+          { type: "session", id: "child-scope-1", name: "Own Child", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
+          { type: "session", id: "foreign-child", name: "Other Project Child", project_repo: "example-org/other-repo", coordinating_creator_session_id: "other-project-99" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
+          { id: "foreign-child", activity: { status: "busy" }, coordinating_creator_session_id: "other-project-99" },
+        ];
+      }
+      return [];
+    },
+    workerClient: { scan: async () => localSnap, stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => projectWithForeignWorker.shutdown());
+  await projectWithForeignWorker.setViewerActive("panel-proj-a", true);
+  const ownedSnap = projectWithForeignWorker.snapshot();
+  assert.equal(ownedSnap.projectScoped, true);
+  assert.deepEqual(ownedSnap.sessions.map((s) => s.id).sort(), ["child-scope-1", "proj-coord-scope"]);
+  assert.deepEqual(leaseScopes, ["project:proj-coord-scope"]);
 });
 
 test("reopen awaiting slow service.refresh does not override a newer set_scope('session') transition", async (t) => {

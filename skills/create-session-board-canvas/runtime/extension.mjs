@@ -185,7 +185,8 @@ if (lease) {
       executeHostTool: (name, args) => session.rpc.tools.execute({ name, arguments: args }),
       askHostAgent: (prompt) => session.send({ prompt }),
       workerClient,
-      acquireLeader: () => acquireFleetLeader(copilotHome),
+      acquireLeader: (scopeSuffix = "") =>
+        acquireFleetLeader(scopeSuffix ? `${copilotHome}:${scopeSuffix}` : copilotHome),
       createWatchdog: async ({ isLeader }) =>
         createRecoveryWatchdog({
           store: userStore("session-progress", "fleet-recovery.json"),

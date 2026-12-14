@@ -478,26 +478,34 @@ export function createFleetService({
   let selectedSessionId = null;
   let stopped = false;
   let leaderLease = null;
+  let leaderLeaseScope = null;
   let resolvedWatchdog = watchdog;
   let watchdogInitPromise = null;
   let stickyProjectScoped = false;
+  const confirmedOwnedIds = new Set();
 
   async function releaseLeader() {
     if (!leaderLease) return;
     const current = leaderLease;
     leaderLease = null;
+    leaderLeaseScope = null;
     await current.close?.().catch(() => {});
   }
 
-  async function ensureLeaderIfActive() {
-    if (stopped || activeViewers.size === 0 || !acquireLeader || leaderLease) return;
+  async function ensureLeaderIfActive(scopeSuffix = "") {
+    if (stopped || activeViewers.size === 0 || !acquireLeader) return;
+    if (leaderLease && leaderLeaseScope === scopeSuffix) return;
+    if (leaderLease && leaderLeaseScope !== scopeSuffix) {
+      await releaseLeader();
+    }
     const epochAtStart = viewerEpoch;
-    const acquired = await Promise.resolve(acquireLeader()).catch(() => null);
+    const acquired = await Promise.resolve(acquireLeader(scopeSuffix)).catch(() => null);
     if (stopped || activeViewers.size === 0 || viewerEpoch !== epochAtStart) {
       await acquired?.close?.().catch(() => {});
       return;
     }
     leaderLease = acquired;
+    leaderLeaseScope = acquired ? scopeSuffix : null;
   }
 
   async function ensureWatchdog() {
@@ -656,39 +664,54 @@ export function createFleetService({
           return id && !statusById.has(id);
         });
       const hostStatus = hostSessionId ? statusById.get(hostSessionId) || null : null;
-      const isOwnedByHost = (item) => {
-        if (!hostSessionId || !item || typeof item !== "object") return false;
-        const parent = String(
-          item.coordinating_creator_session_id || item.parent_session_id || "",
-        ).trim();
-        return parent === hostSessionId;
+      const parentOf = (item) => {
+        if (!item || typeof item !== "object") return null;
+        return String(item.coordinating_creator_session_id || item.parent_session_id || "").trim() || null;
       };
+      const isOwnedByHost = (item) => Boolean(hostSessionId && parentOf(item) === hostSessionId);
+      const hasConflictingParent = (item) => {
+        const parent = parentOf(item);
+        return Boolean(hostSessionId && parent && parent !== hostSessionId);
+      };
+      // Require confirmed Project/ownership metadata before enabling sticky Project filtering;
+      // never infer Project mode from response-count differences alone.
       const hasProjectCoordinatorMetadata = Boolean(
         hostSessionId &&
         (hostStatus?.session_type === "agent" ||
           unarchivedCatalog.some(isOwnedByHost) ||
           statusItems.some(isOwnedByHost)),
       );
-      if (hasProjectCoordinatorMetadata || (coordinatorScoped && hostSessionId && statusById.has(hostSessionId))) {
+      if (hasProjectCoordinatorMetadata) {
         stickyProjectScoped = true;
       }
       const projectScoped = Boolean(stickyProjectScoped && hostSessionId);
-      const scopedSessionIds = projectScoped
-        ? new Set([
-            hostSessionId,
-            ...(coordinatorScoped ? statusById.keys() : []),
-            ...statusItems
-              .filter(isOwnedByHost)
-              .map((item) => String(item?.id || item?.session_id || item?.project_session_id || ""))
-              .filter(Boolean),
-            ...unarchivedCatalog
-              .filter(isOwnedByHost)
-              .map((item) => String(item?.id || item?.session_id || ""))
-              .filter(Boolean),
-          ])
-        : null;
+      if (projectScoped) {
+        confirmedOwnedIds.add(hostSessionId);
+        for (const item of catalogItems) {
+          const id = String(item?.id || item?.session_id || "");
+          if (!id || id === hostSessionId) continue;
+          if (item?.archived_at || hasConflictingParent(item)) {
+            confirmedOwnedIds.delete(id);
+          } else if (isOwnedByHost(item)) {
+            confirmedOwnedIds.add(id);
+          }
+        }
+        for (const st of statusItems) {
+          const id = String(st?.id || st?.session_id || st?.project_session_id || "");
+          if (!id || id === hostSessionId) continue;
+          if (hasConflictingParent(st)) {
+            confirmedOwnedIds.delete(id);
+          } else if (isOwnedByHost(st)) {
+            confirmedOwnedIds.add(id);
+          }
+        }
+      }
+      const scopedSessionIds = projectScoped ? new Set(confirmedOwnedIds) : null;
       const scopedCatalog = scopedSessionIds
-        ? unarchivedCatalog.filter((item) => scopedSessionIds.has(String(item?.id || item?.session_id || "")))
+        ? unarchivedCatalog.filter((item) => {
+            const id = String(item?.id || item?.session_id || "");
+            return Boolean(id && scopedSessionIds.has(id) && !hasConflictingParent(item));
+          })
         : unarchivedCatalog;
 
       const mergedSessions = [];
@@ -941,9 +964,9 @@ export function createFleetService({
         return structuredClone(state);
       }
 
-      // Evaluate recovery watchdog on merged sessions; retry leader acquisition only while fleet views remain active.
+      // Evaluate recovery watchdog on merged sessions; scope Project leader leases per Project so disjoint Projects never starve each other.
       if (!stopped && activeViewers.size > 0 && refreshEpoch === viewerEpoch) {
-        await ensureLeaderIfActive();
+        await ensureLeaderIfActive(projectScoped ? `project:${hostSessionId}` : "");
       }
       const activeWatchdog = await ensureWatchdog();
       const canDispatchRecovery = () =>
