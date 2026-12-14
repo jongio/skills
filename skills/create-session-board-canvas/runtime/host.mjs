@@ -13,14 +13,18 @@ export const isMutatingSqlTool = (input) =>
   /\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(String(input?.toolArgs?.query ?? ""));
 
 export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}) {
+  const UNATTRIBUTED = Symbol("unattributed");
   const activeCalls = new Map();
   let seq = 0;
+
+  const isRestrictedAgent = (agentId) =>
+    agentId === UNATTRIBUTED || (typeof agentId === "string" && agentId.length > 0);
 
   function prune() {
     const cutoff = now() - ttlMs;
     for (const [callKey, entry] of activeCalls.entries()) {
-      // Never expire active subagent opens on a timer; keep them until completion/lifecycle cleanup.
-      if (typeof entry.agentId === "string" && entry.agentId.length > 0) continue;
+      // Never expire active subagent or unattributed opens on a timer; keep them until completion/lifecycle cleanup.
+      if (isRestrictedAgent(entry.agentId)) continue;
       if (entry.at < cutoff) activeCalls.delete(callKey);
     }
   }
@@ -37,7 +41,7 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
       prune();
       const key = instanceKey(input);
-      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : null;
+      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
       const toolCallId =
         (typeof input.toolCallId === "string" && input.toolCallId) ||
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
@@ -54,7 +58,7 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
         null;
       if (toolCallId && activeCalls.delete(`call:${toolCallId}`)) return;
       const key = instanceKey(input);
-      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : null;
+      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
       for (const [callKey, entry] of activeCalls.entries()) {
         if (entry.key === key && entry.agentId === agentId) {
           activeCalls.delete(callKey);
@@ -82,9 +86,7 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       if (Object.hasOwn(ctx, "agentId")) return ctx;
       prune();
       const key = typeof ctx.instanceId === "string" && ctx.instanceId ? ctx.instanceId : "__default__";
-      const hasActiveSubagent = [...activeCalls.values()].some(
-        (entry) => typeof entry.agentId === "string" && entry.agentId.length > 0,
-      );
+      const hasRestrictedActive = [...activeCalls.values()].some((entry) => isRestrictedAgent(entry.agentId));
       const matching = [...activeCalls.values()].filter(
         (entry) => entry.key === key || entry.key === "__default__",
       );
@@ -95,12 +97,12 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
           return ctx;
         }
         const onlyAgent = [...distinctAgents][0];
-        if (onlyAgent === null && hasActiveSubagent) {
+        if (onlyAgent === UNATTRIBUTED || (onlyAgent === null && hasRestrictedActive)) {
           return ctx;
         }
         return { ...ctx, agentId: onlyAgent };
       }
-      if (hasActiveSubagent) {
+      if (hasRestrictedActive) {
         return ctx;
       }
       // Copilot CLI/App session.canvas.open omits agentId on primary and direct UI opens.

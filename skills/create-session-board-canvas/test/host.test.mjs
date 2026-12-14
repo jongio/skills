@@ -608,6 +608,30 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     tracker.resolveOpenContext({ sessionId: "s1", instanceId: "panel-1", agentId: "explicit-sub" }, "s1"),
     { sessionId: "s1", instanceId: "panel-1", agentId: "explicit-sub" },
   );
+  // Observed open_canvas missing invocation.agentId fails closed across TTL and unmatched callbacks until completion.
+  tracker.observePreToolUse(
+    { toolCallId: "tc-unattr-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "unattr-panel" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  time += 60000;
+  assert.equal(
+    Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "unattr-panel" }, "s1"), "agentId"),
+    false,
+  );
+  assert.equal(
+    Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "other-panel" }, "s1"), "agentId"),
+    false,
+  );
+  tracker.observePostToolUse(
+    { toolCallId: "tc-unattr-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "unattr-panel" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "unattr-panel" }, "s1"),
+    { sessionId: "s1", instanceId: "unattr-panel", agentId: null },
+  );
 
   // Mutating SQL detector flags writes and ignores read-only SELECT queries.
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "INSERT INTO project_queue VALUES ('Q-01')" } }), true);
