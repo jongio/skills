@@ -166,21 +166,32 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        fast-forwards the local `<default>` ref under the same merge lock
        (preserving any dirty work and stopping on divergence) so local
        `<default>` never trails `origin/<default>` for `architect` sweeps.
-       Spawn a separate
-       merge session only when batch-merging 2+ `local-main` branches together
-       in one pass or if the original worker session is unavailable. Notify
-       impacted workers when the base advances (rebase only for
+       Spawn a separate merge session only when batch-merging 2+ `local-main`
+       branches together in one pass or if the original worker session is
+       unavailable. If pre-push checks or review catch a confirmed defect
+       during a single or batch merge, do not pause the user on `ask_user`
+       merely to ask how to route the fix: fix localized in-scope defects
+       directly and re-verify before pushing, or exclude the faulty branch
+       (merging the clean branches and returning the defect to that branch's
+       worker). Notify impacted workers when the base advances (rebase only for
        conflicts/freshness), and send high-impact or major UI diffs to
        `architect` for 1-turn review.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
-       mode, decisions, or unanswered questions in child handoffs/plans, even
-       in `autopilot`, and recommend/default to the right, durable fix (even if
-       it takes longer) instead of the shortest or least-conflict shortcut.
-       Because an open `ask_user` blocks incoming child notifications until
-       answered, check `get_sessions_status` for pending child input first
-       (relaying child blockers before opening merge cards) and batch ready
-       decisions into one `ask_user` call instead of firing serial prompts
-       while children are running.
+       mode, genuine user/product/UX/scope decisions, or unanswered product
+       questions in child handoffs/plans, even in `autopilot`, and
+       recommend/default to the right, durable fix (even if it takes longer)
+       instead of the shortest or least-conflict shortcut. Distinguish internal
+       workflow routing from genuine user decisions: when a child pauses on
+       `ask_user` solely for an operational routing choice within coordinator
+       authority (such as fixing a confirmed regression in a merge session vs.
+       returning it to the original worker, choosing repo routing, or granting
+       a merge/device lock), decide and answer the child directly via
+       `answer_session_input` instead of escalating a mechanical routing prompt
+       to the user and stalling the Project. Because an open `ask_user` blocks
+       incoming child notifications until answered, check `get_sessions_status`
+       for pending child input first (relaying child blockers before opening
+       merge cards) and batch ready decisions into one `ask_user` call instead
+       of firing serial prompts while children are running.
      - **Assertive backlog & continuous queue draining:** Treat the Project
        backlog as a live pipeline to drive down to zero, never a passive inbox.
        On every worker completion, merge, error, cancellation, or `QUEUE-ADD`

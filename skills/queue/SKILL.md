@@ -114,8 +114,12 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `ask_user.message` so the coordinator can relay via
        `relay_session_input` immediately without scraping logs (fix clear
        in-scope review bugs on already-approved tasks directly instead of
-       stopping to ask). The coordinator must immediately surface open child
-       questions via `ask_user` (or `relay_session_input`).
+       stopping to ask, and during batch merges either fix localized confirmed
+       defects directly or drop the faulty branch back to its worker without
+       pausing on `ask_user`). The coordinator resolves internal operational
+       routing prompts directly via `answer_session_input` and immediately
+       surfaces genuine user, product, UX, or scope questions via `ask_user`
+       (or `relay_session_input`).
    - **Child session:** Never spawn an uncoordinated side worktree or violate
      explicit do-not-edit/approval boundaries. When you discover a missing
      prerequisite in another attached Project repo within approved scope, do
