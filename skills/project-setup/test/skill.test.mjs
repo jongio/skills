@@ -44,6 +44,9 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "Never infer `local-main` silently",
     "Preserve existing `project_queue` entries",
     "Ask separately before creating or modifying any tracked file inside a repository",
+    "live rendered test harness",
+    "ui_harnesses_json",
+    "no live runner",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

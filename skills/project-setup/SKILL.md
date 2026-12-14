@@ -27,8 +27,12 @@ standards. Idempotent: re-run anytime to inspect or update settings.
    - Discover attached repositories (`list_repositories` when available, or
      the current Git root), default branch, and repo-declared standards:
      `AGENTS.md`, `CLAUDE.md`, linked design specs, architecture decision
-     docs, preflight or audit scripts, CI workflows, and any structured
-     backlog files. Report what was found in a compact list.
+     docs, preflight or audit scripts, CI workflows, structured backlog files,
+     and each declared UI platform's live rendered test harness (for example
+     Playwright, Android emulator E2E, or macOS iOS Simulator/XCUITest).
+     Report what was found in a compact list, and explicitly disclose any
+     declared UI platform with no live runner upfront so nobody assumes
+     `architect` can visually validate it.
    - Never assume a specific tech stack, filename, or platform; record only
      what the repository actually contains.
 
@@ -72,11 +76,12 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      session-local.
    - Create `project_config` and `project_queue` tables in the Project
      primary's session SQLite database (when `sql` is available) and upsert the
-     confirmed settings, discovered repository pointers, and managed automation
-     identities (`updated_at`, `delivery_mode`, `local_push_policy`,
-     `manager_sweep`, `manager_automation_id`, `architect_automation`,
-     `architect_session_id`, `architect_automation_id`, `max_parallel_workers`,
-     `session_board`, `repos_json`).
+     confirmed settings, discovered repository pointers, per-platform live
+     rendered UI harnesses, and managed automation identities (`updated_at`,
+     `delivery_mode`, `local_push_policy`, `manager_sweep`,
+     `manager_automation_id`, `architect_automation`, `architect_session_id`,
+     `architect_automation_id`, `max_parallel_workers`, `session_board`,
+     `repos_json`, `ui_harnesses_json`).
    - Reconcile existing managed automations idempotently before creating new
      ones (inspect `get_session_automation` plus saved IDs):
      - For `manager_sweep`: update the existing `manager_automation_id` via
@@ -105,7 +110,9 @@ standards. Idempotent: re-run anytime to inspect or update settings.
    - Active `delivery_mode` and push policy
    - Active automations (`manager_sweep`, `architect_automation`)
    - Concurrency cap and canvas setting
-   - Discovered repo standards and preflight scripts
+   - Discovered repo standards, preflight scripts, and per-platform live
+     rendered UI harnesses (explicitly flagging any declared UI platform with
+     no live runner)
    - Next step (for example, add tasks with `/queue <task>` or let `manager`
      drain the queue).
 

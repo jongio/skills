@@ -38,6 +38,9 @@ const ROLE_AGENTS = [
       "RATCHET:",
       "archive_session",
       "Waiting on You",
+      "per declared UI platform",
+      "One verified platform or",
+      "Before cutting a beta",
     ],
   },
   {
@@ -50,8 +53,12 @@ const ROLE_AGENTS = [
       "REVIEW-CHANGES:",
       "MERGE-READY:",
       "ARCH-ITEM:",
+      "BLOCKER:",
       "GREEN-LIGHT:",
       "RATCHET:",
+      "live rendered UI verification",
+      "major UI layout",
+      "active live gate",
     ],
   },
 ];

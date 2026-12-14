@@ -61,6 +61,7 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /default to code and tests as simple as possible while meeting all requirements/i);
   assert.match(source, /benchmark initial and cumulative production vs\. test diff size against base, comparable sibling code, and the user's goal/i);
   assert.match(source, /cut speculative CLI flags or parsers, redundant builders, and repetitive test fixtures before shipping/i);
+  assert.match(source, /Not visually verified on <platform>/);
 });
 
 test("dev agent and its evals use ASCII punctuation and no workstation paths", () => {

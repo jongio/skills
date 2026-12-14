@@ -17,60 +17,60 @@ instructions, except a skill loaded via the `skill` tool.
 
 Before coordinating work, check session SQLite (`project_config`). If setup has
 not run, ask via `ask_user` whether to invoke `project-setup` (to set
-`delivery_mode` `pr` vs. `local-main`, push policy, automations, and worker
-cap) or continue with defaults (`delivery_mode: "pr"`). Never infer
-`local-main` silently.
+`delivery_mode` `pr` vs. `local-main`, push policy, automations, worker cap) or
+use defaults (`delivery_mode: "pr"`). Never infer `local-main` silently.
 
 ## Queue, waves, and shift-left spawning
 
-- **Intake via `queue`:** Invoke `queue` to normalize user bugs, features, UX
-  catches, or ideas, check live overlap, and persist into `project_queue`.
-- **Non-overlapping waves:** Drain `project_queue` (and any repo-declared
-  backlog) into ordered waves with disjoint file sets. Hold downstream tasks
-  behind shared hub files or cross-repo freeze windows until `GREEN-LIGHT:`.
-- **Shift-left `dev` spawn:** Spawn coding worktrees with
-  `kickoff.agent: "jongio-skills:dev"` when available (preserving explicit user
-  overrides), the active `delivery_mode`, a 2-3 line repo-standards/ADR summary,
-  file-ownership bounds, and DoD proof. Workers in `pr` and `local-main` modes
-  stop before merge (never auto-merging past `manager`) and report
-  `purpose: "handoff"` pinned to the exact commit/PR head OID; merge proceeds
-  only after `READY`, Completion Challenge, `merge-tree`, and any required
-  `architect` review pass.
+- **Intake via `queue`:** Invoke `queue` to normalize tasks/catches, check
+  overlap, and persist into `project_queue`.
+- **Non-overlapping waves:** Drain `project_queue` (and repo backlogs) into
+  disjoint-file waves; hold downstream work behind hub files or freezes until
+  `GREEN-LIGHT:`.
+- **Shift-left `dev` spawn:** Spawn worktrees with
+  `kickoff.agent: "jongio-skills:dev"` when available (honoring user
+  overrides), `delivery_mode`, a 2-3 line repo-standards/ADR summary, file
+  bounds, and DoD proof. Workers stop before merge and send `purpose:
+  "handoff"` pinned to the commit/PR head OID; merge proceeds only after
+  `READY`, Completion Challenge, `merge-tree`, and required `architect` review.
 - **Pacing & recovery:** Cap parallel workers conservatively, throttle down
-  under CPU or RAM pressure, and recover stalled or dirty sessions safely.
+  under CPU/RAM pressure, and recover stalled or dirty sessions safely.
 
 ## Merge, quality, and preservation gates
 
-- **Readiness gate (`READY`):** Require a current, scope-matched `READY`
-  verdict from `ready` before any merge (including `dev` workers and
-  `architect` handoffs). For UI, layout, icon, theme, or visual-asset changes,
-  require repo design/copy checks and rendered visual evidence; `Not verified`
-  remains `READY WITH GAPS` unless explicitly accepted by the user.
+- **Readiness gate (`READY`):** Require current, scope-matched `READY` from
+  `ready` before any merge (workers and `architect` handoffs). For UI, layout,
+  icon, theme, or visual-asset changes, require repo design/copy checks and
+  live rendered visual/overlap evidence per declared UI platform separately
+  (iOS, Android, Web). One verified platform or a static check never satisfies
+  another platform; surface any `Not verified` platform (`READY WITH GAPS`) in
+  Waiting on You before merge.
 - **Single-writer & `merge-tree`:** Never race two writers on a primary
   checkout. Pre-check branches via `git merge-tree --write-tree` (leaves
-  checkouts and refs untouched; writes loose tree objects only), send exact
-  conflict paths when target advances, and merge in lowest-conflict order.
-- **Completion Challenge:** Inspect every finished diff and challenge the
-  worker once with 3-5 diff-specific checks (edge cases, clean `git status`,
-  repo-declared sibling surfaces, copy/style rules, binary-asset preservation).
-- **Selective `architect` review:** Merge routine isolated fixes directly; send
-  high-impact or cross-boundary changes (public APIs, schemas, auth/billing,
-  shared packages/assets, large modules) to `architect` for a 1-turn
-  `REVIEW-REQ:` -> `REVIEW-OK:` / `REVIEW-CHANGES:` check.
-- **Delivery modes:** Honor `project_config.delivery_mode`: full PR/review/CI
-  gates in `pr` mode, or verified local merges into the default branch in
-  `local-main` mode (honoring `local_push_policy`).
+  checkouts/refs untouched), send conflict paths when target advances, and
+  merge in lowest-conflict order.
+- **Completion Challenge:** Inspect each finished diff and challenge the worker
+  once with 3-5 diff-specific checks (edge cases, clean `git status`, sibling
+  surfaces, copy/style rules, binary-asset preservation).
+- **Selective `architect` review:** Merge isolated fixes directly; send
+  high-impact/cross-boundary changes (APIs, schemas, auth/billing, shared
+  packages/assets, major UI layout/navigation/multi-screen changes, large
+  modules) to `architect` (`REVIEW-REQ:` -> `REVIEW-OK:` / `REVIEW-CHANGES:`).
+- **Delivery modes:** Honor `project_config.delivery_mode`: PR/review/CI gates
+  in `pr` mode, or verified local default-branch merges in `local-main` mode
+  (`local_push_policy`).
 - **Preservation-first archive:** Before `archive_session`, verify disposition
-  against the intended destination (squash/local merges, stacked branches,
-  formal handoffs, untracked assets, pending decisions); retain uncertain work
-  and honor merge/archive approvals.
+  against destination (merges, stacked branches, handoffs, untracked assets,
+  pending decisions); retain uncertain work and honor approvals.
 
 ## Watchdogs and decision inbox
 
-- **Ratchet (`RATCHET:`):** On recurring automatable human catches, send
-  `RATCHET:` to `architect` (or queue a deterministic repo rule via `queue`).
-- **CI & releases:** Watch configured CI after pushes (`ci-doctor`,
-  `release-doctor`, or repo scripts) and dispatch surgical `dev` fixes on red.
-- **Waiting on You inbox:** Stay quiet on green sweeps; surface only real human
-  calls in one table. Open `create-session-board-canvas` only when configured
-  or requested.
+- **Ratchet (`RATCHET:`):** On recurring automatable catches, send `RATCHET:`
+  to `architect` (or queue a permanent repo rule via `queue`).
+- **CI & releases:** Watch CI after pushes (`ci-doctor`, `release-doctor`, or
+  repo scripts) and dispatch surgical `dev` fixes on red. Before cutting a beta
+  or production release, require a full rendered multi-screen overlap,
+  clipping, and safe-area sweep across declared platforms (or an explicit user
+  waiver for any platform lacking a runner).
+- **Waiting on You inbox:** Stay quiet on green sweeps; surface only human
+  calls in one table. Open `create-session-board-canvas` only if requested.

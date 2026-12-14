@@ -105,9 +105,15 @@ impact:
 - Do affected screens keep navigation, naming, and action placement consistent
   without introducing duplicate entry points, dead controls, or stale codenames?
 - Are interactive buttons clearly distinguished from static labels, with
-  consistent icons, readable heading-versus-body scale, and zero clipping or
-  awkward wrapping across supported themes and viewports?
-- Were affected rendered screens or generated visual assets actually inspected,
-  and are all sibling surfaces declared by repository instructions updated in
-  sync (while honoring intentional platform-idiomatic differences)?
+  consistent icons, readable heading-versus-body scale, and zero sibling
+  control overlap, viewport clipping, broken text truncation, or
+  safe-area/notch collisions across supported themes and viewports?
+- Does each declared UI surface have an explicit per-platform rendered
+  verification status (`Verified` vs. `Not verified`), recognizing that
+  compiling, unit tests, and static token/style linters do not satisfy
+  rendered UI verification?
+- Were affected rendered screens or generated visual assets actually inspected
+  per declared platform, and are all sibling surfaces declared by repository
+  instructions updated in sync (while honoring intentional platform-idiomatic
+  differences)?
 

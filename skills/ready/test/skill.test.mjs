@@ -121,7 +121,12 @@ test("design checklist, quality guide, and second look cover architecture, reuse
 test("ready covers conditional user-facing UX, visual evidence, and surface parity without waiving READY WITH GAPS", async () => {
   const quality = (await readFile(new URL("../references/quality.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(skill, /\| User-facing UX, visual and surface parity \| Mark `N\/A` for non-UI, single-surface changes/);
-  assert.match(skill, /if required visual verification could not run, report `Not verified` \(which gives `READY WITH GAPS`, never `READY`/);
+  assert.match(skill, /per-platform verification status \(`Verified` vs\. `Not verified` for each declared UI surface\)/);
+  assert.match(skill, /sibling control overlap, viewport clipping, broken text truncation, and safe-area\/notch collisions/);
+  assert.match(skill, /Compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);
+  assert.match(skill, /if required visual verification could not run on any declared platform, report `Not verified` \(which gives `READY WITH GAPS`, never `READY`/);
   assert.match(quality, /## User-facing UX, visual craft, and surface parity/);
+  assert.match(quality, /sibling control overlap, viewport clipping, broken text truncation, or safe-area\/notch collisions/);
+  assert.match(quality, /compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);
   assert.match(quality, /sibling surfaces declared by repository instructions updated in sync/);
 });
