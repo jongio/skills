@@ -117,8 +117,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      `blocked`, `done`, `cancelled`. If an existing Project already uses a
      single-row wide-column `project_config` table, update those columns in
      place (adding any missing columns via `ALTER TABLE`) rather than dropping
-     or recreating it. Serialize shared devices or baseline fixes through
-     normal `project_queue` items and `depends_on`.
+     or recreating it. Always inspect `PRAGMA table_info(<table>)` before
+     inserting into or altering any existing SQLite table whose columns are not
+     already verified in this turn (never assume `CREATE TABLE IF NOT EXISTS`
+     matches an existing table's columns). Keep state on these two canonical
+     tables instead of creating ad-hoc side tables; serialize shared devices or
+     baseline fixes through normal `project_queue` items and `depends_on`.
    - **Standing coordination rules for the coordinator:**
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
        independent queued item (`worker_agent` via `kickoff.agent` when
@@ -153,12 +157,16 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        test, size, or provenance suites via partial flags; skip redundant
        re-runs if `<default>` did not move since its verified `READY` commit),
        and pushes `HEAD:refs/heads/<default>` with
-       `--force-with-lease=refs/heads/<default>:<expected_oid>` (explicitly
-       state user-confirmed `local_push_policy=auto-push` and
-       `merge_policy=auto` in the lock handoff so the worker pushes directly
-       without a duplicate `ask_user` prompt, or fast-forward local `<default>`
-       when `local_push_policy` is `ask`; use `relay_user_message` whenever
-       forwarding an explicit user merge approval). Spawn a separate
+       `--force-with-lease=refs/heads/<default>:<expected_oid>` when
+       `local_push_policy` is `auto-push` (explicitly state user-confirmed
+       `local_push_policy=auto-push` and `merge_policy=auto` in the lock
+       handoff so the worker pushes directly without a duplicate `ask_user`
+       prompt; use `relay_user_message` whenever forwarding an explicit user
+       merge approval), and for **both** `auto-push` and `ask` policies safely
+       fast-forwards the local `<default>` ref under the same merge lock
+       (preserving any dirty work and stopping on divergence) so local
+       `<default>` never trails `origin/<default>` for `architect` sweeps.
+       Spawn a separate
        merge session only when batch-merging 2+ `local-main` branches together
        in one pass or if the original worker session is unavailable. Notify
        impacted workers when the base advances (rebase only for

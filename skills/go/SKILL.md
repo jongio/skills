@@ -168,15 +168,17 @@ stop and say which step and why.
    base/head commit OID and `READY` evidence; once the coordinator grants the
    per-repo single-writer merge lock for an exact verified head and base OID,
    reuse this same worker session to fetch `origin/<default>`, integrate and
-   re-run required CI checks on the merged tree if `<default>` moved, and push
+   re-run required CI checks on the merged tree if `<default>` moved, push
    `HEAD:refs/heads/<default>` with
    `--force-with-lease=refs/heads/<default>:<expected_oid>` directly without a
    duplicate `ask_user` push prompt when the coordinator's lock confirms
-   user-configured `local_push_policy=auto-push` and `merge_policy=auto`, or
-   merge locally / prompt per `ask` policy; in standalone mode without a
-   coordinator, merge directly only with explicit user authorization after
-   `git merge-tree --write-tree` and required CI checks pass on the merged
-   `<default>` commit).
+   user-configured `local_push_policy=auto-push` and `merge_policy=auto` (or
+   prompt per `ask` policy), and for both push policies safely fast-forward the
+   local `<default>` ref under the same merge lock (preserving dirty work and
+   stopping on divergence) so local `<default>` stays synced with
+   `origin/<default>`; in standalone mode without a coordinator, merge directly
+   only with explicit user authorization after `git merge-tree --write-tree`
+   and required CI checks pass on the merged `<default>` commit).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.

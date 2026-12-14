@@ -862,6 +862,69 @@ test("closing a newer concurrent fleet panel before refresh completes preserves 
   assert.equal(fleetService.isPolling(), false);
 });
 
+test("closing one of two concurrent panels during fleet discovery preserves fleet scope for the surviving panel", async (t) => {
+  let releaseDiscovery = () => {};
+  let discoveryStarted = () => {};
+  const discoveryStartedPromise = new Promise((r) => { discoveryStarted = r; });
+  let scanCalls = 0;
+
+  const progressService = await createProgressService({
+    sessionId: "discovery-close-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "discovery-close-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: {
+      scan: async () => {
+        scanCalls += 1;
+        if (scanCalls === 1) {
+          discoveryStarted();
+          await new Promise((r) => { releaseDiscovery = r; });
+        }
+        return { sessions: [], stats: {} };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "discovery-close-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A (finishes progress refresh, then blocks in fleet discovery) and panel B concurrently.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "discovery-close-host", agentId: null },
+  });
+  await discoveryStartedPromise;
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "discovery-close-host", agentId: null },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Close panel B WHILE fleet discovery is still in flight for panel A.
+  await runtime.closeInstance("panel-b");
+  releaseDiscovery();
+  const [panelA] = await Promise.all([openA, openB]);
+
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+});
+
 test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
   const home = makeTempCopilotHome(t);
   const stateRoot = join(home, "session-state");

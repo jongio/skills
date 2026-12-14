@@ -136,6 +136,7 @@ export function createProgressCanvas(
   let activeScope = "session";
   let scopeTransitionSeq = 0;
   let committedScopeSeq = 0;
+  let pendingViewerActivationCount = 0;
   const operatorDomainId = `${sessionId}:operator`;
   const allOpenPanels = new Set();
   const openPanels = new Set();
@@ -244,12 +245,17 @@ export function createProgressCanvas(
         } else {
           activeScope = input.scope;
           if (viewerKey && trustedPanels.has(viewerKey)) openPanels.add(viewerKey);
-          for (const panelId of [...openPanels]) {
-            if (!isSetScopeCurrent() || activeScope === "session") break;
-            if (viewerKey && (!openPanels.has(viewerKey) || !trustedPanels.has(viewerKey))) break;
-            if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
-              await fleetService.setViewerActive(panelId, true);
+          pendingViewerActivationCount += 1;
+          try {
+            for (const panelId of [...openPanels]) {
+              if (!isSetScopeCurrent() || activeScope === "session") break;
+              if (viewerKey && (!openPanels.has(viewerKey) || !trustedPanels.has(viewerKey))) break;
+              if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
+                await fleetService.setViewerActive(panelId, true);
+              }
             }
+          } finally {
+            pendingViewerActivationCount -= 1;
           }
         }
         if (!isSetScopeCurrent() || (viewerKey && !trustedPanels.has(viewerKey))) {
@@ -431,7 +437,10 @@ export function createProgressCanvas(
         }
         if (
           isCurrent() &&
-          (openPanels.size === 0 || (!fleetService.isPolling() && pendingOpenSeqByInstance.size === 0))
+          (openPanels.size === 0 ||
+            (!fleetService.isPolling() &&
+              pendingOpenSeqByInstance.size === 0 &&
+              pendingViewerActivationCount === 0))
         ) {
           committedScopeSeq = ++scopeTransitionSeq;
           activeScope = "session";
@@ -455,11 +464,16 @@ export function createProgressCanvas(
       const requested = input?.scope;
       if (requested === "fleet" || requested === "projects" || requested === "inbox") {
         activeScope = requested === "inbox" ? "inbox" : "projects";
-        for (const panelId of [...openPanels]) {
-          if (!isTransitionCurrent() || activeScope === "session") return false;
-          if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
-            await fleetService.setViewerActive(panelId, true);
+        pendingViewerActivationCount += 1;
+        try {
+          for (const panelId of [...openPanels]) {
+            if (!isTransitionCurrent() || activeScope === "session") return false;
+            if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
+              await fleetService.setViewerActive(panelId, true);
+            }
           }
+        } finally {
+          pendingViewerActivationCount -= 1;
         }
         return isTransitionCurrent();
       }
@@ -489,7 +503,10 @@ export function createProgressCanvas(
       }
       if (
         canMutatePanel() &&
-        (openPanels.size === 0 || (!fleetService.isPolling() && pendingOpenSeqByInstance.size === 0))
+        (openPanels.size === 0 ||
+          (!fleetService.isPolling() &&
+            pendingOpenSeqByInstance.size === 0 &&
+            pendingViewerActivationCount === 0))
       ) {
         if (activeScope !== "session") committedScopeSeq = ++scopeTransitionSeq;
         activeScope = "session";
