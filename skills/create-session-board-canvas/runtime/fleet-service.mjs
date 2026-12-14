@@ -862,6 +862,7 @@ export function createFleetService({
           deepLink,
           restartDeepLink,
           updatedAt: String(cat.updated_at || loc?.updatedAt || new Date(now()).toISOString()),
+          progressUpdatedAt: loc?.updatedAt || cat.updated_at || null,
           progressFingerprint: buildProgressFingerprint({
             todos,
             headSha: prs[0]?.headRefOid || "",
@@ -960,6 +961,7 @@ export function createFleetService({
           deepLink: surface === "desktop" ? buildSessionDetailDeepLink(loc.id) : null,
           restartDeepLink: surface === "desktop" ? buildSessionRestartDeepLink(loc.id) : null,
           updatedAt: loc.updatedAt,
+          progressUpdatedAt: loc.updatedAt || null,
           progressFingerprint: buildProgressFingerprint({
             todos,
             headSha: prs[0]?.headRefOid || "",

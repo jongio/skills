@@ -1152,6 +1152,50 @@ test("per-session recovery leases and store lock prevent duplicate wakes across 
   await projectAWatchdog.evaluate([sharedWorker]);
   assert.equal(dispatched.filter((d) => d.sessionId === "worker-a-1").length, 1);
   assert.equal(persisted.entries["worker-a-1"].attempts, 1);
+
+  // Stale or truncated snapshots from another board must NEVER reset shared retry counts or reopen the circuit breaker!
+  const freshAt = new Date(nowMs).toISOString();
+  const staleAt = new Date(nowMs - 60_000).toISOString();
+  const freshWorker = { ...sharedWorker, progressFingerprint: "fp:a2-fresh", progressUpdatedAt: freshAt };
+  const staleWorker = { ...sharedWorker, progressFingerprint: "fp:a1-stale", progressUpdatedAt: staleAt };
+  const busyWorker = {
+    ...sharedWorker,
+    progressFingerprint: "fp:a3-busy-sqlite",
+    progressUpdatedAt: new Date(nowMs + 500_000).toISOString(),
+    taskProgress: { done: 0, total: 0, percent: 0, truncated: true },
+  };
+
+  // Trip the 3-strike circuit breaker on freshWorker.
+  for (let i = 0; i < 4; i += 1) {
+    nowMs += 180_000;
+    await projectAWatchdog.evaluate([freshWorker]);
+  }
+  assert.equal(persisted.entries["worker-a-1"].circuitOpen, true);
+  const dispatchesAtBreaker = dispatched.filter((d) => d.sessionId === "worker-a-1").length;
+
+  // Alternating stale snapshot and busy-SQLite truncated snapshot from standalone board must NOT reset attempts or wake!
+  nowMs += 180_000;
+  await standaloneWatchdog.evaluate([staleWorker]);
+  await standaloneWatchdog.evaluate([busyWorker]);
+  await projectAWatchdog.evaluate([freshWorker]);
+  await standaloneWatchdog.evaluate([staleWorker]);
+  assert.equal(dispatched.filter((d) => d.sessionId === "worker-a-1").length, dispatchesAtBreaker);
+  assert.equal(persisted.entries["worker-a-1"].circuitOpen, true);
+  assert.equal(persisted.entries["worker-a-1"].attempts, 3);
+
+  // Verifiably newer non-truncated progress DOES reset the circuit breaker and allow recovery.
+  nowMs += 180_000;
+  const newerWorker = {
+    ...sharedWorker,
+    failedAtMs: nowMs - 120_000,
+    progressFingerprint: "fp:a4-verified-new",
+    progressUpdatedAt: new Date(nowMs).toISOString(),
+    taskProgress: { done: 1, total: 2, percent: 50, truncated: false },
+  };
+  await projectAWatchdog.evaluate([newerWorker]);
+  assert.equal(dispatched.filter((d) => d.sessionId === "worker-a-1").length, dispatchesAtBreaker + 1);
+  assert.equal(persisted.entries["worker-a-1"].circuitOpen, false);
+  assert.equal(persisted.entries["worker-a-1"].attempts, 1);
 });
 
 

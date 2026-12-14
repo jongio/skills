@@ -196,6 +196,75 @@ function mergeHistory(localHistory = [], diskHistory = []) {
   return merged.slice(-50);
 }
 
+function parseObservedMs(session) {
+  const raw = session?.progressUpdatedAt !== undefined ? session.progressUpdatedAt : session?.updatedAt;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function unionFingerprints(first = [], second = [], extra = null) {
+  const merged = [];
+  const seen = new Set();
+  for (const fp of [...(Array.isArray(first) ? first : []), ...(Array.isArray(second) ? second : []), extra]) {
+    if (typeof fp !== "string" || !fp || seen.has(fp)) continue;
+    seen.add(fp);
+    merged.push(fp);
+  }
+  return merged.slice(-16);
+}
+
+function canAdvanceProgress(entry, fingerprint, observedMs, truncated) {
+  if (!fingerprint || truncated) return false;
+  if (!entry?.progressFingerprint || fingerprint === entry.progressFingerprint) return false;
+  if (Number.isFinite(entry.progressObservedAtMs)) {
+    if (!Number.isFinite(observedMs) || observedMs <= entry.progressObservedAtMs) return false;
+  }
+  if (Array.isArray(entry.seenFingerprints) && entry.seenFingerprints.includes(fingerprint)) return false;
+  return true;
+}
+
+function applyProgressObservation(entry, fingerprint, observedMs, truncated, currentMs) {
+  if (!fingerprint || truncated) return false;
+  if (!entry.progressFingerprint) {
+    entry.progressFingerprint = fingerprint;
+    if (Number.isFinite(observedMs)) {
+      entry.progressObservedAtMs = Number.isFinite(entry.progressObservedAtMs)
+        ? Math.max(entry.progressObservedAtMs, observedMs)
+        : observedMs;
+    }
+    entry.seenFingerprints = unionFingerprints(entry.seenFingerprints, null, fingerprint);
+    return false;
+  }
+  if (fingerprint === entry.progressFingerprint) {
+    if (Number.isFinite(observedMs)) {
+      entry.progressObservedAtMs = Number.isFinite(entry.progressObservedAtMs)
+        ? Math.max(entry.progressObservedAtMs, observedMs)
+        : observedMs;
+    }
+    entry.seenFingerprints = unionFingerprints(entry.seenFingerprints, null, fingerprint);
+    return false;
+  }
+  if (!canAdvanceProgress(entry, fingerprint, observedMs, truncated)) {
+    return false;
+  }
+  entry.attempts = 0;
+  entry.circuitOpen = false;
+  entry.firstObservedFailureMs = null;
+  entry.failureClearedAtMs = currentMs;
+  entry.progressFingerprint = fingerprint;
+  if (Number.isFinite(observedMs)) {
+    entry.progressObservedAtMs = Number.isFinite(entry.progressObservedAtMs)
+      ? Math.max(entry.progressObservedAtMs, observedMs)
+      : observedMs;
+  }
+  entry.seenFingerprints = unionFingerprints(entry.seenFingerprints, null, fingerprint);
+  return true;
+}
+
 class StoreLockTimeoutError extends Error {
   constructor() {
     super("Timed out waiting for exclusive recovery store lock");
@@ -260,6 +329,11 @@ export async function createRecoveryWatchdog({
         targetEntries[id] = structuredClone(diskEntry);
         continue;
       }
+      const mergedSeen = unionFingerprints(diskEntry.seenFingerprints, local.seenFingerprints, diskEntry.progressFingerprint);
+      const localObs = Number.isFinite(local.progressObservedAtMs) ? local.progressObservedAtMs : null;
+      const diskObs = Number.isFinite(diskEntry.progressObservedAtMs) ? diskEntry.progressObservedAtMs : null;
+      const maxObs = localObs != null && diskObs != null ? Math.max(localObs, diskObs) : (localObs ?? diskObs);
+
       if (diskEntry.progressFingerprint === local.progressFingerprint) {
         local.attempts = Math.max(local.attempts || 0, diskEntry.attempts || 0);
         local.circuitOpen = Boolean(local.circuitOpen || diskEntry.circuitOpen);
@@ -284,8 +358,27 @@ export async function createRecoveryWatchdog({
           validLocalObs != null && validDiskObs != null
             ? Math.min(validLocalObs, validDiskObs)
             : validLocalObs ?? validDiskObs;
-      } else if ((diskEntry.lastAttemptMs || 0) > (local.lastAttemptMs || 0)) {
-        targetEntries[id] = structuredClone(diskEntry);
+        local.progressObservedAtMs = maxObs;
+        local.seenFingerprints = unionFingerprints(mergedSeen, null, local.progressFingerprint);
+      } else {
+        const localStrictlyNewerEvidence =
+          localObs != null && (diskObs == null || localObs > diskObs);
+        const diskStrictlyNewerEvidence =
+          diskObs != null && (localObs == null || diskObs > localObs);
+        const preferDisk =
+          diskStrictlyNewerEvidence ||
+          (!localStrictlyNewerEvidence &&
+            ((diskEntry.lastAttemptMs || 0) >= (local.lastAttemptMs || 0) ||
+              (diskEntry.attempts || 0) >= (local.attempts || 0)));
+        if (preferDisk) {
+          const adopted = structuredClone(diskEntry);
+          adopted.progressObservedAtMs = maxObs;
+          adopted.seenFingerprints = unionFingerprints(mergedSeen, null, local.progressFingerprint);
+          targetEntries[id] = adopted;
+        } else {
+          local.progressObservedAtMs = maxObs;
+          local.seenFingerprints = unionFingerprints(mergedSeen, null, local.progressFingerprint);
+        }
       }
     }
   }
@@ -380,6 +473,8 @@ export async function createRecoveryWatchdog({
 
       for (const session of sessions) {
         if (!session?.id || !isSafeKey(session.id)) continue;
+        const observedMs = parseObservedMs(session);
+        const truncated = Boolean(session.taskProgress?.truncated);
         const prev = Object.hasOwn(state.entries, session.id)
           ? state.entries[session.id]
           : {
@@ -388,19 +483,14 @@ export async function createRecoveryWatchdog({
           lastAttemptMs: null,
           firstObservedFailureMs: null,
           failureClearedAtMs: null,
-          progressFingerprint: session.progressFingerprint || null,
+          progressFingerprint: truncated ? null : (session.progressFingerprint || null),
+          progressObservedAtMs: truncated ? null : observedMs,
+          seenFingerprints: !truncated && session.progressFingerprint ? [session.progressFingerprint] : [],
           lastReason: null,
         };
 
-        if (session.progressFingerprint && prev.progressFingerprint && session.progressFingerprint !== prev.progressFingerprint) {
-          prev.attempts = 0;
-          prev.circuitOpen = false;
-          prev.firstObservedFailureMs = null;
-          prev.failureClearedAtMs = currentMs;
-          prev.progressFingerprint = session.progressFingerprint;
+        if (applyProgressObservation(prev, session.progressFingerprint || null, observedMs, truncated, currentMs)) {
           dirty = true;
-        } else if (session.progressFingerprint && !prev.progressFingerprint) {
-          prev.progressFingerprint = session.progressFingerprint;
         }
 
         const probeObserved = prev.firstObservedFailureMs ?? currentMs;
@@ -466,19 +556,10 @@ export async function createRecoveryWatchdog({
                       mergeEntries(state.entries, disk.entries);
                       state.history = mergeHistory(state.history, disk.history);
                     }
-                    const latest = Object.hasOwn(state.entries, session.id) ? state.entries[session.id] : prev;
                     const diskEntry = disk && Object.hasOwn(disk.entries, session.id) ? disk.entries[session.id] : null;
-                    if (
-                      diskEntry &&
-                      (diskEntry.progressFingerprint === latest.progressFingerprint ||
-                        (diskEntry.lastAttemptMs || 0) > (latest.lastAttemptMs || 0))
-                    ) {
-                      latest.attempts = diskEntry.attempts || 0;
-                      latest.circuitOpen = Boolean(diskEntry.circuitOpen);
-                      latest.lastAttemptMs = diskEntry.lastAttemptMs ?? null;
-                      latest.lastReason = diskEntry.lastReason ?? null;
-                      latest.pendingAttemptId = diskEntry.pendingAttemptId ?? null;
-                    }
+                    const latest = diskEntry ? structuredClone(diskEntry) : prev;
+                    applyProgressObservation(latest, session.progressFingerprint || null, observedMs, truncated, currentMs);
+                    state.entries[session.id] = latest;
                     const latestModeAllowed =
                       state.policy === "all_active" ||
                       (state.policy === "autopilot_only" && session.mode === "autopilot");
