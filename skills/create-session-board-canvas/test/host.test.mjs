@@ -482,6 +482,31 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     /missing required id or title/i,
   );
 
+  // Blank or NULL project_queue ID fails closed rather than dropping unfinished work.
+  const blankIdDir = mkdtempSync(join(tmpdir(), "board-queue-blank-id-"));
+  t.after(() => rmSync(blankIdDir, { recursive: true, force: true }));
+  const blankIdDb = new DatabaseSync(join(blankIdDir, "session.db"));
+  try {
+    blankIdDb.exec(`
+      CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT DEFAULT 'queued');
+      INSERT INTO project_queue (id, title, status) VALUES ('Q-01', 'Done item', 'done'), ('   ', 'Hidden active item', 'in_progress');
+    `);
+  } finally {
+    blankIdDb.close();
+  }
+  await assert.rejects(
+    readSessionSources({
+      workspacePath: blankIdDir,
+      rpc: {
+        plan: {
+          read: async () => ({ exists: false, content: null }),
+          readSqlTodosWithDependencies: async () => ({ rows: [], dependencies: [] }),
+        },
+      },
+    }),
+    /Empty project_queue identifier/i,
+  );
+
   // Exclusive writer lock on session.db causes readSessionSources to fail closed so cached queue tasks stay retained as stale.
   const lockedDb = new DatabaseSync(join(dir, "session.db"), { timeout: 1000 });
   try {

@@ -125,13 +125,12 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
 
   for (const raw of bounded) {
     const rawId = String(raw.id ?? "").trim();
-    if (!rawId) continue;
+    const id = qualifyQueueId(rawId);
     const status = normalizeQueueStatus(raw.status);
     if (status === null) {
       cancelledIds.add(rawId);
       continue;
     }
-    const id = qualifyQueueId(rawId);
     rows.push({
       id,
       title: String(raw.title ?? rawId).trim() || rawId,
