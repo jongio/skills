@@ -68,8 +68,12 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      sessions) and every worker completion, promote `blocked` rows whose
      `depends_on` are all `done`/`cancelled` to `queued`, resume any parked
      `owner_session_id` whose upstream merged, and immediately launch/drain
-     ready non-overlapping `queued` items up to `max_parallel_workers`
-     (priority, then oldest-first FIFO so earlier user feedback is never
+     ready non-overlapping `queued` items up to `max_parallel_workers` (when
+     `auto`, check host CPU/RAM/disk health before each launch and keep scaling
+     non-overlapping workers while the machine stays healthy; honor inline
+     updates like `"set max_parallel_workers to auto"` or `"bump workers to 8"`
+     by updating `project_config` in place and draining immediately; order by
+     priority, then oldest-first FIFO so earlier user feedback is never
      starved) unless the user asked to defer or requested a scenario-only
      preview:
      - In Copilot: read `project_config` before spawning and call

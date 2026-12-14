@@ -557,6 +557,10 @@ export function readLocalFleetSnapshot({
         cached.dbSignature = postSignature === preSignature ? postSignature : null;
       } else {
         stats.sqliteBusySkips += 1;
+        // DB signature changed but the read failed/timed out: mark cached tasks stale/incomplete so
+        // fleet progress never reports 100% completion until a fresh read succeeds.
+        todosTruncated = true;
+        cached.todosTruncated = true;
       }
     } else if (!preSignature) {
       todos = [];

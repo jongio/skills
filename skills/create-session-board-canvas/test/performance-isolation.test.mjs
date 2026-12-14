@@ -742,3 +742,118 @@ test("reopen awaiting slow service.refresh does not override a newer set_scope('
   const finalState = await (await fetch(stateUrl)).json();
   assert.equal(finalState.activeScope, "session");
 });
+
+test("concurrent opens of two primary panels keep both registered as fleet viewers", async (t) => {
+  let refreshCount = 0;
+  let releaseFirstRefresh = () => {};
+  let firstRefreshStarted = () => {};
+  const firstRefreshPromise = new Promise((r) => { firstRefreshStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "two-panel-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      refreshCount += 1;
+      if (refreshCount === 1) {
+        firstRefreshStarted();
+        await new Promise((r) => { releaseFirstRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "two-panel-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "two-panel-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A first (blocks in service.refresh), then start panel B concurrently before releasing refresh.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "two-panel-host", agentId: null },
+  });
+  await firstRefreshPromise;
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "two-panel-host", agentId: null },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  releaseFirstRefresh();
+  const [panelA, panelB] = await Promise.all([openA, openB]);
+  assert.equal(fleetService.isPolling(), true);
+
+  // Closing panel B must keep panel A registered as a fleet viewer with polling and projects scope active.
+  await runtime.closeInstance("panel-b");
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  // Closing panel A stops polling cleanly.
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+  assert.ok(panelB.url);
+});
+
+test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const stateRoot = join(home, "session-state");
+  const sid = "stale-after-lock";
+  const dir = join(stateRoot, sid);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "workspace.yaml"), `id: ${sid}\nname: Stale Lock Session\n`);
+
+  const dbPath = join(dir, "session.db");
+  const db = new DatabaseSync(dbPath);
+  db.exec("CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT, description TEXT, status TEXT, updated_at TEXT);");
+  db.exec("INSERT INTO todos VALUES ('t1', 'First task', '', 'done', '2026-04-16T00:00:00Z');");
+  db.close();
+
+  const cache = createLocalFleetCache();
+  const snap1 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s1 = snap1.sessions.find((s) => s.id === sid);
+  assert.equal(s1?.todosTruncated, false);
+  assert.equal(s1?.todos.length, 1);
+
+  // Hold a rollback-journal EXCLUSIVE lock after bumping the DB mtime so the reader sees a signature change and hits SQLITE_BUSY.
+  const writer2 = new DatabaseSync(dbPath);
+  writer2.exec("PRAGMA journal_mode = DELETE;");
+  writer2.exec("BEGIN EXCLUSIVE;");
+  writer2.exec("INSERT INTO todos VALUES ('t2', 'Locked write', '', 'pending', '2026-04-16T00:02:00Z');");
+  const bumped = new Date(Date.now() + 5000);
+  utimesSync(dbPath, bumped, bumped);
+
+  const snapLocked = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10, sqliteTimeoutMs: 1 });
+  const sLocked = snapLocked.sessions.find((s) => s.id === sid);
+  assert.equal(snapLocked.stats.sqliteBusySkips, 1);
+  assert.equal(sLocked?.todosTruncated, true, "failed read on changed DB must mark cached tasks truncated/stale");
+
+  // Verify fleet progress refuses to report 100% completion while truncated is true.
+  const fleet = createFleetService({
+    hostSessionId: sid,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => snapLocked, stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleet.shutdown());
+  const lockedFleet = await fleet.refreshFleet();
+  const lockedEntry = lockedFleet.sessions.find((s) => s.id === sid);
+  assert.equal(lockedEntry?.taskProgress?.truncated, true);
+  assert.equal(lockedEntry?.taskProgress?.percent, null);
+
+  // Release the lock; the next successful read clears todosTruncated and exposes both tasks cleanly.
+  writer2.exec("COMMIT;");
+  writer2.close();
+  const snapRecovered = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const sRecovered = snapRecovered.sessions.find((s) => s.id === sid);
+  assert.equal(sRecovered?.todosTruncated, false);
+  assert.equal(sRecovered?.todos.length, 2);
+});

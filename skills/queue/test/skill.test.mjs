@@ -59,6 +59,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "verify the integrated cross-repo outcome",
     "oldest-first FIFO",
     "resume any parked `owner_session_id`",
+    "check host CPU/RAM/disk health",
     "even in `autopilot`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

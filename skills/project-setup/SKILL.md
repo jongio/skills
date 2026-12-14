@@ -54,7 +54,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      Projects or Codex), begin every coding `kickoff.prompt` by explicitly
      instructing the worker to invoke the matching workflow skill first (`go`
      with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`, etc.).
-   - **`max_parallel_workers`**: default `2`.
+   - **`max_parallel_workers`**: default `auto` (health-gated: scale
+     non-overlapping workers up as long as the machine stays healthy - e.g.
+     comfortable free RAM >= 20% or >= 4 GB, CPU below saturation, and ample
+     free disk space on the worktree drive; pause extra launches under resource
+     pressure without killing running workers) or an explicit integer cap (such
+     as `2`, `4`, or `8`). Make updating it one step at any time: accept direct
+     requests (such as `"set max_parallel_workers to auto"` or `"bump workers
+     to 8"`) by updating `project_config` in place and immediately draining
+     ready non-overlapping work without requiring a full re-interview.
    - **`model_routing`** (optional): inspect live models, reasoning efforts,
      and context tiers (`context_tier`: `default` vs. `long_context`) from the
      host spawn schema (never hardcode model IDs) and store structured role
@@ -157,7 +165,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `depends_on` are all `done`/`cancelled` to `queued`; (2) if an unblocked
        or `queued` item already has an idle `owner_session_id`, resume that
        worker immediately with the merged base commit; (3) fill open slots up
-       to `max_parallel_workers` with ready non-overlapping `queued` items
+       to `max_parallel_workers` (when `auto`, check host CPU, RAM, and disk
+       health before each launch and scale non-overlapping work up while the
+       machine stays healthy; back off new launches under pressure without
+       aborting running workers) with ready non-overlapping `queued` items
        ordered by priority then oldest-first (FIFO) so earlier user feedback
        and intake batches are never starved by newer tasks; and (4) keep
        `predicted_surfaces` concrete to actual touched files/areas (never use a

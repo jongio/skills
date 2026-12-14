@@ -395,6 +395,9 @@ export function createProgressCanvas(
       const trusted = fleetService
         ? (instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx))
         : false;
+      if (fleetService && trusted && instanceId) {
+        openPanels.add(instanceId);
+      }
       const myScopeSeq = trusted ? ++scopeTransitionSeq : null;
       await service.refresh().catch(() => {});
       if (!isCurrent()) return false;
