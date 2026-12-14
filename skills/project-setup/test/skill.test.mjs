@@ -62,6 +62,10 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "merge_policy",
     "never ask in plain text",
     "automatically archives that child via `archive_session`",
+    "merge_worker",
+    "list_sessions_and_chats",
+    "short-circuits immediately when `HEAD` has not moved",
+    "forbid skipping required test, size, or provenance suites",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

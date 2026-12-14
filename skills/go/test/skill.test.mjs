@@ -135,6 +135,8 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   const exit = skill.split("## Exit criteria")[1].replace(/\s+/g, " ");
   assert.match(exit, /one line per workflow step with its outcome/);
   assert.match(exit, /report "not published" with the reason/);
+  assert.match(skill, /Never finish with unanswered questions/i);
+  assert.match(skill, /even in `autopilot`/);
 });
 
 test("merge choices default to approval and forward the user's authorization", () => {

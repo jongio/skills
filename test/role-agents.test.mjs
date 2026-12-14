@@ -57,6 +57,9 @@ const ROLE_AGENTS = [
       "merge_policy",
       "always use `ask_user`",
       "Auto-archive verified merges",
+      "merge_worker",
+      "manager_sweep",
+      "relay_session_input",
     ],
   },
   {
@@ -78,6 +81,8 @@ const ROLE_AGENTS = [
       "live rendered UI verification",
       "major UI layout",
       "active live gate",
+      "short-circuit immediately",
+      "even in `autopilot`",
     ],
   },
 ];

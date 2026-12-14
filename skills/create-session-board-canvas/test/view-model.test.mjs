@@ -202,7 +202,11 @@ test("unified App, FleetWorkspace, AttentionInbox, and SessionDrillDown template
       mode: "autopilot",
       activity: "waiting",
       taskProgress: { done: 1, total: 2, percent: 50 },
-      todos: [{ id: "t1", title: "Write tests", status: "done" }, { id: "t2", title: "Ship UI", status: "in_progress" }],
+      todos: [
+        { id: "t1", title: "Write tests", status: "done" },
+        { id: "t2", title: "Ship UI", status: "in_progress" },
+        { id: "t3", title: "Merge branch", status: "ready_to_merge" },
+      ],
       subagents: [{ id: "sub-1", name: "explore", state: "completed" }],
       prs: [{ url: "https://github.com/jongio/skills/pull/99", reference: "jongio/skills#99", ciStatus: "passed", ciPassed: 4, ciTotal: 4 }],
       plan: { exists: true, content: "# Plan" },
@@ -269,9 +273,17 @@ test("unified App, FleetWorkspace, AttentionInbox, and SessionDrillDown template
       connected: true,
     })).join(" ");
 
+    const sessionText = collectText(capturedView({
+      state: { sessionId: "host", revision: 1, activeScope: "session", tasks: sampleSession.todos, goals: [], agents: [], reports: [] },
+      invoke: async () => ({}),
+      connected: true,
+    })).join(" ");
+
     console.log(JSON.stringify({
       hasProjectsHeading: projectsText.includes("Projects & active sessions"),
       hasDrilldown: projectsText.includes("Feature Worker") && projectsText.includes("jongio/skills#99"),
+      hasReadyToMergeFleet: projectsText.includes("1 ready to merge") && projectsText.includes("Ready to merge"),
+      hasReadyToMergeSession: sessionText.includes("Ready to merge") && sessionText.includes("Merge branch"),
       hasInboxPrompt: inboxText.includes("Use SQLite WAL?") && inboxText.includes("Approve unified board"),
     }));
   `], { encoding: "utf8", timeout: 10000, windowsHide: true });
@@ -279,6 +291,8 @@ test("unified App, FleetWorkspace, AttentionInbox, and SessionDrillDown template
   assert.deepEqual(JSON.parse(result.stdout), {
     hasProjectsHeading: true,
     hasDrilldown: true,
+    hasReadyToMergeFleet: true,
+    hasReadyToMergeSession: true,
     hasInboxPrompt: true,
   });
 });

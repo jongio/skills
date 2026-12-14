@@ -64,6 +64,8 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /Not visually verified on <platform>/);
   assert.match(source, /hypothetical-case scaffolding/);
   assert.match(source, /BASE-ADVANCED:/);
+  assert.match(source, /unanswered user\/product\/scope questions/);
+  assert.match(source, /even in `autopilot`/);
 });
 
 test("dev agent and its evals use ASCII punctuation and no workstation paths", () => {

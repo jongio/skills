@@ -24,6 +24,11 @@ standards. Idempotent: re-run anytime to inspect or update settings.
    - Check session SQLite (`project_config`, `project_queue`) for existing
      settings, plus `get_session_automation` when available to see active
      Project automations.
+   - Check `list_sessions_and_chats` (when available) for existing
+     coordinators or scheduled automations already targeting the same
+     repository. If any overlap is found, prompt the user via `ask_user` to
+     consolidate or stop the older schedules so two coordinators do not
+     collide on the same repo.
    - Discover attached repositories (`list_repositories` when available, or
      the current Git root), default branch, and repo-declared standards:
      `AGENTS.md`, `CLAUDE.md`, linked design specs, architecture decision
@@ -54,26 +59,30 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      - `auto-push`: push to `origin/<default>` automatically after a clean
        local merge.
    - **`merge_policy`**:
-     - `ask` (default): when a branch passes all gates (`READY`, Completion
-       Challenge, `merge-tree`, required `architect` review), immediately call
-       `ask_user` (never ask in plain text) with the exact commit/PR head OID
-       and merge options.
+     - `ask` (default): as soon as any branch passes all gates (`READY`,
+       Completion Challenge, `merge-tree`, required `architect` review) and
+       reaches `ready_to_merge`, proactively call `ask_user` (never ask in
+       plain text or silently leave finished branches parked behind an older
+       blanket hold) with the exact commit/PR head OID and merge/hold/review
+       options.
      - `auto` (explicit user opt-in): merge verified branches automatically via
        the single-writer path once all gates pass with zero unverified platform
        gaps, explicit holds, or unresolved conflicts; whenever a gap, hold, or
        decision exists, call `ask_user` instead of asking in plain text.
-   - **`manager_sweep`**: prefer event-driven wakeups (`notify_on_idle:
-     "always"` on every spawned worker) plus an optional quiet fallback sweep
-     via `save_session_automation` (`execution: "coordinator_subagent"` or a
-     30-60 minute fallback) instead of noisy 15-minute inline chat pings, or
-     leave `off` (default). Always enforce **zero noise**: if nothing is
-     actionable or changed, report nothing at all (no "nothing new" messages in
-     any session).
+   - **`manager_sweep`**: default to `off` and rely on event-driven wakeups
+     (`notify_on_idle: "always"` on every spawned worker). Keep timed
+     coordinator sweeps strictly opt-in (`30-60` minutes via
+     `save_session_automation` with `execution: "coordinator_subagent"`),
+     avoiding noisy 15-minute inline pings. Always enforce **zero noise**: if
+     nothing is actionable or changed, report nothing at all (no "nothing new"
+     messages in any session).
    - **`architect_automation`**: create a dedicated `architect` child via
      `create_session` (`kickoff.agent: "jongio-skills:architect"` with
-     `schedule` set, default hourly delta-only sweep) or leave off (`off`,
-     default). Enforce the same **zero noise** rule: when a sweep finds no new
-     gaps or missing live harnesses, report nothing at all.
+     `schedule` set, default hourly delta-only sweep that records the last
+     swept `<default>` SHA and short-circuits immediately when `HEAD` has not
+     moved) or leave off (`off`, default). Enforce the same **zero noise**
+     rule: when a sweep finds no new commits, gaps, or missing live harnesses,
+     report nothing at all.
    - **`worker_mode`**:
      - `autopilot` (default for autonomous Projects): passed explicitly as
        `kickoff.mode` on spawned `dev` workers so they execute cleanly without
@@ -85,10 +94,14 @@ standards. Idempotent: re-run anytime to inspect or update settings.
    - **`model_routing`** (optional, Project-local): inspect live available
      models and supported reasoning efforts from `create_session`'s tool schema
      at runtime (never hardcode model IDs) and let the user optionally pick
-     `{ model, reasoning_effort }` for **`worker`** (`dev` child sessions) and
+     `{ model, reasoning_effort }` for **`worker`** (`dev` child sessions),
+     **`merge_worker`** (single-writer integration merges), and
      **`architect`** (scheduled/review `architect` child), defaulting to
-     omitted (inherit host runtime defaults). Changed preferences apply to
-     future spawns, not already-running children.
+     omitted (inherit host runtime defaults). Warn when the coordinator uses
+     Auto/Fusion or a high-multiplier model that spawned child sessions inherit
+     it by default unless `model_routing_json` specifies an explicit lower-cost
+     model. Changed preferences apply to future spawns, not already-running
+     children.
    - **`session_board`**: open `session-progress` (`create-session-board-canvas`)
      on request only (default) or automatically during coordination. Whenever
      opening it for a Project, always pass an explicit scope:
@@ -115,16 +128,17 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      `manager_sweep`, `manager_automation_id`, `architect_automation`, `architect_session_id`,
      `architect_automation_id`, `max_parallel_workers`, `session_board`,
      `repos_json`, `ui_harnesses_json`, `model_routing_json`).
-     - `model_routing_json`: store only Project-local `worker` and `architect`
-       overrides (`{ model, reasoning_effort }`). Precedence: explicit user
-       request for the task > Project role preference > omit optional routing
-       fields. Always validate model and reasoning effort against the actual
-       spawning tool's live schema; drop unsupported reasoning effort
-       independently if the model is valid. If a saved preference is
-       unavailable on the host, omit it (inherit host defaults) and disclose
-       once; if an explicit user-requested model is unavailable, ask instead of
-       silently substituting. Never blindly retry a timed-out `create_session`
-       without reconciling existing sessions first.
+     - `model_routing_json`: store only Project-local `worker`,
+       `merge_worker`, and `architect` overrides (`{ model,
+       reasoning_effort }`). Precedence: explicit user request for the task >
+       Project role preference > omit optional routing fields. Always validate
+       model and reasoning effort against the actual spawning tool's live
+       schema; drop unsupported reasoning effort independently if the model is
+       valid. If a saved preference is unavailable on the host, omit it
+       (inherit host defaults) and disclose once; if an explicit
+       user-requested model is unavailable, ask instead of silently
+       substituting. Never blindly retry a timed-out `create_session` without
+       reconciling existing sessions first.
      - `resource_leases` / `resource_waitlist`: FIFO single-holder leases for
        shared local hardware or ports (emulators, simulators, devices); batch
        captures per slot and forbid cloning an active AVD image or running
@@ -138,16 +152,19 @@ standards. Idempotent: re-run anytime to inspect or update settings.
        primary: launch a new dedicated child session per independent queued
        item with `kickoff.agent: "jongio-skills:dev"`, `kickoff.mode` from
        `worker_mode` (`autopilot` default), `notify_on_idle: "always"`, and
-       validated `model_routing_json`. Because a Project primary runs outside
-       repo checkouts, inspect conflicts via
+       validated `model_routing_json` (`worker` for dev work, `merge_worker`
+       for integration merges). Because a Project primary runs outside repo
+       checkouts, inspect conflicts via
        `git -C <main_repo_path> merge-tree --write-tree` and execute
        `local-main` merges through one single-writer integration worker per
-       repo (or `<main_repo_path>` when unshared), requiring the repo's
-       preflight/test check to pass on the merged `<default>` commit **before**
-       pushing. Once all work from a worker (or integration worker) is verified
-       merged to `<default>` (and pushed if required) with clean `git status`,
-       no unmerged commits or assets, and no open questions or concerns, the
-       Project coordinator automatically archives that child via
+       repo (or `<main_repo_path>` when unshared). Before pushing a
+       `local-main` merge, the integration worker must run every required CI
+       check covering the touched paths on the merged `<default>` commit
+       (forbid skipping required test, size, or provenance suites via partial
+       flags before push). Once all work from a worker (or integration worker)
+       is verified merged to `<default>` (and pushed if required) with clean
+       `git status`, no unmerged commits or assets, and no open questions or
+       concerns, the Project coordinator automatically archives that child via
        `archive_session` and updates `project_queue` to `done`.
      - **Post-merge `BASE-ADVANCED:` coordination:** When a repo's base ref
        advances (`old_base_oid..new_base_oid` on `origin/<default>` in `pr`

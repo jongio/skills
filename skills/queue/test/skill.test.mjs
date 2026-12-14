@@ -53,6 +53,9 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "Never run queued tasks inline",
     "Immediately launch a new dedicated child session",
     "model_routing_json.worker",
+    "merge_worker",
+    "small-branch discipline",
+    "even in `autopilot`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

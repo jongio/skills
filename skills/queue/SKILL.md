@@ -50,9 +50,10 @@ spawning isolated sessions that collide on shared files.
      hardware (`resource_leases`, such as an emulator or device).
    - If the new item overlaps an active worker or earlier queued item, record
      `depends_on` so `manager` holds it for the next wave rather than running
-     both in parallel. Once an active worker already has a verified commit,
-     queue new follow-up items for the next wave instead of endlessly stretching
-     one mega-branch.
+     both in parallel. Enforce small-branch discipline: once an active worker
+     branch already has a committed deliverable or more than 2 post-kickoff
+     follow-up tweaks, spawn a fresh next-wave child for new queued items
+     instead of piling unrelated work onto the same branch.
    - Treat repo-declared parity rules (`AGENTS.md`, ADRs, sibling surfaces such
      as websites, screenshots, or shared docs) as standing scope. When multiple
      parallel items trigger the same shared sibling surface, automatically add
@@ -80,14 +81,19 @@ spawning isolated sessions that collide on shared files.
      item with `kickoff.agent: "jongio-skills:dev"` (for code work),
      `kickoff.mode` from `project_config.worker_mode` (`autopilot` default, or
      `plan` for plan-only requests), `notify_on_idle: "always"`, and the
-     configured `model_routing_json.worker` or explicit per-item model
-     preference (validated against `create_session`'s live schema; omit if
-     unavailable; never blindly retry a timed-out spawn without checking
-     existing sessions first), passing any active `project_findings` baseline
-     blockers and `resource_leases` rules. When held by file overlap or
-     capacity, keep the item `queued` with `depends_on` (preserving any
-     per-item model preference) so the coordinator launches its own dedicated
-     new child session as soon as the blocker clears.
+     configured `model_routing_json.worker` (or `merge_worker` for integration
+     merges, or explicit per-item model preference; validated against
+     `create_session`'s live schema; omit if unavailable; never blindly retry a
+     timed-out spawn without checking existing sessions first), passing any
+     active `project_findings` baseline blockers and `resource_leases` rules.
+     Remind every spawned worker that if it hits unanswered user, product, or
+     scope questions it must stop and call `ask_user` (presenting choices and
+     recommendations first) even in `autopilot`, and if a child handoff or plan
+     returns with open questions, surface them immediately via `ask_user` (or
+     `relay_session_input`) instead of treating the item as finished. When held
+     by file overlap or capacity, keep the item `queued` with `depends_on`
+     (preserving any per-item model preference) so the coordinator launches its
+     own dedicated new child session as soon as the blocker clears.
    - **Inside a child session (`dev`, `architect`) or external chat:** Do not
      spawn an uncoordinated side worktree or allocate a shared `Q-##` ID. Send
      a compact `QUEUE-ADD:` message via `send_session_message` to the

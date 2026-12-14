@@ -426,7 +426,7 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     ["queue:Q-01", "in_progress"],
     ["queue:Q-02", "pending"],
     ["queue:Q-04", "done"],
-    ["queue:Q-05", "in_progress"],
+    ["queue:Q-05", "ready_to_merge"],
   ]);
   assert.match(out.rows[0].description, /P1 · ux · example-org\/sample-app · ratchet/);
   assert.match(out.rows[0].description, /Surfaces: Header, Nav/);

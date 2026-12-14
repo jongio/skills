@@ -1,6 +1,6 @@
 import { emptyReferences, normalizeTargets, updateCi } from "./references.mjs";
 
-const statuses = new Set(["pending", "in_progress", "blocked", "done"]);
+const statuses = new Set(["pending", "in_progress", "ready_to_merge", "blocked", "done"]);
 const reportStatuses = new Set(["working", "blocked", "result_ready", "failed", "cancelled"]);
 const phases = new Set(["planning", "testing", "implementing", "reviewing", "delivery", "ci", "remediation", "awaiting_review", "awaiting_merge_approval", "merged", "cleanup_pending", "blocked"]);
 const clone = (value) => structuredClone(value);
