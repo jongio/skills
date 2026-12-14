@@ -417,6 +417,28 @@ test("readSessionSources projects project_queue rows and dependencies while excl
   assert.match(out.rows[3].description, /^ready to merge · P1 · feature · example-org\/sample-app/);
   assert.deepEqual(out.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
 
+  // Colliding ID between todos and project_queue preserves both records and rewrites queue dependency endpoints.
+  const mergedCollision = await readSessionSources({
+    workspacePath: dir,
+    rpc: {
+      plan: {
+        read: async () => ({ exists: false, content: null }),
+        readSqlTodosWithDependencies: async () => ({
+          rows: [{ id: "Q-01", title: "Done todo", status: "done" }],
+          dependencies: [],
+        }),
+      },
+    },
+  });
+  assert.deepEqual(mergedCollision.rows.map((r) => [r.id, r.status]), [
+    ["Q-01", "done"],
+    ["queue:Q-01", "in_progress"],
+    ["Q-02", "pending"],
+    ["Q-04", "done"],
+    ["Q-05", "in_progress"],
+  ]);
+  assert.deepEqual(mergedCollision.dependencies, [{ todoId: "Q-02", dependsOn: "queue:Q-01" }]);
+
   // Truncated (>2000 rows) or unreadable project_queue reads must fail closed rather than publishing partial live snapshots.
   const truncDir = mkdtempSync(join(tmpdir(), "board-queue-trunc-"));
   t.after(() => rmSync(truncDir, { recursive: true, force: true }));

@@ -143,27 +143,53 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
 
 export function mergeCanonicalTasks(todoRows = [], todoDeps = [], queueRows = [], queueDeps = []) {
   const rows = [];
-  const seenIds = new Set();
+  const todoIds = new Set();
   for (const row of Array.isArray(todoRows) ? todoRows : []) {
-    if (!row || typeof row.id !== "string" || !row.id || seenIds.has(row.id)) continue;
-    seenIds.add(row.id);
+    if (!row || typeof row.id !== "string" || !row.id || todoIds.has(row.id)) continue;
+    todoIds.add(row.id);
     rows.push(row);
   }
+
+  const allIds = new Set(todoIds);
+  const queueIdMap = new Map();
+  const allocateQueueId = (rawId) => {
+    if (!allIds.has(rawId)) return rawId;
+    let candidate = `queue:${rawId}`;
+    let suffix = 2;
+    while (allIds.has(candidate)) {
+      candidate = `queue-${suffix}:${rawId}`;
+      suffix += 1;
+    }
+    return candidate;
+  };
+
   for (const row of Array.isArray(queueRows) ? queueRows : []) {
-    if (!row || typeof row.id !== "string" || !row.id || seenIds.has(row.id)) continue;
-    seenIds.add(row.id);
-    rows.push(row);
+    if (!row || typeof row.id !== "string" || !row.id || queueIdMap.has(row.id)) continue;
+    const mappedId = allocateQueueId(row.id);
+    queueIdMap.set(row.id, mappedId);
+    allIds.add(mappedId);
+    rows.push(mappedId === row.id ? row : { ...row, id: mappedId });
   }
 
   const dependencies = [];
   const seenEdges = new Set();
-  for (const edge of [...(Array.isArray(todoDeps) ? todoDeps : []), ...(Array.isArray(queueDeps) ? queueDeps : [])]) {
-    if (!edge || typeof edge.todoId !== "string" || typeof edge.dependsOn !== "string") continue;
-    if (!edge.todoId || !edge.dependsOn) continue;
-    const key = `${edge.todoId}\0${edge.dependsOn}`;
-    if (seenEdges.has(key)) continue;
+  const addEdge = (todoId, dependsOn) => {
+    if (!todoId || !dependsOn) return;
+    const key = `${todoId}\0${dependsOn}`;
+    if (seenEdges.has(key)) return;
     seenEdges.add(key);
-    dependencies.push({ todoId: edge.todoId, dependsOn: edge.dependsOn });
+    dependencies.push({ todoId, dependsOn });
+  };
+
+  for (const edge of Array.isArray(todoDeps) ? todoDeps : []) {
+    if (!edge || typeof edge.todoId !== "string" || typeof edge.dependsOn !== "string") continue;
+    addEdge(edge.todoId, edge.dependsOn);
+  }
+  for (const edge of Array.isArray(queueDeps) ? queueDeps : []) {
+    if (!edge || typeof edge.todoId !== "string" || typeof edge.dependsOn !== "string") continue;
+    const mappedTodoId = queueIdMap.get(edge.todoId) ?? (todoIds.has(edge.todoId) ? `queue:${edge.todoId}` : edge.todoId);
+    const mappedDependsOn = queueIdMap.get(edge.dependsOn) ?? (todoIds.has(edge.dependsOn) ? `queue:${edge.dependsOn}` : edge.dependsOn);
+    addEdge(mappedTodoId, mappedDependsOn);
   }
   return { rows, dependencies };
 }
