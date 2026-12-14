@@ -19,6 +19,8 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
   function prune() {
     const cutoff = now() - ttlMs;
     for (const [callKey, entry] of activeCalls.entries()) {
+      // Never expire active subagent opens on a timer; keep them until completion/lifecycle cleanup.
+      if (typeof entry.agentId === "string" && entry.agentId.length > 0) continue;
       if (entry.at < cutoff) activeCalls.delete(callKey);
     }
   }
@@ -57,6 +59,21 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
         if (entry.key === key && entry.agentId === agentId) {
           activeCalls.delete(callKey);
           return;
+        }
+      }
+    },
+    observeEvent(event) {
+      if (!event || typeof event !== "object") return;
+      if (isRootCancellation(event)) {
+        activeCalls.clear();
+        return;
+      }
+      if (event.type === "subagent.completed" || event.type === "subagent.failed") {
+        const subId = event.agentId || event.data?.agentId;
+        if (typeof subId === "string" && subId) {
+          for (const [callKey, entry] of activeCalls.entries()) {
+            if (entry.agentId === subId) activeCalls.delete(callKey);
+          }
         }
       }
     },

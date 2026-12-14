@@ -159,6 +159,7 @@ if (lease) {
   const events = createProgressEventGate(handle);
   const unsubscribe = session.on((event) => {
     feedbackGate.observe(event);
+    canvasOpener.observeEvent(event);
     if (isProgressEvent(event)) events.push(event);
   });
   const initializing = (async () => {

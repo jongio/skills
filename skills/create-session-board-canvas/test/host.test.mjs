@@ -470,6 +470,8 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     { sessionId: "s1", agentId: "worker-9" },
     "s1",
   );
+  // Delayed subagent callback beyond ttlMs must NEVER expire and fall back to primary access.
+  time += 60000;
   assert.deepEqual(
     tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sub-panel" }, "s1"),
     { sessionId: "s1", instanceId: "sub-panel", agentId: "worker-9" },
