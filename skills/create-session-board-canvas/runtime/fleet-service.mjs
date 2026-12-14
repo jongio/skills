@@ -152,6 +152,14 @@ function normalizePendingPlan(raw) {
   };
 }
 
+function resolveProgressUpdatedAt(loc, prs) {
+  const candidates = [];
+  if (Number.isFinite(loc?.todosObservedAtMs)) candidates.push(loc.todosObservedAtMs);
+  const prMs = prs?.[0]?.headRefOid && Number.isFinite(prs[0].observedAtMs) ? prs[0].observedAtMs : null;
+  if (prMs != null) candidates.push(prMs);
+  return candidates.length > 0 ? Math.max(...candidates) : null;
+}
+
 function buildProgressFingerprint({ todos = [], headSha = "" }) {
   const todoSummary = todos.map((t) => `${t.id}:${t.status}`).sort().join(",");
   const hash = createHash("sha256").update(todoSummary).digest("hex").slice(0, 12);
@@ -366,6 +374,12 @@ function enrichPrList(catalogEntry, localEntry, prCache = {}) {
 
     const parts = catRepo ? catRepo.split("/") : [];
     const parsedNum = Number((url.match(/\/pull\/([1-9]\d*)/) || [])[1] || (matchesCatalog ? catNum : 0));
+    const observedAtMs =
+      cacheHeadMatches && Number.isFinite(cached?.checkedAt)
+        ? cached.checkedAt
+        : boardHeadMatches && Number.isFinite(boardObservedMs)
+          ? boardObservedMs
+          : null;
     return {
       url,
       deepLink: parts.length === 2 && parsedNum > 0 ? buildPullRequestDeepLink({ owner: parts[0], repo: parts[1], number: parsedNum }) : null,
@@ -373,6 +387,7 @@ function enrichPrList(catalogEntry, localEntry, prCache = {}) {
       title: String(title).trim(),
       state,
       headRefOid: selectedHead,
+      observedAtMs,
       ciStatus,
       ciPassed,
       ciTotal,
@@ -862,7 +877,8 @@ export function createFleetService({
           deepLink,
           restartDeepLink,
           updatedAt: String(cat.updated_at || loc?.updatedAt || new Date(now()).toISOString()),
-          progressUpdatedAt: loc?.updatedAt || cat.updated_at || null,
+          progressUpdatedAt: resolveProgressUpdatedAt(loc, prs),
+          progressIncomplete: Boolean(leafMetrics.truncated || loc?.todosIncomplete),
           progressFingerprint: buildProgressFingerprint({
             todos,
             headSha: prs[0]?.headRefOid || "",
@@ -961,7 +977,8 @@ export function createFleetService({
           deepLink: surface === "desktop" ? buildSessionDetailDeepLink(loc.id) : null,
           restartDeepLink: surface === "desktop" ? buildSessionRestartDeepLink(loc.id) : null,
           updatedAt: loc.updatedAt,
-          progressUpdatedAt: loc.updatedAt || null,
+          progressUpdatedAt: resolveProgressUpdatedAt(loc, prs),
+          progressIncomplete: Boolean(leafMetrics.truncated || loc.todosIncomplete),
           progressFingerprint: buildProgressFingerprint({
             todos,
             headSha: prs[0]?.headRefOid || "",

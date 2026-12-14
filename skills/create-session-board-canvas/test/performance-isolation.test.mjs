@@ -10,6 +10,7 @@ import { createLocalFleetCache, readLocalFleetSnapshot } from "../runtime/fleet-
 import { createFleetService } from "../runtime/fleet-service.mjs";
 import { createFleetWorkerClient } from "../runtime/fleet-worker-client.mjs";
 import { createProgressService } from "../runtime/progress.mjs";
+import { createRecoveryWatchdog } from "../runtime/watchdog.mjs";
 
 function makeTempCopilotHome(t) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "copilot-fleet-perf-")));
@@ -735,4 +736,150 @@ test("reopen awaiting slow service.refresh does not override a newer set_scope('
   stateUrl.search = new URL(panel.url).search;
   const finalState = await (await fetch(stateUrl)).json();
   assert.equal(finalState.activeScope, "session");
+});
+
+test("reader-to-watchdog ties retry freshness to successful SQLite task snapshots and ignores busy-read cached fingerprints", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const sessDir = join(home, "session-state", "fresh-worker-1");
+  mkdirSync(sessDir, { recursive: true });
+  const dbPath = join(sessDir, "session.db");
+
+  // Workspace metadata and events.jsonl have a FUTURE timestamp (T+10m), while initial SQLite snapshot is at T0.
+  const t0 = Date.parse("2026-11-15T12:00:00.000Z");
+  const tWorkspaceFuture = new Date(t0 + 600_000).toISOString();
+  writeFileSync(
+    join(sessDir, "workspace.yaml"),
+    `id: fresh-worker-1\nname: Fresh Worker\nupdated_at: ${tWorkspaceFuture}\n`,
+  );
+  writeFileSync(
+    join(sessDir, "events.jsonl"),
+    `${JSON.stringify({ type: "session.error", timestamp: new Date(t0 - 120_000).toISOString(), data: { message: "stream dropped" } })}\n`,
+  );
+
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE todo_deps (todo_id TEXT NOT NULL, depends_on TEXT NOT NULL);
+      INSERT INTO todos (id, title, status, updated_at) VALUES
+        ('t1', 'Task one', 'in_progress', '2026-11-15T12:00:00.000Z'),
+        ('t2', 'Task two', 'pending', '2026-11-15T12:00:00.000Z');
+    `);
+  } finally {
+    db.close();
+  }
+  utimesSync(dbPath, new Date(t0), new Date(t0));
+
+  let nowMs = t0 + 180_000;
+  let persisted = null;
+  const sharedStore = {
+    load: async (fb = null) => (persisted ? structuredClone(persisted) : fb),
+    save: async (next) => { persisted = structuredClone(next); },
+  };
+  const heldLocks = new Set();
+  const tryAcquire = async (key) => {
+    if (heldLocks.has(key)) return null;
+    heldLocks.add(key);
+    return { close: async () => { heldLocks.delete(key); } };
+  };
+  const dispatched = [];
+
+  const cacheA = createLocalFleetCache();
+  const cacheB = createLocalFleetCache();
+  const makeBoard = (label, cache) => {
+    const fleet = createFleetService({
+      hostSessionId: `host-${label}`,
+      now: () => nowMs,
+      acquireLeader: (suffix) => tryAcquire(suffix || `leader-${label}`),
+      createWatchdog: ({ isLeader, acquireSessionLease, acquireStoreLock }) =>
+        createRecoveryWatchdog({
+          store: sharedStore,
+          now: () => nowMs,
+          graceMs: 60_000,
+          baseBackoffMs: 10_000,
+          maxRetries: 2,
+          isLeader,
+          acquireSessionLease,
+          acquireStoreLock,
+          recoverSession: async (action) => { dispatched.push({ label, ...action }); },
+        }),
+      executeHostTool: async (name) => {
+        if (name === "list_sessions_and_chats") {
+          return [{ type: "session", id: "fresh-worker-1", name: "Fresh Worker", project_repo: "example-org/app-a", updated_at: tWorkspaceFuture }];
+        }
+        if (name === "get_sessions_status") {
+          return [{ id: "fresh-worker-1", activity: { status: "idle" }, mode: "autopilot", was_interrupted: true }];
+        }
+        return [];
+      },
+      workerClient: {
+        scan: async () => readLocalFleetSnapshot({ copilotHome: home, cache, sqliteTimeoutMs: 25 }),
+        stop: async () => {},
+        isRunning: () => false,
+      },
+    });
+    t.after(() => fleet.shutdown());
+    return fleet;
+  };
+
+  const boardA = makeBoard("standalone", cacheA);
+  const boardB = makeBoard("project", cacheB);
+  await boardA.setViewerActive("panel-a", true);
+  await boardB.setViewerActive("panel-b", true);
+  await boardA.setRecoveryPolicy("autopilot_only");
+
+  // 1. Both boards warm their caches at T0, then trip the 2-strike circuit breaker even though workspace.updated_at is T+10m!
+  for (let i = 0; i < 3; i += 1) {
+    nowMs += 60_000;
+    await boardA.refreshFleet();
+  }
+  assert.equal(persisted.entries["fresh-worker-1"].circuitOpen, true);
+  assert.equal(persisted.entries["fresh-worker-1"].attempts, 2);
+  const dispatchesAtTrip = dispatched.length;
+
+  // 2. Real SQLite task progress at T+1m (STILL earlier than workspace.updated_at T+10m!) MUST reset the breaker on boardA!
+  const t1 = t0 + 60_000;
+  const db2 = new DatabaseSync(dbPath);
+  try {
+    db2.exec(`UPDATE todos SET status = 'done', updated_at = '2026-11-15T12:01:00.000Z' WHERE id = 't1';`);
+  } finally {
+    db2.close();
+  }
+  utimesSync(dbPath, new Date(t1), new Date(t1));
+
+  nowMs += 60_000;
+  await boardA.refreshFleet();
+  assert.equal(dispatched.length, dispatchesAtTrip + 1, "real SQLite task progress must reset breaker despite future workspace.updated_at");
+  assert.equal(persisted.entries["fresh-worker-1"].attempts, 1);
+  assert.equal(persisted.entries["fresh-worker-1"].circuitOpen, false);
+
+  // Trip the breaker again on the T1 snapshot.
+  for (let i = 0; i < 2; i += 1) {
+    nowMs += 60_000;
+    await boardA.refreshFleet();
+  }
+  assert.equal(persisted.entries["fresh-worker-1"].circuitOpen, true);
+  assert.equal(persisted.entries["fresh-worker-1"].attempts, 2);
+  const dispatchesAfterSecondTrip = dispatched.length;
+
+  // 3. Now hold an EXCLUSIVE SQLite lock so boardB hits SQLITE_BUSY and falls back to its older T0 cached snapshot!
+  //    Even if workspace.yaml / events.jsonl advance further, boardB's busy read MUST be marked incomplete and NEVER reopen the breaker!
+  writeFileSync(
+    join(sessDir, "workspace.yaml"),
+    `id: fresh-worker-1\nname: Fresh Worker\nupdated_at: ${new Date(t0 + 1_200_000).toISOString()}\n`,
+  );
+  const locker = new DatabaseSync(dbPath);
+  try {
+    locker.exec("BEGIN EXCLUSIVE;");
+    nowMs += 60_000;
+    const busySnap = await boardB.refreshFleet();
+    const busySess = busySnap.sessions.find((s) => s.id === "fresh-worker-1");
+    assert.equal(busySess?.progressIncomplete, true);
+    assert.equal(dispatched.length, dispatchesAfterSecondTrip, "busy SQLite cached snapshot must never reopen tripped breaker");
+    assert.equal(persisted.entries["fresh-worker-1"].circuitOpen, true);
+    assert.equal(persisted.entries["fresh-worker-1"].attempts, 2);
+  } finally {
+    try { locker.exec("ROLLBACK;"); } catch {}
+    locker.close();
+  }
 });

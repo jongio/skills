@@ -248,6 +248,19 @@ function computeDbSignature(dbPath) {
   return `${dbStat.mtimeMs}:${dbStat.size}:${walPart}`;
 }
 
+function computeDbFreshnessMs(dbPath, todos = []) {
+  const dbStat = safeStat(dbPath);
+  const walStat = safeStat(`${dbPath}-wal`);
+  let maxMs = 0;
+  if (dbStat && Number.isFinite(dbStat.mtimeMs)) maxMs = Math.max(maxMs, dbStat.mtimeMs);
+  if (walStat && walStat.size > 0 && Number.isFinite(walStat.mtimeMs)) maxMs = Math.max(maxMs, walStat.mtimeMs);
+  for (const row of todos || []) {
+    const parsed = row?.updatedAt ? Date.parse(row.updatedAt) : NaN;
+    if (Number.isFinite(parsed)) maxMs = Math.max(maxMs, parsed);
+  }
+  return maxMs > 0 ? maxMs : null;
+}
+
 function createTailParserState({ truncatedStart = false } = {}) {
   return {
     truncatedStart: Boolean(truncatedStart),
@@ -526,6 +539,8 @@ export function readLocalFleetSnapshot({
     let todos = cached.todos || [];
     let dependencies = cached.dependencies || [];
     let todosTruncated = Boolean(cached.todosTruncated);
+    let todosObservedAtMs = Number.isFinite(cached.todosObservedAtMs) ? cached.todosObservedAtMs : null;
+    let todosIncomplete = Boolean(cached.todosIncomplete);
     let workflows = cached.workflows || [];
     let factories = cached.factories || [];
 
@@ -537,11 +552,15 @@ export function readLocalFleetSnapshot({
         todos = dbResult.todos;
         dependencies = dbResult.dependencies;
         todosTruncated = Boolean(dbResult.todosTruncated);
+        todosObservedAtMs = computeDbFreshnessMs(dbPath, todos);
+        todosIncomplete = todosTruncated;
         workflows = dbResult.workflows;
         factories = dbResult.factories;
         cached.todos = todos;
         cached.dependencies = dependencies;
         cached.todosTruncated = todosTruncated;
+        cached.todosObservedAtMs = todosObservedAtMs;
+        cached.todosIncomplete = todosIncomplete;
         cached.workflows = workflows;
         cached.factories = factories;
         // Only mark the cache current if no concurrent commit altered the DB or non-empty WAL during our read.
@@ -552,19 +571,27 @@ export function readLocalFleetSnapshot({
         todos = [];
         dependencies = [];
         todosTruncated = true;
+        todosIncomplete = true;
         cached.todos = todos;
         cached.dependencies = dependencies;
         cached.todosTruncated = true;
+        cached.todosIncomplete = true;
         cached.dbSignature = postSignature === preSignature ? postSignature : null;
       } else {
+        // Preserve last successful cached snapshot and freshness timestamp, while flagging this skipped read incomplete.
+        todosIncomplete = true;
         stats.sqliteBusySkips += 1;
       }
     } else if (!preSignature) {
       todos = [];
       dependencies = [];
       todosTruncated = false;
+      todosObservedAtMs = null;
+      todosIncomplete = false;
       workflows = [];
       factories = [];
+      cached.todosObservedAtMs = null;
+      cached.todosIncomplete = false;
       cached.dbSignature = null;
     }
 
@@ -714,6 +741,8 @@ export function readLocalFleetSnapshot({
       todos,
       dependencies,
       todosTruncated,
+      todosObservedAtMs,
+      todosIncomplete,
       workflows,
       factories,
       plan,

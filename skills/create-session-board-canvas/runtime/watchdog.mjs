@@ -474,7 +474,7 @@ export async function createRecoveryWatchdog({
       for (const session of sessions) {
         if (!session?.id || !isSafeKey(session.id)) continue;
         const observedMs = parseObservedMs(session);
-        const truncated = Boolean(session.taskProgress?.truncated);
+        const truncated = Boolean(session.progressIncomplete || session.taskProgress?.truncated);
         const prev = Object.hasOwn(state.entries, session.id)
           ? state.entries[session.id]
           : {
