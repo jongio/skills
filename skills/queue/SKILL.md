@@ -36,7 +36,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
 2. **Check overlap, cross-repo prerequisites, and small branches.**
    - Inspect active sessions (`get_sessions_status` when available) and
      `project_queue` for overlapping files, shared UI hubs, assets, or shared
-     devices. Record `depends_on` so colliding work waits for the next wave.
+     devices. Keep `predicted_surfaces` concrete to actual touched files/areas
+     (avoid whole-repo catch-all masks that starve unrelated queued items).
+     Record `depends_on` so colliding work waits for the next wave.
    - **Cross-repo discovery & automatic routing:** Within approved Project
      scope, discover missing upstream prerequisites across attached repos at
      intake and mid-task. Keep isolated worktrees and preserve explicit
@@ -62,9 +64,14 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      SQLite in Copilot; untracked `<git-common-dir>/project-state.json` on
      hosts without SQLite such as Codex; do not duplicate into `todos`). Open
      `session-progress` with `input: { scope: "fleet" }` only if configured.
-     Whenever capacity is open and no overlap exists (unless the user asked to
-     defer or requested a scenario-only preview), immediately launch a new
-     dedicated worktree child:
+     On every intake (including `QUEUE-ADD` batches from feedback/intake
+     sessions) and every worker completion, promote `blocked` rows whose
+     `depends_on` are all `done`/`cancelled` to `queued`, resume any parked
+     `owner_session_id` whose upstream merged, and immediately launch/drain
+     ready non-overlapping `queued` items up to `max_parallel_workers`
+     (priority, then oldest-first FIFO so earlier user feedback is never
+     starved) unless the user asked to defer or requested a scenario-only
+     preview:
      - In Copilot: read `project_config` before spawning and call
        `create_session` with `kickoff.agent` from `worker_agent`
        (`"jongio-skills:dev"` default for code work) whenever `create_session`

@@ -151,6 +151,18 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        (relaying child blockers before opening merge cards) and batch ready
        decisions into one `ask_user` call instead of firing serial prompts
        while children are running.
+     - **Continuous queue draining & unblock loop:** On every worker
+       completion, merge, cancellation, or `QUEUE-ADD` intake turn before going
+       idle: (1) promote every `blocked` item in `project_queue` whose
+       `depends_on` are all `done`/`cancelled` to `queued`; (2) if an unblocked
+       or `queued` item already has an idle `owner_session_id`, resume that
+       worker immediately with the merged base commit; (3) fill open slots up
+       to `max_parallel_workers` with ready non-overlapping `queued` items
+       ordered by priority then oldest-first (FIFO) so earlier user feedback
+       and intake batches are never starved by newer tasks; and (4) keep
+       `predicted_surfaces` concrete to actual touched files/areas (never use a
+       whole-repo catch-all mask unless truly editing the entire repo) and
+       auto-drain any held backlog the instant a blocking branch merges.
      - **Assertive auto-archiving (strict 3-part gate):** Archive a child
        session via `archive_session` **only** when all three hold: (1) all code
        and assets are verified merged to `<default>` (and pushed when required)

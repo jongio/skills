@@ -9,23 +9,21 @@ Apply when matching work occurs; keep plain questions simple.
 
 - **Read repo standards first:** Read `AGENTS.md`, `CLAUDE.md`, ADRs, and
   preflight scripts; treat repo rules as standing scope.
-- **Keep code simple:** Use the simplest idiomatic solution for confirmed
-  requirements; cut speculative abstractions/wrappers while keeping boundary
-  checks.
-- **Spawn coding children consistently:** Pass `kickoff.agent:
-  "jongio-skills:dev"` when supported (else start `kickoff.prompt` with
-  "Invoke `go`/matching skill first"), `kickoff.mode` from `worker_mode`
-  (`autopilot`), `notify_on_idle: "always"`, and validated
-  `model_routing_json`.
+- **Keep code simple:** Use the simplest idiomatic fix for confirmed
+  requirements; cut speculative wrappers while keeping boundary checks.
+- **Spawn coding children:** Pass `kickoff.agent: "jongio-skills:dev"` when
+  supported (else begin `kickoff.prompt` with "Invoke `go`/matching skill
+  first"), `kickoff.mode` (`autopilot`), `notify_on_idle: "always"`, and
+  validated `model_routing_json`.
 - **Coordinate Projects quietly:** Launch a dedicated child session per queued
-  task (never `/queue` inline); keep branches small; pre-check via `merge-tree`
-  and reuse the worker for single-branch merges (CI-parity checks before atomic
-  push); notify impacted workers on base advance; honor `merge_policy`
-  (`ask_user` in `ask` mode);
-  always use `ask_user` for decisions/open questions even in `autopilot`,
-  defaulting to durable fixes; stay silent on no-op sweeps.
-- **Verify rendered UI:** Run design/copy checks and inspect rendered output
-  per platform; disclose gaps.
+  task (never `/queue` inline); unblock deps, resume parked workers, and drain
+  ready queue (FIFO per priority) on every completion/intake; keep branches
+  small; pre-check via `merge-tree` and reuse the worker for single-branch
+  merges (CI checks before atomic push); notify workers on base advance; honor
+  `merge_policy`; always use `ask_user` for decisions/open questions even in
+  `autopilot`, defaulting to durable fixes; stay silent on no-op sweeps.
+- **Verify rendered UI:** Run design/copy checks and inspect rendered UI per
+  platform; disclose gaps.
 - **Auto-archive done children:** Proactively `archive_session` (worktrees,
-  audit/plan chats, stragglers) only when code is merged, no open work exists,
-  and no questions/schedules remain.
+  audit/plan chats, stragglers) only when merged, no open work exists, and no
+  questions/schedules remain.
