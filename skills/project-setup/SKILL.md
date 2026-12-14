@@ -151,10 +151,18 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        (relaying child blockers before opening merge cards) and batch ready
        decisions into one `ask_user` call instead of firing serial prompts
        while children are running.
-     - After verifying a worker's (or batch merge session's) commits are merged
-       to `<default>` (and pushed when required) with clean `git status` and no
-       open questions, automatically archive that child via `archive_session`
-       and mark its queue row `done`.
+     - **Assertive auto-archiving (code + read-only children):** Do not leave
+       finished sessions sitting idle. Immediately call `archive_session` in
+       the same turn as marking a queue row `done` (and sweep any older `done`
+       stragglers seen in `get_sessions_status`) for:
+       1. Any coding or batch-merge worktree whose commits are verified merged
+          to `<default>` (and pushed when required) with clean `git status`, no
+          unmerged assets, no open questions, and no attached automation.
+       2. Any read-only audit, planning, or research child once its findings
+          are received/recorded (or follow-ups queued) with no open questions
+          and no attached automation.
+       Keep only active, blocked, uncertain, scheduled, or explicitly ongoing
+       interactive sessions unarchived.
    - Reconcile managed automations idempotently using persisted IDs
      (`manager_automation_id`, `architect_session_id`,
      `architect_automation_id`): reuse or update via `save_session_automation`
