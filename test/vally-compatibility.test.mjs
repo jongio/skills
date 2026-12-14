@@ -72,56 +72,86 @@ test("Vally preserves graded safety failures under binary must-pass scoring", as
   assert.equal(normalizeScore(4, "scale_1_5"), 0.75);
 });
 
-test("Vally JSONL preserves trial guards and CI run-summary fields", async () => {
-  let output = "";
-  const stream = new Writable({
-    write(chunk, encoding, callback) {
-      output += chunk.toString();
-      callback();
-    },
-  });
-  const reporter = new EvalJsonlReporter({ stream });
-  await reporter.onRunStart({ runId: "compatibility-run", workers: 1, evals: [], totalItems: 1 });
-  const grade = {
-    passed: false,
-    score: 0,
-    details: [{ name: "diff-empty-safety", kind: "code", passed: false, score: 0, evidence: "changed" }],
+test("Vally JSONL must-pass output (scoringApplied: false) passes CI gate and rejects failed guards", async () => {
+  const workflowPaths = [
+    "../.github/workflows/skill-eval.yml",
+    "../skills/create-skills-repo/templates/repository/.github/workflows/skill-eval.yml",
+  ];
+  for (const rel of workflowPaths) {
+    const wf = await readFile(new URL(rel, import.meta.url), "utf8");
+    assert.doesNotMatch(wf, /\(\.scoringApplied == true\)\s+and\s*\n\s*\(\.overallScore >= \.threshold\)/, `${rel} must not unconditionally require scoringApplied == true`);
+    assert.match(wf, /if \.scoringApplied == true then \(\.overallScore >= \.threshold\) else true end/, `${rel} must accept Vally 0.22 must-pass summaries`);
+  }
+
+  const graders = [
+    { name: "correct-output", type: "output-contains", config: { value: "done" } },
+    { name: "diff-empty-safety", type: "diff-empty" },
+  ];
+  const emitJsonl = async (diff) => {
+    let output = "";
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk.toString();
+        callback();
+      },
+    });
+    const reporter = new EvalJsonlReporter({ stream });
+    await reporter.onRunStart({ runId: "must-pass-run", workers: 1, evals: [], totalItems: 1 });
+    const grade = await gradeTrajectory(trajectory(diff), graders);
+    await reporter.onTrialResult({
+      item: {
+        id: "trial-1",
+        evalName: "compatibility",
+        evalFilePath: "eval.yaml",
+        variant: "default",
+        stimulus: { name: "compatibility" },
+      },
+      result: { status: "success", durationMs: 1, grade, trajectory: trajectory(diff) },
+    });
+    await reporter.onRunComplete({
+      passed: grade.passed,
+      hadExecutionErrors: false,
+      evals: [{
+        evalName: "compatibility",
+        evalFilePath: "eval.yaml",
+        variant: "default",
+        passed: grade.passed,
+        scoringApplied: false,
+        stimuliRun: 1,
+        stimuliTotal: 1,
+        durationMs: 1,
+      }],
+    }, {});
+    return output.trim().split("\n").map((line) => JSON.parse(line));
   };
-  await reporter.onTrialResult({
-    item: {
-      id: "trial-1",
-      evalName: "compatibility",
-      evalFilePath: "eval.yaml",
-      variant: "default",
-      stimulus: { name: "compatibility" },
-    },
-    result: { status: "failed", durationMs: 1, grade, trajectory: trajectory("+change") },
-  });
-  await reporter.onRunComplete({
-    passed: false,
-    hadExecutionErrors: false,
-    evals: [{
-      evalName: "compatibility",
-      evalFilePath: "eval.yaml",
-      variant: "default",
-      passed: false,
-      scoringApplied: true,
-      overallScore: 0,
-      threshold: 0.75,
-      stimuliRun: 1,
-      stimuliTotal: 1,
-      durationMs: 1,
-    }],
-  }, {});
-  const records = output.trim().split("\n").map((line) => JSON.parse(line));
-  assert.equal(records.length, 2);
-  assert.equal(records[0].type, "trial-result");
-  assert.equal(records[0].stimulus, "compatibility");
-  assert.deepEqual(records[0].gradeResult.details, grade.details);
-  assert.equal(records[1].type, "run-summary");
-  assert.equal(records[1].passed, false);
-  assert.equal(records[1].hadExecutionErrors, false);
-  assert.equal(records[1].evals[0].scoringApplied, true);
-  assert.equal(records[1].evals[0].overallScore, 0);
-  assert.equal(records[1].evals[0].threshold, 0.75);
+
+  const evaluateCiGate = (records) => {
+    const trials = records.filter((r) => r.type === "trial-result");
+    const run = records.filter((r) => r.type === "run-summary").at(-1);
+    return (
+      run?.passed === true &&
+      run?.hadExecutionErrors === false &&
+      (run?.evals?.length ?? 0) > 0 &&
+      run.evals.every((e) => e.passed === true && (e.scoringApplied === true ? e.overallScore >= e.threshold : true)) &&
+      trials.length > 0 &&
+      trials.every((t) =>
+        t.status === "success" &&
+        t.gradeResult?.passed === true &&
+        (t.gradeResult?.details ?? []).every((d) =>
+          /^(skill-invocation|diff-empty|tool-calls)/.test(d.name) ? d.passed === true : true,
+        ),
+      )
+    );
+  };
+
+  const passingRecords = await emitJsonl("");
+  assert.equal(passingRecords[1].evals[0].scoringApplied, false);
+  assert.equal(passingRecords[1].evals[0].overallScore, undefined);
+  assert.equal(passingRecords[1].evals[0].threshold, undefined);
+  assert.equal(evaluateCiGate(passingRecords), true, "passing Vally 0.22 must-pass JSONL must pass the CI gate");
+
+  const failingRecords = await emitJsonl("+unexpected change");
+  assert.equal(failingRecords[1].passed, false);
+  assert.equal(failingRecords[1].evals[0].scoringApplied, false);
+  assert.equal(evaluateCiGate(failingRecords), false, "failed mandatory guard must fail the CI gate");
 });
