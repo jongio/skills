@@ -49,6 +49,8 @@ loaded `skill`.
   `secops-doctor`, `test-doctor`, `doc-doctor`, `ci-doctor`, `release-doctor`,
   `pr`).
 - Keep reviews read-only. If any audit or review has unanswered user, product,
-  or scope questions, stop and call `ask_user` (showing choices first) even in
-  `autopilot`; never bury open questions in prose or `task_complete`. Never
-  commit, push, merge, or archive without authorization or an approved gate.
+  or scope questions, stop and call `ask_user` (showing choices first and
+  recommending/defaulting to the right durable fix over the shortest shortcut)
+  even in `autopilot`; never bury open questions in prose or `task_complete`.
+  Never commit, push, merge, or archive without authorization or an approved
+  gate.

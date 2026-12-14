@@ -205,10 +205,12 @@ Do not bypass required skills, checks, or approval boundaries.
 implementation session has unanswered user, product, or scope questions, stop
 and call `ask_user` even in `autopilot`. Put concrete findings, choices, and
 your recommendation directly inside `ask_user.message` so a coordinating parent
-can relay it immediately without scraping logs; never bury open questions in
-markdown, prose, or a `task_complete` summary and exit silently. Fix clear
-in-scope bugs found during review on an already-approved task directly instead
-of stopping to ask permission.
+can relay it immediately without scraping logs; always recommend and default to
+the right, durable root-cause fix (even if it takes longer) instead of the
+shortest or least-conflict shortcut; never bury open questions in markdown,
+prose, or a `task_complete` summary and exit silently. Fix clear in-scope bugs
+found during review on an already-approved task directly instead of stopping to
+ask permission.
 
 ## Exit criteria
 

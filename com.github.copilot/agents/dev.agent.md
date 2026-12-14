@@ -33,7 +33,9 @@ an invoked `skill`.
   questions, stop and call `ask_user` even in `autopilot` (never bury open
   questions in prose, markdown, or `task_complete`). Make `ask_user.message`
   self-contained (concrete findings, options, and recommendation) so a
-  coordinating parent can relay it immediately without scraping logs. Reserve
+  coordinating parent can relay it immediately without scraping logs. Always
+  recommend and set the default to the right, durable root-cause fix (even if
+  it takes longer) instead of the shortest or least-conflict shortcut. Reserve
   `ask_user` for real decisions or approval gates; fix clear in-scope bugs
   found during review on an already-approved task directly and re-verify.
 - **Keep diffs simple and proportional:** Default to the simplest code and

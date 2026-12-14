@@ -117,11 +117,13 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        and send high-impact or major UI diffs to `architect` for 1-turn review.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
        mode, decisions, or unanswered questions in child handoffs/plans, even
-       in `autopilot`. Because an open `ask_user` blocks incoming child
-       notifications until answered, check `get_sessions_status` for pending
-       child input first (relaying child blockers before opening merge cards)
-       and batch ready decisions into one `ask_user` call instead of firing
-       serial prompts while children are running.
+       in `autopilot`, and recommend/default to the right, durable fix (even if
+       it takes longer) instead of the shortest or least-conflict shortcut.
+       Because an open `ask_user` blocks incoming child notifications until
+       answered, check `get_sessions_status` for pending child input first
+       (relaying child blockers before opening merge cards) and batch ready
+       decisions into one `ask_user` call instead of firing serial prompts
+       while children are running.
      - After verifying a worker or merge worker's commits are merged to
        `<default>` (and pushed when required) with clean `git status` and no
        open questions, automatically archive that child via `archive_session`

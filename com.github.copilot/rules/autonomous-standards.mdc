@@ -9,9 +9,9 @@ Apply when matching work occurs; keep plain questions simple.
 
 - **Read repo standards first:** Read `AGENTS.md`, `CLAUDE.md`, ADRs, and
   preflight scripts; treat repo rules as standing scope.
-- **Keep code simple:** Build the simplest idiomatic solution for confirmed
-  requirements; cut speculative abstractions, unused options, and wrappers
-  while keeping real boundary checks.
+- **Keep code simple:** Use the simplest idiomatic solution for confirmed
+  requirements; cut speculative abstractions/wrappers while keeping boundary
+  checks.
 - **Spawn coding children consistently:** Pass `kickoff.agent:
   "jongio-skills:dev"` (honoring overrides), `kickoff.mode` from `worker_mode`
   (`autopilot` default), `notify_on_idle: "always"`, and validated
@@ -20,11 +20,11 @@ Apply when matching work occurs; keep plain questions simple.
   task (never `/queue` inline); keep branches small; pre-check merges via
   `merge-tree` and pass CI-parity checks on merged `<default>` before push;
   notify impacted workers on base advance (rebase only for conflicts); honor
-  `merge_policy` (`ask_user` for merges in `ask` mode); always use `ask_user`
-  for decisions/open questions even in `autopilot`; stay silent on no-op
-  sweeps.
+  `merge_policy` (`ask_user` in `ask` mode); always use `ask_user` for
+  decisions/open questions even in `autopilot`, defaulting to the right durable
+  fix over shortcuts; stay silent on no-op sweeps.
 - **Verify rendered UI:** Run design/copy checks and visually verify rendered
-  output per declared platform; disclose gaps honestly.
+  output per declared platform; disclose gaps.
 - **Auto-archive verified merges:** Archive completed children (including merge
   workers) via `archive_session` once merged/pushed cleanly; retain uncertain
   work.
