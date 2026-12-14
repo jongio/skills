@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createProgressService } from "./progress.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "./canvas.mjs";
 import { createCanvasRuntime } from "./canvas-kit/server.mjs";
-import { userStore, workspaceStore, sessionStore } from "./canvas-kit/storage.mjs";
+import { workspaceStore, sessionStore } from "./canvas-kit/storage.mjs";
 import { validate } from "./canvas-kit/validate.mjs";
 import { createFleetService } from "./fleet-service.mjs";
 import { createFleetWorkerClient } from "./fleet-worker-client.mjs";
@@ -182,7 +182,7 @@ if (lease) {
       workerClient,
       createWatchdog: async () =>
         createRecoveryWatchdog({
-          store: userStore("session-progress", "fleet-recovery.json"),
+          store: sessionStore(session.sessionId, "session-progress", "fleet-recovery.json"),
           recoverSession: async ({ sessionId: targetId, prompt }) => {
             const toolResult = await session.rpc.tools.execute({
               name: "send_session_message",

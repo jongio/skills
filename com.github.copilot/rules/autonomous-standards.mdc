@@ -20,10 +20,11 @@ Apply when matching work occurs; keep plain questions simple.
   task (never `/queue` inline); keep branches small; pre-check merges via
   `merge-tree` and pass CI-parity checks on merged `<default>` before push;
   notify impacted workers on base advance (rebase only for conflicts); honor
-  `merge_policy`; always use `ask_user` for decisions, merges, or open
-  questions even in `autopilot`; stay silent on no-op sweeps.
+  `merge_policy` (`ask_user` for merges in `ask` mode); always use `ask_user`
+  for decisions/open questions even in `autopilot`; stay silent on no-op
+  sweeps.
 - **Verify rendered UI:** Run design/copy checks and visually verify rendered
   output per declared platform; disclose gaps honestly.
 - **Auto-archive verified merges:** Archive completed children (including merge
-  workers) via `archive_session` once merged/pushed with clean `git status`;
-  retain uncertain work.
+  workers) via `archive_session` once merged/pushed cleanly; retain uncertain
+  work.

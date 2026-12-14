@@ -109,9 +109,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `<default>` (and pushed when required) with clean `git status` and no
        open questions, automatically archive that child via `archive_session`
        and mark its queue row `done`.
-   - Reconcile approved automations idempotently via `save_session_automation`
-     (only when enabled; disclose host-only features as unavailable on plain
-     CLI/Codex). Ask separately before editing any tracked repo file.
+   - Reconcile managed automations idempotently using persisted IDs
+     (`manager_automation_id`, `architect_session_id`,
+     `architect_automation_id`): reuse or update via `save_session_automation`
+     when enabled, and explicitly call `save_session_automation(clear: true)`
+     when a re-run confirms switching `manager_sweep` or
+     `architect_automation` to `off` (disclose host-only features as
+     unavailable on plain CLI/Codex). Ask separately before editing any tracked
+     repo file.
 
 4. **Print a compact config summary** (repos, delivery/push/merge/worker mode,
    model routing, automations, concurrency, discovered standards, and any UI

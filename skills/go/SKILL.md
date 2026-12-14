@@ -164,9 +164,11 @@ stop and say which step and why.
    silently), skip GitHub PR creation after `READY` passes while still invoking
    `pr` with publication disabled so `doc-doctor`, any required `ready`
    refresh, and verified staging/commit still run on this worktree branch; then
-   hand off cleanly to `manager` (or merge into the local default branch only
-   with explicit authorization and single-writer discipline, honoring the
-   configured push policy).
+   hand off cleanly to the coordinating Project primary (passing the verified
+   base/head commit OID and `READY` evidence for single-writer local merge, or
+   merge into the local default branch directly only with explicit user
+   authorization and single-writer discipline, honoring the configured push
+   policy).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.
@@ -212,6 +214,6 @@ completed, and no actionable findings remain. In approval mode, report
 "awaiting merge approval; not merged" until confirmation arrives. When
 publishing is not allowed or possible, report "not published" with the reason
 and `pr`'s local result. In explicit `--delivery=local-main` mode, distinguish
-"committed on worktree and handed off to `manager` (not merged locally)" from a
-verified local merge into the default branch (reporting whether `origin` was
-pushed or kept local).
+"committed on worktree and handed off to the Project coordinator (not merged
+locally)" from a verified local merge into the default branch (reporting
+whether `origin` was pushed or kept local).
