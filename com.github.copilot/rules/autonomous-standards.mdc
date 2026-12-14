@@ -12,11 +12,18 @@ questions and explanations free of extra ceremony.
   applicable repository instructions (`AGENTS.md`, `CLAUDE.md`, linked design
   specs, architecture decisions, and preflight or audit scripts) and honor the
   surfaces and invariants the repository declares.
-- **Propagate `dev` to coding child sessions:** When spawning a coding or
-  implementation child session (`create_session`, `open_issue_session`, or
-  `open_pr_session`), pass `kickoff.agent: "jongio-skills:dev"` (or the
-  repository's configured `dev` agent) when available, while preserving any
-  explicit agent choice from the user.
+- **Propagate `dev` and worker mode on spawn:** When spawning a coding child
+  session (`create_session`, `open_issue_session`, or `open_pr_session`), pass
+  `kickoff.agent: "jongio-skills:dev"` (preserving explicit user overrides),
+  `kickoff.mode` from `project_config.worker_mode` (`autopilot` default in
+  coordinated Projects), and `notify_on_idle: "always"`.
+- **Coordinate Persistent Projects quietly:** Treat repo rules as standing
+  scope, serialize shared devices/ports via `resource_leases`, log verified
+  base-branch failures once (`project_findings`), cap per-worker branch scope,
+  run Completion Challenge + selective `architect` `REVIEW-REQ:` + cross-repo
+  `git -C <main_repo_path> merge-tree --write-tree` / single-writer merging,
+  and report nothing on no-op sweeps (never post "nothing new" noise in any
+  session).
 - **Verify rendered UI and disclose gaps:** For user-facing UI, layout, icon,
   theme, or visual-asset changes, run the repository's design or copy checks,
   inspect affected rendered output when feasible, and explicitly disclose any

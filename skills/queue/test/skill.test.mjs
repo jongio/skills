@@ -46,6 +46,10 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "one-time exception",
     'input: { scope: "fleet" }',
     "single canonical source of truth",
+    "ready_to_merge",
+    "resource_leases",
+    'kickoff.agent: "jongio-skills:dev"',
+    'notify_on_idle: "always"',
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

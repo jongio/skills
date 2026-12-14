@@ -391,6 +391,7 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     ins.run("Q-02", "Follow-up parity", "bug", "P1", "example-org/sample-app", '["Site"]', 0, "queued", '["Q-01","Q-03"]');
     ins.run("Q-03", "Dropped option", "bug", "P2", "example-org/sample-app", "[]", 0, "cancelled", "[]");
     ins.run("Q-04", "Completed check", "ratchet", "P1", "example-org/sample-app", "[]", 1, "done", "[]");
+    ins.run("Q-05", "Verified branch", "feature", "P1", "example-org/sample-app", "[]", 0, "ready_to_merge", "[]");
   } finally {
     db.close();
   }
@@ -409,9 +410,11 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     ["Q-01", "in_progress"],
     ["Q-02", "pending"],
     ["Q-04", "done"],
+    ["Q-05", "in_progress"],
   ]);
   assert.match(out.rows[0].description, /P1 · ux · example-org\/sample-app · ratchet/);
   assert.match(out.rows[0].description, /Surfaces: Header, Nav/);
+  assert.match(out.rows[3].description, /^ready to merge · P1 · feature · example-org\/sample-app/);
   assert.deepEqual(out.dependencies, [{ todoId: "Q-02", dependsOn: "Q-01" }]);
 
   // Truncated (>2000 rows) or unreadable project_queue reads must fail closed rather than publishing partial live snapshots.

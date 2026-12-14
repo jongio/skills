@@ -7,6 +7,11 @@ const STATUS_MAP = Object.freeze({
   in_progress: "in_progress",
   active: "in_progress",
   running: "in_progress",
+  ready_to_merge: "in_progress",
+  ready_for_merge: "in_progress",
+  awaiting_merge: "in_progress",
+  review: "in_progress",
+  in_review: "in_progress",
   blocked: "blocked",
   waiting: "blocked",
   done: "done",
@@ -15,6 +20,14 @@ const STATUS_MAP = Object.freeze({
   cancelled: null,
   canceled: null,
   dropped: null,
+});
+
+const STAGE_LABELS = Object.freeze({
+  ready_to_merge: "ready to merge",
+  ready_for_merge: "ready to merge",
+  awaiting_merge: "awaiting merge",
+  review: "in review",
+  in_review: "in review",
 });
 
 function parseStringList(raw) {
@@ -38,7 +51,10 @@ function parseStringList(raw) {
 
 function buildQueueDescription(row) {
   const explicit = typeof row.description === "string" ? row.description.trim() : "";
+  const rawStatus = String(row.status ?? "").trim().toLowerCase();
+  const stageLabel = Object.hasOwn(STAGE_LABELS, rawStatus) ? STAGE_LABELS[rawStatus] : "";
   const tags = [
+    stageLabel,
     row.priority ? String(row.priority).trim() : "",
     row.kind ? String(row.kind).trim() : "",
     row.target_repo ? String(row.target_repo).trim() : "",

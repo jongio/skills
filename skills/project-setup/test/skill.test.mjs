@@ -51,6 +51,11 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "kickoff.mode",
     'input: { scope: "fleet" }',
     "single canonical task source",
+    "resource_leases",
+    "project_findings",
+    'notify_on_idle: "always"',
+    "zero noise",
+    "report nothing at all",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

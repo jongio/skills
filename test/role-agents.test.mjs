@@ -46,6 +46,11 @@ const ROLE_AGENTS = [
       "standing scope",
       "downstream item",
       'input: { scope: "fleet" }',
+      "ready_to_merge",
+      "resource_leases",
+      "project_findings",
+      'notify_on_idle: "always"',
+      "Zero noise",
     ],
   },
   {
@@ -53,6 +58,8 @@ const ROLE_AGENTS = [
     requiredPhrases: [
       "What, Why, and Quality Bar",
       "Report deltas only",
+      "zero noise",
+      "report nothing at all",
       "REVIEW-REQ:",
       "REVIEW-OK:",
       "REVIEW-CHANGES:",

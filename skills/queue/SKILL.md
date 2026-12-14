@@ -38,15 +38,21 @@ spawning isolated sessions that collide on shared files.
    - `ratchet`: `true` when the user caught a recurring standard, copy,
      layout, parity, or architecture violation that should also add a
      permanent deterministic repo lint or test check; otherwise `false`
-   - `status`: `queued` (or `blocked` when waiting on an overlapping item)
+   - `status`: `queued`, `in_progress`, `ready_to_merge` (committed and
+     verified on a worker branch, awaiting merge), `blocked`, `done` (merged),
+     or `cancelled`; track `owner_session_id` and `local_commit` once assigned
+     or committed
 
 2. **Check live overlap before placement.**
    - When host session status tools (`get_sessions_status`) and `project_queue`
      are available, inspect active sessions and queued items for overlapping
-     files, shared UI hubs, schemas, or binary assets.
+     files, shared UI hubs, schemas, binary assets, or single-holder shared
+     hardware (`resource_leases`, such as an emulator or device).
    - If the new item overlaps an active worker or earlier queued item, record
      `depends_on` so `manager` holds it for the next wave rather than running
-     both in parallel.
+     both in parallel. Once an active worker already has a verified commit,
+     queue new follow-up items for the next wave instead of endlessly stretching
+     one mega-branch.
    - Treat repo-declared parity rules (`AGENTS.md`, ADRs, sibling surfaces such
      as websites, screenshots, or shared docs) as standing scope. When multiple
      parallel items trigger the same shared sibling surface, automatically add
@@ -63,8 +69,12 @@ spawning isolated sessions that collide on shared files.
      with explicit `input: { scope: "fleet" }` (or `"inbox"`).
      If the repository explicitly maintains a configured JSON backlog, note or
      sync it only within repository rules. If a capacity slot is open, no
-     overlap exists, and the user asked to start immediately, let `manager`
-     dispatch it; otherwise keep it queued in wave order.
+     overlap exists, and the user asked to start immediately, spawn a coding
+     worker with `kickoff.agent: "jongio-skills:dev"`, `kickoff.mode` from
+     `project_config.worker_mode` (`autopilot` default), and
+     `notify_on_idle: "always"` (passing any active `project_findings` baseline
+     blockers and `resource_leases` rules); otherwise keep it queued in wave
+     order.
    - **Inside a child session (`dev`, `architect`) or external chat:** Do not
      spawn an uncoordinated side worktree or allocate a shared `Q-##` ID. Send
      a compact `QUEUE-ADD:` message via `send_session_message` to the

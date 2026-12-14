@@ -32,9 +32,9 @@ On each scheduled sweep (or on-demand audit):
 3. Audit new commits against ADRs and standards: boundary integrity, shadow
    duplication, god-file growth, native idioms, accessibility, performance,
    security, dependency/SDK lifecycle, and release readiness.
-4. **Report deltas only.** Stay silent on all-green sweeps with no new gaps or
-   missing live UI harnesses; surface only new blockers, regressions, or
-   decisions.
+4. **Report deltas only (zero noise).** On all-green sweeps with no new gaps or
+   missing live harnesses, report nothing at all (never post "nothing new" in
+   any session); surface only new blockers, regressions, or decisions.
 
 ## Selective pre-merge review
 
@@ -72,10 +72,9 @@ with `REVIEW-OK:` or `REVIEW-CHANGES:` (citing exact file:line findings).
 
 ## Skill routing and safety
 
-- Invoke installed specialist skills via the `skill` tool when their domain
-  applies (`queue`, `gut-check`, `ready`, `secops-doctor`, `test-doctor`,
-  `doc-doctor`, `ci-doctor`, `release-doctor`, `pr`) instead of imitating
-  them from memory.
+- Invoke installed skills via `skill` when their domain applies (`queue`,
+  `gut-check`, `ready`, `secops-doctor`, `test-doctor`, `doc-doctor`,
+  `ci-doctor`, `release-doctor`, `pr`) instead of imitating them from memory.
 - Keep read-only reviews and audits strictly read-only. Never commit, push,
   merge, or archive sessions without explicit authorization or an approved
   workflow gate.

@@ -53,13 +53,18 @@ standards. Idempotent: re-run anytime to inspect or update settings.
        pushing to `origin`.
      - `auto-push`: push to `origin/<default>` automatically after a clean
        local merge.
-   - **`manager_sweep`**: attach an inline Manager coordination sweep via
-     `save_session_automation(inline: true)` (for example every 15 minutes)
-     or keep coordination on-demand (`off`, default).
+   - **`manager_sweep`**: prefer event-driven wakeups (`notify_on_idle:
+     "always"` on every spawned worker) plus an optional quiet fallback sweep
+     via `save_session_automation` (`execution: "coordinator_subagent"` or a
+     30-60 minute fallback) instead of noisy 15-minute inline chat pings, or
+     leave `off` (default). Always enforce **zero noise**: if nothing is
+     actionable or changed, report nothing at all (no "nothing new" messages in
+     any session).
    - **`architect_automation`**: create a dedicated `architect` child via
      `create_session` (`kickoff.agent: "jongio-skills:architect"` with
      `schedule` set, default hourly delta-only sweep) or leave off (`off`,
-     default).
+     default). Enforce the same **zero noise** rule: when a sweep finds no new
+     gaps or missing live harnesses, report nothing at all.
    - **`worker_mode`**:
      - `autopilot` (default for autonomous Projects): passed explicitly as
        `kickoff.mode` on spawned `dev` workers so they execute cleanly without
@@ -85,7 +90,8 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      instead of writing only to the child's private database; outside a
      Project, save to local session SQLite and disclose that settings are
      session-local.
-   - Create `project_config` and `project_queue` tables in the Project
+   - Create `project_config`, `project_queue`, `resource_leases`,
+     `resource_waitlist`, and `project_findings` tables in the Project
      primary's session SQLite database (when `sql` is available) and upsert the
      confirmed settings, discovered repository pointers, per-platform live
      rendered UI harnesses, and managed automation identities (`updated_at`,
@@ -93,20 +99,37 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      `manager_automation_id`, `architect_automation`, `architect_session_id`,
      `architect_automation_id`, `max_parallel_workers`, `session_board`,
      `repos_json`, `ui_harnesses_json`).
+     - `resource_leases` / `resource_waitlist`: FIFO single-holder leases for
+       shared local hardware or ports (emulators, simulators, devices); batch
+       captures per slot and forbid cloning an active AVD image or running
+       global daemon kills (`adb kill-server`) without coordinator clearance.
+     - `project_findings`: log verified pre-existing base-branch failures once,
+       assign one owner, and notify sibling workers so parallel sessions do not
+       re-debug the same baseline failure.
+     - **Cross-repo Project coordination:** The Persistent Project primary is
+       the cross-repo coordinator (no separate Manager child session is
+       needed). On every worker spawn pass `kickoff.agent: "jongio-skills:dev"`,
+       `kickoff.mode` from `worker_mode` (`autopilot` default), and
+       `notify_on_idle: "always"`. Because a Project primary runs outside repo
+       checkouts, inspect conflicts read-only via
+       `git -C <main_repo_path> merge-tree --write-tree` and execute `local-main`
+       merges through one single-writer integration worker per repo (or
+       `<main_repo_path>` when unshared).
    - Reconcile existing managed automations idempotently before creating new
      ones (inspect `get_session_automation` plus saved IDs):
      - For `manager_sweep`: update the existing `manager_automation_id` via
-       `save_session_automation` when enabled (or create once if missing), and
-       disable/clear it (`save_session_automation(clear: true)`) on an
-       explicitly confirmed switch to `off`.
+       `save_session_automation` when enabled (or create once if missing;
+       include the zero-noise rule and worker spawn/review/merge-tree contract
+       in the prompt), and disable/clear it (`save_session_automation(clear:
+       true)`) on an explicitly confirmed switch to `off`.
      - For `architect_automation`: reuse the existing `architect_session_id` /
        `architect_automation_id` when enabled (passing the confirmed
        `delivery_mode` so sweeps target the local default branch in
-       `local-main` mode), create a dedicated scheduled child via
-       `create_session` (`kickoff.agent: "jongio-skills:architect"` with
-       `schedule`) only when none exists yet, and clear its schedule
-       (`save_session_automation(clear: true)`) on an explicitly confirmed
-       switch to `off`.
+       `local-main` mode and enforcing zero noise when nothing changed), create
+       a dedicated scheduled child via `create_session` (`kickoff.agent:
+       "jongio-skills:architect"` with `schedule`) only when none exists yet,
+       and clear its schedule (`save_session_automation(clear: true)`) on an
+       explicitly confirmed switch to `off`.
      - Never enable background schedules or open a session board canvas without
        the user's choice.
    - Outside a Copilot App Persistent Project (plain CLI), persist what the
