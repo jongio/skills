@@ -31,6 +31,25 @@ export function classifyRecoveryCandidate(
   if (isAwaitingOperator(session)) {
     return { action: "none", autoEligible: false, reason: "Waiting on operator input or approval", hasSignal: false };
   }
+
+  const failedSubagents = Array.isArray(session.failedSubagents) ? session.failedSubagents : [];
+  const errorText = [
+    session.interruptionReason,
+    session.lastError?.message,
+    ...failedSubagents.map((sub) => sub?.error),
+  ]
+    .filter((part) => typeof part === "string" && part.trim())
+    .join(" - ");
+
+  if (errorText && NON_RETRYABLE_RE.test(errorText)) {
+    return {
+      action: "attention_only",
+      autoEligible: false,
+      hasSignal: true,
+      reason: `Non-retryable blocker: ${errorText.slice(0, 240)}`,
+    };
+  }
+
   if (session.activity === "unknown" || session.lifecycleUnknown) {
     return { action: "none", autoEligible: false, reason: "Session lifecycle state is incomplete", hasSignal: false };
   }
@@ -46,15 +65,6 @@ export function classifyRecoveryCandidate(
     return { action: "none", autoEligible: false, reason: null, hasSignal: false };
   }
 
-  const failedSubagents = Array.isArray(session.failedSubagents) ? session.failedSubagents : [];
-  const errorText = [
-    session.interruptionReason,
-    session.lastError?.message,
-    ...failedSubagents.map((sub) => sub?.error),
-  ]
-    .filter((part) => typeof part === "string" && part.trim())
-    .join(" - ");
-
   const hasCliCrash =
     session.surface === "cli" &&
     session.lockState?.hasLockFile === true &&
@@ -68,15 +78,6 @@ export function classifyRecoveryCandidate(
     hasCliCrash;
 
   if (!hasSignal) return { action: "none", autoEligible: false, reason: null, hasSignal: false };
-
-  if (errorText && NON_RETRYABLE_RE.test(errorText)) {
-    return {
-      action: "attention_only",
-      autoEligible: false,
-      hasSignal: true,
-      reason: `Non-retryable blocker: ${errorText.slice(0, 240)}`,
-    };
-  }
 
   if (session.surface === "cli") {
     const idStr = String(session.id || "");

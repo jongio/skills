@@ -351,11 +351,19 @@ test("recovery watchdog stays observational during evaluate and enforces manual 
   assert.equal(evals["zombie-1"].action, "zombie_stall");
   assert.equal(({}).action, undefined);
 
-  // Manual recovery rejects CLI, awaiting-operator, operator-cancelled, and non-retryable blockers.
+  // Manual recovery rejects CLI, awaiting-operator, operator-cancelled, and non-retryable blockers (even when busy/unknown).
   await assert.rejects(watchdog.triggerManual({ ...candidate, id: "cli-1", surface: "cli" }), /copilot --resume cli-1/);
   await assert.rejects(watchdog.triggerManual({ ...candidate, awaitingInput: { requestId: "r1", question: "?" } }), /waiting on operator/i);
   await assert.rejects(watchdog.triggerManual({ ...candidate, rootCancelled: true }), /cancelled by the operator/i);
   await assert.rejects(watchdog.triggerManual({ ...candidate, interruptionReason: "403 Forbidden" }), /Non-retryable blocker/i);
+  await assert.rejects(
+    watchdog.triggerManual({ ...candidate, id: "busy-auth", activity: "busy", lastError: { message: "401 Unauthorized token expired" } }),
+    /Non-retryable blocker/i,
+  );
+  await assert.rejects(
+    watchdog.triggerManual({ ...candidate, id: "unknown-quota", activity: "unknown", lifecycleUnknown: true, lastError: { message: "Quota exceeded" } }),
+    /Non-retryable blocker/i,
+  );
 
   // Manual recovery succeeds for stalled desktop sessions and prevents concurrent double-dispatch.
   blockManual = true;
