@@ -55,7 +55,8 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      - In Copilot: `create_session` with `kickoff.agent: "jongio-skills:dev"`
        (for code work), `kickoff.mode` from `worker_mode` (`autopilot`
        default), `notify_on_idle: "always"`, and validated
-       `model_routing_json.worker` (or `merge_worker` for integration merges).
+       `model_routing_json.worker` (or `merge_worker` for integration merges:
+       `model`, `reasoning_effort`, and `context_tier`).
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, and the

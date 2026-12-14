@@ -47,11 +47,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
    - **`worker_mode`**: `autopilot` (default, passed as `kickoff.mode`) or
      `plan` (opt-in).
    - **`max_parallel_workers`**: default `2`.
-   - **`model_routing`** (optional): inspect live models and reasoning efforts
-     from the host spawn schema (never hardcode model IDs) for `worker`,
-     `merge_worker`, and `architect`, defaulting to host defaults. Warn if the
-     coordinator uses Auto/Fusion or a high-multiplier model that children
-     inherit it unless `model_routing_json` sets a lower-cost model.
+   - **`model_routing`** (optional): inspect live models, reasoning efforts,
+     and context tiers (`context_tier`: `default` vs. `long_context`) from the
+     host spawn schema (never hardcode model IDs) and let the user select
+     `{ model, reasoning_effort, context_tier }` per role (`worker`,
+     `merge_worker`, `architect`), defaulting to host defaults. Drop an
+     unsupported `reasoning_effort` or `context_tier` independently if the
+     chosen model is valid. Warn if the coordinator uses Auto/Fusion or a
+     high-multiplier model that children inherit it unless `model_routing_json`
+     sets a lower-cost model.
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 30-60m, zero noise).
