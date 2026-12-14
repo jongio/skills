@@ -52,7 +52,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     'notify_on_idle: "always"',
     "Never run queued tasks inline",
     "model_routing_json.worker",
-    "merge_worker",
+    "reuse that same worker session",
     "Small-branch discipline",
     "Cross-repo discovery & automatic routing",
     "avoiding duplicate launches",

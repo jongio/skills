@@ -70,20 +70,22 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        (`"jongio-skills:dev"` default for code work) whenever `create_session`
        declares `kickoff.agent`, `kickoff.mode` from `worker_mode` (`autopilot`
        default), `notify_on_idle: "always"`, and validated
-       `model_routing_json.worker` (or `merge_worker` for integration merges:
-       structured `{ model, reasoning_effort, context_tier }` object). When the
-       host spawn schema omits `kickoff.agent` (such as Persistent Projects or
-       Codex), start `kickoff.prompt` by explicitly instructing the worker to
-       invoke the matching workflow skill first (`go` with confirmed
-       `delivery_mode` for implementation, or `test-doctor` / `secops-doctor`
-       for specialist audits) so quality gates still run consistently.
+       `model_routing_json.worker` (structured `{ model, reasoning_effort,
+       context_tier }` object). When the host spawn schema omits
+       `kickoff.agent` (such as Persistent Projects or Codex), start
+       `kickoff.prompt` by explicitly instructing the worker to invoke the
+       matching workflow skill first (`go` with confirmed `delivery_mode` for
+       implementation, or `test-doctor` / `secops-doctor` for specialist
+       audits) so quality gates still run consistently.
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected) and `local_push_policy` from `project_config` in every
        worker kickoff, and keep merge execution coordinator-gated (never pass
        `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
-       pinned to the exact head OID and merge only after the coordinator runs
-       `merge-tree`, required `architect` review, and `merge_policy`).
+       pinned to the exact head OID; once `merge-tree`, required `architect`
+       review, and `merge_policy` clear, reuse that same worker session under
+       the per-repo single-writer lock to integrate and push directly rather
+       than spawning a separate single-branch merge session).
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, putting
        findings, options, and recommendations directly inside

@@ -60,11 +60,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      host spawn schema (never hardcode model IDs) and store structured role
      objects in `model_routing_json` (never bare model strings), for example:
      `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"},`
-     `"merge_worker":{...},"architect":{...}}` (defaulting omitted fields to
-     host defaults). Drop an unsupported `reasoning_effort` or `context_tier` independently if the chosen model is
-     valid. Warn if the coordinator uses Auto/Fusion or a high-multiplier model
-     that children inherit it unless `model_routing_json` sets a lower-cost
-     model.
+     `"architect":{...}}` (defaulting omitted fields to host defaults). Drop an
+     unsupported `reasoning_effort` or `context_tier` independently if the
+     chosen model is valid. Warn if the coordinator uses Auto/Fusion or a
+     high-multiplier model that children inherit it unless `model_routing_json`
+     sets a lower-cost model.
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 30-60m, zero noise).
@@ -124,9 +124,19 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        downstream item `done`.
      - Keep branches small (spawn a fresh child after a committed deliverable
        or >2 follow-ups). Pre-check merges with `git -C <main_repo_path>
-       merge-tree --write-tree`, run single-writer merges with every required
-       CI check covering touched paths before push (forbid skipping required
-       test, size, or provenance suites via partial flags), notify impacted
+       merge-tree --write-tree`. Enforce single-writer serialization per repo
+       (one active merger at a time) by **reusing the existing worker session**
+       for single-branch merges instead of spawning a new merge session: once
+       gates clear, send the worker the merge lock and expected base OID so it
+       fetches `origin/<default>`, integrates and re-runs every required CI
+       check covering touched paths if `<default>` moved (forbid skipping
+       required test, size, or provenance suites via partial flags; skip
+       redundant re-runs if `<default>` did not move since its verified `READY`
+       commit), and pushes `HEAD:refs/heads/<default>` with
+       `--force-with-lease=refs/heads/<default>:<expected_oid>` (or fast-forwards
+       local `<default>` when `local_push_policy` is `ask`). Spawn a separate
+       merge session only when batch-merging 2+ branches together in one pass
+       or if the original worker session is unavailable. Notify impacted
        workers when the base advances (rebase only for conflicts/freshness),
        and send high-impact or major UI diffs to `architect` for 1-turn review.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
@@ -138,8 +148,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        (relaying child blockers before opening merge cards) and batch ready
        decisions into one `ask_user` call instead of firing serial prompts
        while children are running.
-     - After verifying a worker or merge worker's commits are merged to
-       `<default>` (and pushed when required) with clean `git status` and no
+     - After verifying a worker's (or batch merge session's) commits are merged
+       to `<default>` (and pushed when required) with clean `git status` and no
        open questions, automatically archive that child via `archive_session`
        and mark its queue row `done`.
    - Reconcile managed automations idempotently using persisted IDs

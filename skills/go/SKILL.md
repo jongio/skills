@@ -165,12 +165,14 @@ stop and say which step and why.
    `pr` with publication disabled so `doc-doctor`, any required `ready`
    refresh, and verified staging/commit still run on this worktree branch; then
    hand off cleanly to the coordinating Project primary (passing the verified
-   base/head commit OID and `READY` evidence for single-writer local merge, or
-   merge into the local default branch directly only with explicit user
-   authorization and single-writer discipline after a `git merge-tree
-   --write-tree` precheck and every required CI check covering touched paths
-   passes on the merged `<default>` commit before pushing, honoring the
-   configured push policy).
+   base/head commit OID and `READY` evidence; once the coordinator grants the
+   per-repo single-writer merge lock, reuse this same worker session to fetch
+   `origin/<default>`, integrate and re-run required CI checks on the merged
+   tree if `<default>` moved, and push `HEAD:refs/heads/<default>` with
+   `--force-with-lease=refs/heads/<default>:<expected_oid>`, or merge locally
+   per `local_push_policy`; in standalone mode without a coordinator, merge
+   directly only with explicit user authorization after `git merge-tree
+   --write-tree` and required CI checks pass on the merged `<default>` commit).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
    selected merge mode and its authorization, and board identity when present.
