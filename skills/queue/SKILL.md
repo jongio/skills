@@ -66,9 +66,13 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        pinned to the exact head OID and merge only after the coordinator runs
        `merge-tree`, required `architect` review, and `merge_policy`).
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
-       unanswered user/product/scope questions even in `autopilot`, and the
-       coordinator must immediately surface open child questions via `ask_user`
-       (or `relay_session_input`).
+       unanswered user/product/scope questions even in `autopilot`, putting
+       findings, options, and recommendations directly inside
+       `ask_user.message` so the coordinator can relay via
+       `relay_session_input` immediately without scraping logs (fix clear
+       in-scope review bugs on already-approved tasks directly instead of
+       stopping to ask). The coordinator must immediately surface open child
+       questions via `ask_user` (or `relay_session_input`).
    - **Child session:** Never spawn an uncoordinated side worktree. Send a
      concise `QUEUE-ADD:` handoff via `send_session_message` to the
      coordinating Project primary with `request_token` and the normalized

@@ -29,10 +29,13 @@ an invoked `skill`.
 - Follow every step, downstream handoff, read-only boundary, and approval gate
   of an invoked skill; stop and report if a required skill or check cannot run.
 - **Never skip approval gates or exit with unanswered questions.** If any
-  planning, audit, or coding session has unanswered user/product/scope
-  questions, stop and call `ask_user` (showing choices and recommendations
-  first) even in `autopilot`; never bury open questions in prose, markdown, or
-  `task_complete`.
+  planning, audit, or coding session has unanswered user, product, or scope
+  questions, stop and call `ask_user` even in `autopilot` (never bury open
+  questions in prose, markdown, or `task_complete`). Make `ask_user.message`
+  self-contained (concrete findings, options, and recommendation) so a
+  coordinating parent can relay it immediately without scraping logs. Reserve
+  `ask_user` for real decisions or approval gates; fix clear in-scope bugs
+  found during review on an already-approved task directly and re-verify.
 - **Keep diffs simple and proportional:** Default to the simplest code and
   tests meeting requirements; cut speculative options, redundant builders, and
   fixture bloat; re-run `gut-check` or ask if scope balloons across review

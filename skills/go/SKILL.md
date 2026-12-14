@@ -203,9 +203,12 @@ Do not bypass required skills, checks, or approval boundaries.
 
 **Never finish with unanswered questions:** If a planning, audit, or
 implementation session has unanswered user, product, or scope questions, stop
-and call `ask_user` (showing the choices and recommendation in visible text
-first) even in `autopilot`. Never bury open questions in markdown, prose, or a
-`task_complete` summary and exit silently.
+and call `ask_user` even in `autopilot`. Put concrete findings, choices, and
+your recommendation directly inside `ask_user.message` so a coordinating parent
+can relay it immediately without scraping logs; never bury open questions in
+markdown, prose, or a `task_complete` summary and exit silently. Fix clear
+in-scope bugs found during review on an already-approved task directly instead
+of stopping to ask permission.
 
 ## Exit criteria
 

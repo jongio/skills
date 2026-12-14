@@ -41,9 +41,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      local merge without GitHub PRs). Never infer `local-main` silently.
    - **`local_push_policy`** (only for `local-main`): `ask` (default) or
      `auto-push`.
-   - **`merge_policy`**: `ask` (default: proactively call `ask_user` with
-     merge/hold/review options as soon as a branch reaches `ready_to_merge`) or
-     `auto` (explicit opt-in once all gates pass with zero gaps or holds).
+   - **`merge_policy`**: `ask` (default: call `ask_user` with merge/hold/review
+     options once a branch reaches `ready_to_merge`; note that an open
+     `ask_user` blocks coordinator notifications until answered, so prefer
+     `auto` for unattended multi-worker projects) or `auto` (explicit opt-in
+     once all gates pass with zero gaps or holds).
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
      `worker_agent` (`"jongio-skills:dev"` in Copilot) directly in
@@ -115,7 +117,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        and send high-impact or major UI diffs to `architect` for 1-turn review.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
        mode, decisions, or unanswered questions in child handoffs/plans, even
-       in `autopilot`.
+       in `autopilot`. Because an open `ask_user` blocks incoming child
+       notifications until answered, check `get_sessions_status` for pending
+       child input first (relaying child blockers before opening merge cards)
+       and batch ready decisions into one `ask_user` call instead of firing
+       serial prompts while children are running.
      - After verifying a worker or merge worker's commits are merged to
        `<default>` (and pushed when required) with clean `git status` and no
        open questions, automatically archive that child via `archive_session`
