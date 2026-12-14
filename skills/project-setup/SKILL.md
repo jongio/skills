@@ -151,18 +151,17 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        (relaying child blockers before opening merge cards) and batch ready
        decisions into one `ask_user` call instead of firing serial prompts
        while children are running.
-     - **Assertive auto-archiving (code + read-only children):** Do not leave
-       finished sessions sitting idle. Immediately call `archive_session` in
-       the same turn as marking a queue row `done` (and sweep any older `done`
-       stragglers seen in `get_sessions_status`) for:
-       1. Any coding or batch-merge worktree whose commits are verified merged
-          to `<default>` (and pushed when required) with clean `git status`, no
-          unmerged assets, no open questions, and no attached automation.
-       2. Any read-only audit, planning, or research child once its findings
-          are received/recorded (or follow-ups queued) with no open questions
-          and no attached automation.
-       Keep only active, blocked, uncertain, scheduled, or explicitly ongoing
-       interactive sessions unarchived.
+     - **Assertive auto-archiving (strict 3-part gate):** Archive a child
+       session via `archive_session` **only** when all three hold: (1) all code
+       and assets are verified merged to `<default>` (and pushed when required)
+       with clean `git status` (or the session was strictly read-only with zero
+       edits), (2) zero open work or unhanded-off deliverables remain on that
+       session, and (3) zero remaining questions, open concerns, or attached
+       automations exist. Whenever all three hold, immediately call
+       `archive_session` in the same turn as marking work `done` (and sweep any
+       verified-done stragglers spotted in `get_sessions_status`, including
+       completed read-only audit, planning, or research chats); if any check
+       fails or is uncertain, retain the session.
    - Reconcile managed automations idempotently using persisted IDs
      (`manager_automation_id`, `architect_session_id`,
      `architect_automation_id`): reuse or update via `save_session_automation`

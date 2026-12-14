@@ -67,7 +67,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "avoiding duplicate launches",
     "verify the integrated cross-repo outcome",
     "Assertive auto-archiving",
-    "read-only audit, planning, or research child",
+    "read-only audit, planning, or research chats",
     "archive_session",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
