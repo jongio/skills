@@ -652,17 +652,30 @@ test("local reader skips dot and empty non-session dirs and project coordinators
           { type: "chat", id: "proj-coord-scope", title: "My Project" },
           { type: "session", id: "child-scope-1", name: "Own Child", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
           { type: "session", id: "foreign-child", name: "Other Project Child", project_repo: "example-org/other-repo", coordinating_creator_session_id: "other-project-99" },
+          { type: "session", id: "reassigned-child", name: "Reassigned Child", project_repo: "example-org/other-repo", coordinating_creator_session_id: "other-project-99" },
         ];
       }
       if (name === "get_sessions_status") {
         return [
           { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
           { id: "foreign-child", activity: { status: "busy" }, coordinating_creator_session_id: "other-project-99" },
+          // Stale status response claiming Project A ownership must NOT override catalog ownership by Project B.
+          { id: "reassigned-child", activity: { status: "idle" }, coordinating_creator_session_id: "proj-coord-scope" },
         ];
       }
       return [];
     },
-    workerClient: { scan: async () => localSnap, stop: async () => {}, isRunning: () => false },
+    workerClient: {
+      scan: async () => ({
+        ...localSnap,
+        sessions: [
+          ...localSnap.sessions,
+          { id: "reassigned-child", name: "Reassigned Child", repository: "example-org/other-repo", todos: [], updatedAt: new Date().toISOString() },
+        ],
+      }),
+      stop: async () => {},
+      isRunning: () => false,
+    },
   });
   t.after(() => projectWithForeignWorker.shutdown());
   await projectWithForeignWorker.setViewerActive("panel-proj-a", true);

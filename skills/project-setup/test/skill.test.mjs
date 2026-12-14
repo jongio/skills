@@ -64,7 +64,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "automatically archives that child via `archive_session`",
     "merge_worker",
     "list_sessions_and_chats",
-    "short-circuits immediately when `HEAD` has not moved",
+    "compares the selected target ref's OID against the last successfully swept target ref OID",
     "forbid skipping required test, size, or provenance suites",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

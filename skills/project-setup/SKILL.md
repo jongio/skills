@@ -78,11 +78,12 @@ standards. Idempotent: re-run anytime to inspect or update settings.
      messages in any session).
    - **`architect_automation`**: create a dedicated `architect` child via
      `create_session` (`kickoff.agent: "jongio-skills:architect"` with
-     `schedule` set, default hourly delta-only sweep that records the last
-     swept `<default>` SHA and short-circuits immediately when `HEAD` has not
-     moved) or leave off (`off`, default). Enforce the same **zero noise**
-     rule: when a sweep finds no new commits, gaps, or missing live harnesses,
-     report nothing at all.
+     `schedule` set, default hourly delta-only sweep that compares the selected
+     target ref's OID against the last successfully swept target ref OID,
+     short-circuits immediately when unchanged, and saves the new OID only
+     after completing) or leave off (`off`, default). Enforce the same **zero
+     noise** rule: when a sweep finds no new commits, gaps, or missing live
+     harnesses, report nothing at all.
    - **`worker_mode`**:
      - `autopilot` (default for autonomous Projects): passed explicitly as
        `kickoff.mode` on spawned `dev` workers so they execute cleanly without

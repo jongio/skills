@@ -710,11 +710,13 @@ export function createFleetService({
       const projectScoped = Boolean(stickyProjectScoped && hostSessionId);
       if (projectScoped) {
         confirmedOwnedIds.add(hostSessionId);
+        const catalogExcludedIds = new Set();
         for (const item of catalogItems) {
           const id = String(item?.id || item?.session_id || "");
           if (!id || id === hostSessionId) continue;
           if (item?.archived_at || hasConflictingParent(item)) {
             confirmedOwnedIds.delete(id);
+            catalogExcludedIds.add(id);
           } else if (isOwnedByHost(item)) {
             confirmedOwnedIds.add(id);
           }
@@ -722,7 +724,7 @@ export function createFleetService({
         for (const st of statusItems) {
           const id = String(st?.id || st?.session_id || st?.project_session_id || "");
           if (!id || id === hostSessionId) continue;
-          if (hasConflictingParent(st)) {
+          if (catalogExcludedIds.has(id) || hasConflictingParent(st)) {
             confirmedOwnedIds.delete(id);
           } else if (isOwnedByHost(st)) {
             confirmedOwnedIds.add(id);
