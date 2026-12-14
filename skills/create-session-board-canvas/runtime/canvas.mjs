@@ -135,11 +135,19 @@ export function createProgressCanvas(
 ) {
   let activeScope = "session";
   let scopeTransitionSeq = 0;
+  let committedScopeSeq = 0;
   const operatorDomainId = `${sessionId}:operator`;
   const allOpenPanels = new Set();
   const openPanels = new Set();
   const trustedPanels = new Set();
   const panelTrustByInstance = new Map();
+  const pendingOpenSeqByInstance = new Map();
+  const hasNewerPendingOpen = (seq) => {
+    for (const pendingSeq of pendingOpenSeqByInstance.values()) {
+      if (pendingSeq > seq) return true;
+    }
+    return false;
+  };
   let sessionRefreshTimer = null;
   const stopSessionRefreshTimer = () => {
     if (sessionRefreshTimer) {
@@ -227,6 +235,9 @@ export function createProgressCanvas(
         requireOperatorUi(ctx);
         const viewerKey = ctx?.instanceId;
         const myScopeSeq = ++scopeTransitionSeq;
+        committedScopeSeq = myScopeSeq;
+        const isSetScopeCurrent = () =>
+          committedScopeSeq === myScopeSeq && !hasNewerPendingOpen(myScopeSeq);
         if (input.scope === "session") {
           activeScope = "session";
           await fleetService.clearAllViewers();
@@ -234,14 +245,14 @@ export function createProgressCanvas(
           activeScope = input.scope;
           if (viewerKey && trustedPanels.has(viewerKey)) openPanels.add(viewerKey);
           for (const panelId of [...openPanels]) {
-            if (scopeTransitionSeq !== myScopeSeq || activeScope === "session") break;
+            if (!isSetScopeCurrent() || activeScope === "session") break;
             if (viewerKey && (!openPanels.has(viewerKey) || !trustedPanels.has(viewerKey))) break;
             if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
               await fleetService.setViewerActive(panelId, true);
             }
           }
         }
-        if (scopeTransitionSeq !== myScopeSeq || (viewerKey && !trustedPanels.has(viewerKey))) {
+        if (!isSetScopeCurrent() || (viewerKey && !trustedPanels.has(viewerKey))) {
           return { scope: activeScope, fleetRevision: fleetService.snapshot()?.revision ?? 0 };
         }
         const snapshot = composeSnapshot(operatorDomainId);
@@ -395,29 +406,51 @@ export function createProgressCanvas(
       const trusted = fleetService
         ? (instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx))
         : false;
+      const myScopeSeq = trusted ? ++scopeTransitionSeq : null;
       if (fleetService && trusted && instanceId) {
         openPanels.add(instanceId);
+        pendingOpenSeqByInstance.set(instanceId, myScopeSeq);
       }
-      const myScopeSeq = trusted ? ++scopeTransitionSeq : null;
       await service.refresh().catch(() => {});
-      if (!isCurrent()) return false;
+      if (!isCurrent()) {
+        if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+          pendingOpenSeqByInstance.delete(instanceId);
+        }
+        return false;
+      }
       ensureSessionRefreshTimer();
       if (!fleetService) return true;
       const stillTrusted = instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx);
       if (!stillTrusted) {
         if (instanceId) {
+          if (pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+            pendingOpenSeqByInstance.delete(instanceId);
+          }
           openPanels.delete(instanceId);
           await fleetService.setViewerActive(instanceId, false);
         }
-        if (isCurrent() && (openPanels.size === 0 || !fleetService.isPolling())) {
-          scopeTransitionSeq += 1;
+        if (
+          isCurrent() &&
+          (openPanels.size === 0 || (!fleetService.isPolling() && pendingOpenSeqByInstance.size === 0))
+        ) {
+          committedScopeSeq = ++scopeTransitionSeq;
           activeScope = "session";
         }
         return false;
       }
       const isTransitionCurrent = () =>
-        isCurrent() && (myScopeSeq === null || scopeTransitionSeq === myScopeSeq);
-      if (!isTransitionCurrent()) return false;
+        isCurrent() &&
+        (myScopeSeq === null || (committedScopeSeq <= myScopeSeq && !hasNewerPendingOpen(myScopeSeq)));
+      if (!isTransitionCurrent()) {
+        if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+          pendingOpenSeqByInstance.delete(instanceId);
+        }
+        return false;
+      }
+      if (myScopeSeq !== null) committedScopeSeq = myScopeSeq;
+      if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+        pendingOpenSeqByInstance.delete(instanceId);
+      }
       if (instanceId) openPanels.add(instanceId);
       const requested = input?.scope;
       if (requested === "fleet" || requested === "projects" || requested === "inbox") {
@@ -443,18 +476,22 @@ export function createProgressCanvas(
       if (!fleetService) return;
       if (instanceId && canMutatePanel()) {
         openPanels.delete(instanceId);
+        pendingOpenSeqByInstance.delete(instanceId);
         trustedPanels.delete(instanceId);
         panelTrustByInstance.delete(instanceId);
         if (openPanels.size === 0) {
-          scopeTransitionSeq += 1;
+          committedScopeSeq = ++scopeTransitionSeq;
           activeScope = "session";
         }
       }
       if (canMutatePanel()) {
         await fleetService.setViewerActive(instanceId, false);
       }
-      if (canMutatePanel() && (openPanels.size === 0 || !fleetService.isPolling())) {
-        if (activeScope !== "session") scopeTransitionSeq += 1;
+      if (
+        canMutatePanel() &&
+        (openPanels.size === 0 || (!fleetService.isPolling() && pendingOpenSeqByInstance.size === 0))
+      ) {
+        if (activeScope !== "session") committedScopeSeq = ++scopeTransitionSeq;
         activeScope = "session";
       }
     },
@@ -462,9 +499,10 @@ export function createProgressCanvas(
       allOpenPanels.clear();
       stopSessionRefreshTimer();
       if (!fleetService) return;
-      scopeTransitionSeq += 1;
+      committedScopeSeq = ++scopeTransitionSeq;
       activeScope = "session";
       openPanels.clear();
+      pendingOpenSeqByInstance.clear();
       trustedPanels.clear();
       panelTrustByInstance.clear();
       await fleetService.shutdown();

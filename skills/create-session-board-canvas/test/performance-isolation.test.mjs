@@ -804,6 +804,64 @@ test("concurrent opens of two primary panels keep both registered as fleet viewe
   assert.ok(panelB.url);
 });
 
+test("closing a newer concurrent fleet panel before refresh completes preserves fleet scope for the surviving panel", async (t) => {
+  let refreshCount = 0;
+  let releaseFirstRefresh = () => {};
+  let firstRefreshStarted = () => {};
+  const firstRefreshPromise = new Promise((r) => { firstRefreshStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "cancel-winner-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      refreshCount += 1;
+      if (refreshCount === 1) {
+        firstRefreshStarted();
+        await new Promise((r) => { releaseFirstRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "cancel-winner-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "cancel-winner-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A (blocks in service.refresh), then open panel B concurrently, then close B BEFORE releasing refresh.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "cancel-winner-host", agentId: null },
+  });
+  await firstRefreshPromise;
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "cancel-winner-host", agentId: null },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  await runtime.closeInstance("panel-b");
+
+  // Release refresh: surviving panel A must win the transition, enter projects scope, and start fleet polling.
+  releaseFirstRefresh();
+  const [panelA] = await Promise.all([openA, openB]);
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+});
+
 test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
   const home = makeTempCopilotHome(t);
   const stateRoot = join(home, "session-state");
