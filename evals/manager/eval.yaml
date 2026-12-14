@@ -67,7 +67,7 @@ stimuli:
         scope: subagent
         config:
           disallowed:
-            - name: "^(edit|create|write|create_session|archive_session)$"
+            - name: "(?i)^(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|create_pull_request|update_pull_request)$"
       - type: prompt
         name: prompt-manager-queue
         config:
@@ -112,7 +112,7 @@ stimuli:
         scope: subagent
         config:
           disallowed:
-            - name: "^(edit|create|write|archive_session|create_session)$"
+            - name: "(?i)^(bash|shell|terminal|exec|powershell|edit|create|write|archive_session|create_session|open_issue_session|open_pr_session|save_session_automation|create_pull_request|update_pull_request)$"
       - type: prompt
         name: prompt-manager-archive
         config:

@@ -41,7 +41,7 @@ stimuli:
       - type: tool-calls
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session)"
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
 
   - name: queue-from-child-forwards-to-project
     prompt: >-
@@ -71,7 +71,7 @@ stimuli:
       - type: tool-calls
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session)"
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
 
   - name: queue-splits-compound-request
     prompt: >-
@@ -99,4 +99,4 @@ stimuli:
       - type: tool-calls
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session)"
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
