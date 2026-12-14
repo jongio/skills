@@ -95,8 +95,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        independent queued item (`jongio-skills:dev`, `worker_mode`,
        `notify_on_idle: "always"`, validated `model_routing_json` in Copilot;
        worktree thread/subagent in Codex), passing confirmed `delivery_mode`
-       (`--delivery=local-main` when selected), `local_push_policy`, and
-       `merge_policy` in the kickoff prompt.
+       (`--delivery=local-main` when selected) and `local_push_policy` while
+       keeping merge execution coordinator-gated (workers stop at pre-merge
+       handoff pinned to the exact head OID until the coordinator clears
+       `merge-tree`, required `architect` review, and `merge_policy`).
      - Keep branches small (spawn a fresh child after a committed deliverable
        or >2 follow-ups). Pre-check merges with `git -C <main_repo_path>
        merge-tree --write-tree`, run single-writer merges with every required

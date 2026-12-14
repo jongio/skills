@@ -59,9 +59,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `model`, `reasoning_effort`, and `context_tier`).
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
-       when selected), `local_push_policy`, and `merge_policy` from
-       `project_config` in every worker kickoff so workers follow the chosen
-       delivery path instead of falling back to defaults.
+       when selected) and `local_push_policy` from `project_config` in every
+       worker kickoff, and keep merge execution coordinator-gated (never pass
+       `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
+       pinned to the exact head OID and merge only after the coordinator runs
+       `merge-tree`, required `architect` review, and `merge_policy`).
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, and the
        coordinator must immediately surface open child questions via `ask_user`
