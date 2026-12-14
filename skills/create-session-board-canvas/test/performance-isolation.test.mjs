@@ -987,6 +987,78 @@ test("closing the initiating panel during fleet discovery still schedules pollin
   assert.equal(fleetService.isPolling(), false);
 });
 
+test("stale fleet refresh from a prior viewer epoch cannot restore revoked project ownership", async (t) => {
+  let scanCall = 0;
+  let releaseFirstScan = () => {};
+  let firstScanStarted = () => {};
+  const firstScanPromise = new Promise((r) => { firstScanStarted = r; });
+
+  let phase = 1;
+  const fleet = createFleetService({
+    hostSessionId: "proj-stale-owner",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        if (phase === 1) {
+          return [
+            { type: "chat", id: "proj-stale-owner", title: "Project A" },
+            { type: "session", id: "reassigned-w1", name: "Worker 1", coordinating_creator_session_id: "proj-stale-owner" },
+          ];
+        }
+        if (phase === 2) {
+          return [
+            { type: "chat", id: "proj-stale-owner", title: "Project A" },
+            { type: "session", id: "reassigned-w1", name: "Worker 1", coordinating_creator_session_id: "other-project" },
+          ];
+        }
+        // Phase 3: catalog omits reassigned-w1, local scan still has its folder.
+        return [{ type: "chat", id: "proj-stale-owner", title: "Project A" }];
+      }
+      if (name === "get_sessions_status") {
+        return [{ id: "proj-stale-owner", session_type: "agent", activity: { status: "idle" } }];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => {
+        scanCall += 1;
+        if (scanCall === 1) {
+          firstScanStarted();
+          await new Promise((r) => { releaseFirstScan = r; });
+        }
+        return {
+          sessions: [
+            { id: "proj-stale-owner", name: "Project A", todos: [], updatedAt: new Date().toISOString() },
+            { id: "reassigned-w1", name: "Worker 1", todos: [], updatedAt: new Date().toISOString() },
+          ],
+          stats: {},
+        };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleet.shutdown());
+
+  // Epoch 1 starts slow discovery with stale ownership for reassigned-w1.
+  const staleActivate = fleet.setViewerActive("panel-1", true);
+  await firstScanPromise;
+
+  // Close panel-1 (advances viewerEpoch) and reopen panel-2 in Phase 2 where ownership is revoked.
+  await fleet.setViewerActive("panel-1", false);
+  phase = 2;
+  await fleet.setViewerActive("panel-2", true);
+  assert.equal(fleet.snapshot().sessions.some((s) => s.id === "reassigned-w1"), false);
+
+  // Release the stale Epoch 1 refresh; it must NOT re-add reassigned-w1 to confirmedOwnedIds.
+  releaseFirstScan();
+  await staleActivate;
+
+  // Phase 3 omits reassigned-w1 from catalog; it must remain excluded from Project A's board.
+  phase = 3;
+  const finalSnap = await fleet.refreshFleet();
+  assert.equal(finalSnap.sessions.some((s) => s.id === "reassigned-w1"), false);
+});
+
 test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
   const home = makeTempCopilotHome(t);
   const stateRoot = join(home, "session-state");

@@ -590,6 +590,9 @@ export function createFleetService({
         safeToolCall("get_sessions_status"),
         safeToolCall("list_workflows"),
       ]);
+      if (stopped || refreshEpoch !== viewerEpoch) {
+        return state;
+      }
       const rpcElapsed = performance.now() - rpcStart;
       if (executeHostTool) {
         if (rpcElapsed > slowRpcThresholdMs) {
