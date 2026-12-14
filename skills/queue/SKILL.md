@@ -84,8 +84,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
        pinned to the exact head OID; once `merge-tree`, required `architect`
        review, and `merge_policy` clear, reuse that same worker session under
-       the per-repo single-writer lock to integrate and push directly rather
-       than spawning a separate single-branch merge session).
+       the per-repo single-writer lock to finish `pr`'s head-pinned GitHub PR
+       merge in `pr` mode, or integrate and push directly in `local-main` mode,
+       rather than spawning a separate single-branch merge session).
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, putting
        findings, options, and recommendations directly inside

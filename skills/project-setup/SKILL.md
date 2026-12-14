@@ -127,18 +127,21 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        merge-tree --write-tree`. Enforce single-writer serialization per repo
        (one active merger at a time) by **reusing the existing worker session**
        for single-branch merges instead of spawning a new merge session: once
-       gates clear, send the worker the merge lock and expected base OID so it
-       fetches `origin/<default>`, integrates and re-runs every required CI
-       check covering touched paths if `<default>` moved (forbid skipping
-       required test, size, or provenance suites via partial flags; skip
-       redundant re-runs if `<default>` did not move since its verified `READY`
-       commit), and pushes `HEAD:refs/heads/<default>` with
+       gates clear, in `pr` mode resume that worker's head-pinned `pr` merge
+       stage (`gh pr merge --match-head-commit`); in `local-main` mode send the
+       worker the merge lock and expected base OID so it fetches
+       `origin/<default>`, integrates and re-runs every required CI check
+       covering touched paths if `<default>` moved (forbid skipping required
+       test, size, or provenance suites via partial flags; skip redundant
+       re-runs if `<default>` did not move since its verified `READY` commit),
+       and pushes `HEAD:refs/heads/<default>` with
        `--force-with-lease=refs/heads/<default>:<expected_oid>` (or fast-forwards
        local `<default>` when `local_push_policy` is `ask`). Spawn a separate
-       merge session only when batch-merging 2+ branches together in one pass
-       or if the original worker session is unavailable. Notify impacted
-       workers when the base advances (rebase only for conflicts/freshness),
-       and send high-impact or major UI diffs to `architect` for 1-turn review.
+       merge session only when batch-merging 2+ `local-main` branches together
+       in one pass or if the original worker session is unavailable. Notify
+       impacted workers when the base advances (rebase only for
+       conflicts/freshness), and send high-impact or major UI diffs to
+       `architect` for 1-turn review.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
        mode, decisions, or unanswered questions in child handoffs/plans, even
        in `autopilot`, and recommend/default to the right, durable fix (even if
