@@ -126,6 +126,8 @@ test("ready covers conditional user-facing UX, visual evidence, and surface pari
   assert.match(skill, /sibling control overlap, viewport clipping, broken text truncation, and safe-area\/notch collisions/);
   assert.match(skill, /Compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);
   assert.match(skill, /if required visual verification could not run on any declared platform, report `Not verified` \(which gives `READY WITH GAPS`, never `READY`/);
+  assert.match(skill, /accepted_unverified_ui_platforms_json/);
+  assert.match(skill, /Not verified \(accepted: no local runner\)/);
   assert.match(quality, /## User-facing UX, visual craft, and surface parity/);
   assert.match(quality, /sibling control overlap, viewport clipping, broken text truncation, or safe-area\/notch collisions/);
   assert.match(quality, /compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);

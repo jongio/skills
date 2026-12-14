@@ -73,6 +73,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      chosen model is valid. Warn if the coordinator uses Auto/Fusion or a
      high-multiplier model that children inherit it unless `model_routing_json`
      sets a lower-cost model.
+   - **Host-unavailable UI platforms (only when Step 1 finds a declared UI
+     platform with no live runner on this host):** Ask once whether to accept
+     those specific platforms as standing `Not verified (no local runner)`
+     disclosures during local work (persisted in
+     `accepted_unverified_ui_platforms_json`: workers still run compile and
+     unit/layout checks, inspect every platform that *does* have a live runner,
+     and disclose the unverified platform in handoff without stalling on repeat
+     `ask_user` prompts, tracking final device/CI verification before release)
+     or ask per worker (`ask` default if never confirmed).
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 30-60m, zero noise).
@@ -118,7 +127,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        skill first; `worker_mode`, `notify_on_idle: "always"`, validated
        `model_routing_json` in Copilot; worktree thread/subagent in Codex),
        passing confirmed `delivery_mode` (`--delivery=local-main` when
-       selected) and `local_push_policy` while keeping merge execution
+       selected), `local_push_policy`, and any user-confirmed
+       `accepted_unverified_ui_platforms_json` while keeping merge execution
        coordinator-gated (workers stop at pre-merge handoff pinned to the exact
        head OID until the coordinator clears `merge-tree`, required `architect`
        review, and `merge_policy`).

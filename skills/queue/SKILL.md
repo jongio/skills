@@ -97,8 +97,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        audits) so quality gates still run consistently.
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
-       when selected) and `local_push_policy` from `project_config` in every
-       worker kickoff, and keep merge execution coordinator-gated (never pass
+       when selected), `local_push_policy`, and any user-confirmed
+       `accepted_unverified_ui_platforms_json` from `project_config` in every
+       worker kickoff (so workers disclose host-unavailable UI platforms
+       honestly after compile/unit checks without stalling on repeat `ask_user`
+       prompts), and keep merge execution coordinator-gated (never pass
        `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
        pinned to the exact head OID; once `merge-tree`, required `architect`
        review, and `merge_policy` clear, reuse that same worker session under
