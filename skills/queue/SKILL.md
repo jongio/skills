@@ -58,9 +58,13 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      (avoiding duplicate launches), record upstream -> downstream `depends_on`
      edges, and verify the integrated cross-repo outcome before declaring the
      downstream item `done`.
-   - **Small-branch discipline:** Once an active worker branch already has a
-     committed deliverable or >2 post-kickoff follow-up tweaks, spawn a fresh
-     next-wave child for new queued items instead of piling work onto it.
+   - **Small-branch & audit-reuse discipline:** Once an active worker branch
+     already has a committed deliverable or >2 post-kickoff follow-up tweaks,
+     spawn a fresh next-wave child for new queued items instead of piling work
+     onto it. Conversely, for read-only audits or investigations on the same
+     topic, reuse the active audit session (or fold concrete fixes directly
+     into the implementation worker) instead of spawning a second overlapping
+     audit session with a similar name.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for

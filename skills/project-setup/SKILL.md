@@ -166,7 +166,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        edges, and verify the integrated cross-repo outcome before marking the
        downstream item `done`.
      - Keep branches small (spawn a fresh child after a committed deliverable
-       or >2 follow-ups). Pre-check merges with `git -C <main_repo_path>
+       or >2 follow-ups). For read-only audits, reviews, or investigations on
+       the same topic, reuse the existing audit session instead of spawning a
+       second similarly named audit session (or fold concrete fixes directly
+       into an implementation worker); when switching session types (such as
+       from a chat scan to a repo worktree) is genuinely required, give the
+       new session a clearly distinct phase/scope name and archive the
+       superseded zero-edit inventory once its findings are consolidated so
+       overlapping audit sessions never confuse the user. Pre-check merges with
+       `git -C <main_repo_path>
        merge-tree --write-tree`. Enforce single-writer serialization per repo
        (one active merger at a time) by **reusing the existing worker session**
        for single-branch merges instead of spawning a new merge session: once
@@ -209,10 +217,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        a merge/device lock), decide and answer the child directly via
        `answer_session_input` instead of escalating a mechanical routing prompt
        to the user and stalling the Project. Because an open `ask_user` blocks
-       incoming child notifications until answered, check `get_sessions_status`
-       for pending child input first (relaying child blockers before opening
-       merge cards) and batch ready decisions into one `ask_user` call instead
-       of firing serial prompts while children are running.
+       incoming child notifications until answered, **first drain every
+       independent autonomous action that does not depend on the user's
+       answer** (grant merge locks to verified `ready_to_merge` branches under
+       `merge_policy=auto`, launch ready non-overlapping `queued` items, and
+       unblock dependents), check `get_sessions_status` for pending child input
+       (relaying child blockers before opening merge cards), and batch ready
+       decisions into one `ask_user` call instead of firing serial prompts
+       while independent branches sit idle.
      - **Assertive backlog & continuous queue draining:** Treat the Project
        backlog as a live pipeline to drive down to zero, never a passive inbox.
        On every worker completion, merge, error, cancellation, or `QUEUE-ADD`
