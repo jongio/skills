@@ -58,6 +58,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "avoiding duplicate launches",
     "verify the integrated cross-repo outcome",
     "Bias toward parallel execution",
+    "explicit file-exclusion boundaries",
     "assertively drive the backlog down to zero",
     "oldest-first FIFO",
     "resume any parked `owner_session_id`",

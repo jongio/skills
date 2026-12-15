@@ -40,8 +40,13 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      `predicted_surfaces` concrete to actual touched files/symbols (never use
      whole-repo or broad-module catch-all masks, and do not serialize unrelated
      screens or features merely because they live in the same repo or app -
-     disjoint changes merge cleanly via `git merge-tree`). Record `depends_on`
-     only for genuine overlap or upstream prerequisites.
+     disjoint changes merge cleanly via `git merge-tree`). When a broad or
+     partially-overlapping task would otherwise sit blocked while host capacity
+     is open, proactively carve out a disjoint parallel slice (such as core
+     logic/engine tests separate from active UI edits) or dispatch the
+     mostly-disjoint item with explicit file-exclusion boundaries around active
+     workers' edited files. Record `depends_on` only for genuine overlap or
+     upstream prerequisites.
    - **Cross-repo discovery & automatic routing:** Within approved Project
      scope, discover missing upstream prerequisites across attached repos at
      intake and mid-task. Keep isolated worktrees and preserve explicit

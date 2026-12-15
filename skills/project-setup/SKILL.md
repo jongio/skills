@@ -201,7 +201,13 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `queued`, and drop speculative holds that only share a repo, module, or
        broad directory rather than the exact same edited files or contracts
        (bias toward parallel worktrees; rely on `git merge-tree` for disjoint
-       changes in the same repo); (2) immediately inspect and retry/recover any
+       changes in the same repo; when blocked items remain while capacity and
+       machine health have headroom, proactively carve parallel work by
+       splitting broad whole-repo tasks - such as full-repo test, audit, or
+       polish passes - into an immediate disjoint parallel slice plus a narrow
+       post-merge follow-up, or launching a mostly-disjoint item in parallel
+       with explicit file-exclusion boundaries around active workers' edited
+       files); (2) immediately inspect and retry/recover any
        errored or silently-idle child session; (3) keep the per-repo
        single-writer merge pipeline saturated by immediately granting the merge
        lock to the next `ready_to_merge` branch as soon as the previous push
