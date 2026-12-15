@@ -115,14 +115,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      ```
      Valid `status` values: `queued`, `in_progress`, `ready_to_merge`,
      `blocked`, `done`, `cancelled`. If an existing Project already uses a
-     single-row wide-column `project_config` table, update those columns in
-     place (adding any missing columns via `ALTER TABLE`) rather than dropping
-     or recreating it. Always inspect `PRAGMA table_info(<table>)` before
-     inserting into or altering any existing SQLite table whose columns are not
-     already verified in this turn (never assume `CREATE TABLE IF NOT EXISTS`
-     matches an existing table's columns). Keep state on these two canonical
-     tables instead of creating ad-hoc side tables; serialize shared devices or
-     baseline fixes through normal `project_queue` items and `depends_on`.
+     single-row wide-column `project_config` or older `project_queue` table,
+     preserve existing rows and add any missing columns via `ALTER TABLE`
+     rather than dropping or recreating it. Always inspect
+     `PRAGMA table_info(<table>)` before querying, inserting into, or altering
+     any existing SQLite table whose columns are not already verified in this
+     turn (never assume `CREATE TABLE IF NOT EXISTS` matches an existing
+     table's columns). Keep state on these two canonical tables instead of
+     creating ad-hoc side tables; serialize shared devices or baseline fixes
+     through normal `project_queue` items and `depends_on`.
    - **Standing coordination rules for the coordinator:**
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
        independent queued item (`worker_agent` via `kickoff.agent` when
@@ -226,7 +227,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `archive_session` in the same turn as marking work `done` (and sweep any
        verified-done stragglers spotted in `get_sessions_status`, including
        completed read-only audit, planning, or research chats); if any check
-       fails or is uncertain, retain the session.
+       fails or is uncertain, retain the session. Before final handoff or
+       archiving, stop any worktree-local background build daemons or preview
+       servers started by that session so archived worktrees never leak RAM or
+       file locks.
    - Reconcile managed automations idempotently using persisted IDs
      (`manager_automation_id`, `architect_session_id`,
      `architect_automation_id`): reuse or update via `save_session_automation`

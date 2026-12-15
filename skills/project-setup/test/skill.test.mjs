@@ -80,6 +80,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "structured repo backlogs",
     "Assertive auto-archiving",
     "read-only audit, planning, or research chats",
+    "worktree-local background build daemons",
     "archive_session",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
