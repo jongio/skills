@@ -672,6 +672,35 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   tracker.observeEvent({ type: "abort" });
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
 
+  // Late postToolUse for an already-cleared toolCallId must not delete a newer unattributed open on the same panel.
+  tracker.observePreToolUse(
+    { toolCallId: "tc-old", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  tracker.observeEvent({ type: "abort" });
+  tracker.observePreToolUse(
+    { toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  tracker.observePostToolUse(
+    { toolCallId: "tc-old", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  assert.equal(
+    Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-race" }, "s1"), "agentId"),
+    false,
+    "stale toolCallId completion must not clear newer unattributed open or grant primary attribution",
+  );
+  tracker.observePostToolUse(
+    { toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-race" }, "s1").agentId, null);
+
   // Mutating SQL detector flags writes and ignores read-only SELECT queries.
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "INSERT INTO project_queue VALUES ('Q-01')" } }), true);
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "UPDATE project_queue SET status = 'done'" } }), true);

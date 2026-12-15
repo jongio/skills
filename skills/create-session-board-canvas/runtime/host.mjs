@@ -56,7 +56,10 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
         (typeof input.toolCallId === "string" && input.toolCallId) ||
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
         null;
-      if (toolCallId && activeCalls.delete(`call:${toolCallId}`)) return;
+      if (toolCallId) {
+        activeCalls.delete(`call:${toolCallId}`);
+        return;
+      }
       const key = instanceKey(input);
       const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
       for (const [callKey, entry] of activeCalls.entries()) {
