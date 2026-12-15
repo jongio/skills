@@ -12,11 +12,13 @@ import {
 import { DatabaseSync } from "node:sqlite";
 import { acquireProvider } from "../runtime/provider.mjs";
 import {
+  MAX_QUEUE_DEPENDENCIES,
   mergeCanonicalTasks,
   normalizeQueueStatus,
   qualifyQueueId,
   QueueIdentityError,
   readProjectQueueFile,
+  readProjectQueueFileAsync,
   readProjectQueueFromDb,
 } from "../runtime/queue-source.mjs";
 import { validate } from "../runtime/canvas-kit/validate.mjs";
@@ -540,15 +542,70 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     /Duplicate project_queue identifier/i,
   );
 
-  // Exclusive writer lock on session.db causes readSessionSources to fail closed so cached queue tasks stay retained as stale.
+  // Exclusive writer lock on session.db causes readSessionSources to fail closed off the main thread without blocking event-loop ticks.
   const lockedDb = new DatabaseSync(join(dir, "session.db"), { timeout: 1000 });
   try {
     lockedDb.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; INSERT INTO project_queue (id, title, kind, target_repo) VALUES ('Q-99', 'Locked', 'bug', 'example-org/sample-app');");
-    await assert.rejects(readSessionSources(session, 25), /project_queue read failed/i);
+    let timerTicks = 0;
+    const tick = setInterval(() => { timerTicks += 1; }, 10);
+    try {
+      const asyncLocked = await readProjectQueueFileAsync(join(dir, "session.db"), 80);
+      assert.equal(asyncLocked.ok, false);
+      assert.ok(timerTicks >= 2, `expected event loop to stay responsive during locked SQLite read (ticks=${timerTicks})`);
+      await assert.rejects(readSessionSources(session, 500), /project_queue read failed/i);
+    } finally {
+      clearInterval(tick);
+    }
     lockedDb.exec("ROLLBACK; PRAGMA locking_mode = NORMAL;");
   } finally {
     lockedDb.close();
   }
+
+  // Dependency fan-out exceeding MAX_QUEUE_DEPENDENCIES (5000 edges) truncates and rejects partial snapshot.
+  const denseDbPath = join(dir, "dense-deps.db");
+  const denseDb = new DatabaseSync(denseDbPath);
+  try {
+    denseDb.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT, depends_on TEXT);");
+    const insertDense = denseDb.prepare("INSERT INTO project_queue (id, title, status, depends_on) VALUES (?, ?, 'queued', ?)");
+    const priorIds = [];
+    for (let i = 1; i <= 102; i += 1) {
+      const id = `D-${i}`;
+      insertDense.run(id, `Dense ${i}`, JSON.stringify(priorIds));
+      priorIds.push(id);
+    }
+    const denseResult = readProjectQueueFromDb(denseDb);
+    assert.equal(denseResult.truncated, true);
+    assert.equal(denseResult.dependencies.length, MAX_QUEUE_DEPENDENCIES);
+  } finally {
+    denseDb.close();
+  }
+  const denseDir = mkdtempSync(join(tmpdir(), "session-board-dense-"));
+  t.after(() => rmSync(denseDir, { recursive: true, force: true }));
+  const denseSessionDb = new DatabaseSync(join(denseDir, "session.db"));
+  try {
+    denseSessionDb.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT, depends_on TEXT);");
+    const insertDense = denseSessionDb.prepare("INSERT INTO project_queue (id, title, status, depends_on) VALUES (?, ?, 'queued', ?)");
+    const priorIds = [];
+    for (let i = 1; i <= 102; i += 1) {
+      const id = `D-${i}`;
+      insertDense.run(id, `Dense ${i}`, JSON.stringify(priorIds));
+      priorIds.push(id);
+    }
+  } finally {
+    denseSessionDb.close();
+  }
+  await assert.rejects(
+    readSessionSources({
+      workspacePath: denseDir,
+      rpc: {
+        plan: {
+          read: async () => ({ exists: false, content: null, path: null }),
+          readSqlTodosWithDependencies: async () => ({ rows: [], dependencies: [] }),
+        },
+      },
+    }),
+    /truncated/i,
+  );
 });
 
 test("canvas opener tracker attributes primary and direct UI opens without agentId while blocking subagents", () => {

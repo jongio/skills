@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isOperatorEvent, isRootCancellation } from "./progress.mjs";
-import { mergeCanonicalTasks, readProjectQueueFile } from "./queue-source.mjs";
+import { mergeCanonicalTasks, readProjectQueueFileAsync } from "./queue-source.mjs";
 import { trackingChangeKind } from "./references.mjs";
 
 export const isProgressEvent = (event) => isOperatorEvent(event.type) || isRootCancellation(event) ||
@@ -188,18 +188,21 @@ export async function readSessionSources(session, timeoutMs = 10000) {
   try {
     return await Promise.race([
       Promise.all([session.rpc.plan.read(), session.rpc.plan.readSqlTodosWithDependencies()])
-        .then(([plan, todos]) => {
+        .then(async ([plan, todos]) => {
           let rows = todos.rows;
           let dependencies = todos.dependencies;
           if (typeof session.workspacePath === "string" && session.workspacePath) {
             const dbPath = join(session.workspacePath, "session.db");
             if (existsSync(dbPath)) {
-              const queue = readProjectQueueFile(dbPath, Math.min(200, timeoutMs));
+              const queueTimeoutMs = Math.min(200, Math.max(1, Math.floor(timeoutMs * 0.6)));
+              const queue = await readProjectQueueFileAsync(dbPath, queueTimeoutMs);
               if (!queue.ok) {
                 throw new Error(`Session project_queue read failed: ${queue.error || "unavailable"}`);
               }
               if (queue.truncated) {
-                throw new Error("Session project_queue read truncated (>2000 items); partial snapshot rejected");
+                throw new Error(
+                  "Session project_queue read truncated (>2000 items or >5000 dependencies); partial snapshot rejected",
+                );
               }
               if (queue.hasTable || queue.rows.length > 0 || queue.dependencies.length > 0) {
                 const merged = mergeCanonicalTasks(rows, dependencies, queue.rows, queue.dependencies);

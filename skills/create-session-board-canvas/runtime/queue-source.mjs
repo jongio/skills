@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 export const QUEUE_ID_PREFIX = "queue:";
+export const MAX_QUEUE_DEPENDENCIES = 5000;
 const MAX_CANONICAL_ID_LENGTH = 128;
 const CANONICAL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
@@ -84,7 +86,10 @@ export function normalizeQueueStatus(raw) {
   return "unknown";
 }
 
-export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
+export function readProjectQueueFromDb(
+  db,
+  { limit = 2001, maxDependencies = MAX_QUEUE_DEPENDENCIES } = {},
+) {
   const hasTable = Boolean(
     db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue'").get(),
   );
@@ -118,13 +123,13 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
   const rawRows = db
     .prepare(`SELECT ${selectCols.join(", ")} FROM project_queue LIMIT ?`)
     .all(limit);
-  const truncated = rawRows.length >= limit;
-  const bounded = truncated ? rawRows.slice(0, limit - 1) : rawRows;
+  const rowsTruncated = rawRows.length >= limit;
+  const bounded = rowsTruncated ? rawRows.slice(0, limit - 1) : rawRows;
 
   const cancelledIds = new Set();
   const seenIds = new Set();
   const rows = [];
-  const pendingDeps = [];
+  const activeDepSources = [];
 
   for (const raw of bounded) {
     const rawId = String(raw.id ?? "").trim();
@@ -145,20 +150,38 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
       status,
       updatedAt: raw.updated_at ? String(raw.updated_at) : null,
     });
-    for (const depId of parseStringList(raw.depends_on)) {
-      if (depId && depId !== rawId) {
-        pendingDeps.push({ rawTodoId: rawId, rawDependsOn: depId });
+    activeDepSources.push({ rawId, id, rawDependsOn: raw.depends_on });
+  }
+
+  const depCap = Number.isInteger(maxDependencies) && maxDependencies >= 0
+    ? maxDependencies
+    : MAX_QUEUE_DEPENDENCIES;
+  const dependencies = [];
+  const seenEdges = new Set();
+  let depsTruncated = false;
+
+  outer: for (const source of activeDepSources) {
+    for (const depId of parseStringList(source.rawDependsOn)) {
+      if (!depId || depId === source.rawId || cancelledIds.has(depId)) continue;
+      const dependsOn = qualifyQueueId(depId);
+      const key = `${source.id}\0${dependsOn}`;
+      if (seenEdges.has(key)) continue;
+      if (dependencies.length >= depCap) {
+        depsTruncated = true;
+        break outer;
       }
+      seenEdges.add(key);
+      dependencies.push({ todoId: source.id, dependsOn });
     }
   }
 
-  const dependencies = pendingDeps
-    .filter((edge) => !cancelledIds.has(edge.rawDependsOn))
-    .map((edge) => ({
-      todoId: qualifyQueueId(edge.rawTodoId),
-      dependsOn: qualifyQueueId(edge.rawDependsOn),
-    }));
-  return { hasTable: true, rows, dependencies, truncated, cancelledIds };
+  return {
+    hasTable: true,
+    rows,
+    dependencies,
+    truncated: rowsTruncated || depsTruncated,
+    cancelledIds,
+  };
 }
 
 export function mergeCanonicalTasks(todoRows = [], todoDeps = [], queueRows = [], queueDeps = []) {
@@ -233,4 +256,104 @@ export function readProjectQueueFile(dbPath, timeoutMs = 50) {
   } finally {
     try { db?.close(); } catch { /* ensure zero retained handles */ }
   }
+}
+
+let queueWorker = null;
+let queueWorkerIdleTimer = null;
+let nextQueueRequestId = 1;
+const pendingQueueReads = new Map();
+const QUEUE_WORKER_IDLE_MS = 150;
+
+function failQueueRead(error) {
+  return {
+    ok: false,
+    rows: [],
+    dependencies: [],
+    truncated: false,
+    cancelledIds: new Set(),
+    error: String(error?.message || error || "project_queue worker failed").slice(0, 200),
+  };
+}
+
+function scheduleQueueWorkerIdleShutdown() {
+  clearTimeout(queueWorkerIdleTimer);
+  queueWorkerIdleTimer = null;
+  if (!queueWorker || pendingQueueReads.size > 0) return;
+  const current = queueWorker;
+  queueWorkerIdleTimer = setTimeout(() => {
+    queueWorkerIdleTimer = null;
+    if (queueWorker !== current || pendingQueueReads.size > 0) return;
+    queueWorker = null;
+    void current.terminate().catch(() => {});
+  }, QUEUE_WORKER_IDLE_MS);
+  queueWorkerIdleTimer.unref?.();
+}
+
+function cleanupQueueWorker(instance, error) {
+  for (const [reqId, entry] of pendingQueueReads.entries()) {
+    if (entry.instance === instance) {
+      pendingQueueReads.delete(reqId);
+      clearTimeout(entry.timer);
+      entry.resolve(failQueueRead(error));
+    }
+  }
+  if (queueWorker === instance) {
+    queueWorker = null;
+    clearTimeout(queueWorkerIdleTimer);
+    queueWorkerIdleTimer = null;
+  }
+}
+
+function ensureQueueWorker() {
+  clearTimeout(queueWorkerIdleTimer);
+  queueWorkerIdleTimer = null;
+  if (queueWorker) return queueWorker;
+  const instance = new Worker(new URL("./queue-source.mjs", import.meta.url), {
+    workerData: { queueReadWorker: true },
+  });
+  instance.unref();
+  instance.on("message", (msg) => {
+    const entry = pendingQueueReads.get(msg?.id);
+    if (!entry || entry.instance !== instance) return;
+    pendingQueueReads.delete(msg.id);
+    clearTimeout(entry.timer);
+    entry.resolve(msg.result);
+    scheduleQueueWorkerIdleShutdown();
+  });
+  instance.on("error", (error) => cleanupQueueWorker(instance, error));
+  instance.on("exit", () => cleanupQueueWorker(instance, "project_queue worker exited"));
+  queueWorker = instance;
+  return instance;
+}
+
+export function readProjectQueueFileAsync(dbPath, timeoutMs = 50) {
+  const safeTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.floor(timeoutMs) : 50;
+  return new Promise((resolve) => {
+    let instance;
+    try {
+      instance = ensureQueueWorker();
+    } catch (error) {
+      resolve(failQueueRead(error));
+      return;
+    }
+    const id = nextQueueRequestId++;
+    const timer = setTimeout(() => {
+      if (!pendingQueueReads.delete(id)) return;
+      resolve(failQueueRead("project_queue worker read timed out"));
+      if (queueWorker === instance) {
+        queueWorker = null;
+        void instance.terminate().catch(() => {});
+      }
+    }, safeTimeoutMs + 250);
+    timer.unref?.();
+    pendingQueueReads.set(id, { resolve, instance, timer });
+    instance.postMessage({ id, dbPath, timeoutMs: safeTimeoutMs });
+  });
+}
+
+if (!isMainThread && parentPort && workerData?.queueReadWorker === true) {
+  parentPort.on("message", (msg) => {
+    const { id, dbPath, timeoutMs } = msg || {};
+    parentPort.postMessage({ id, result: readProjectQueueFile(dbPath, timeoutMs) });
+  });
 }
