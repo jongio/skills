@@ -194,8 +194,15 @@ export async function createRecoveryWatchdog({
         reason: classified.reason || "Manual operator recovery wake",
       });
       if (history.length > 50) history.splice(0, history.length - 50);
-      await store?.save?.({ version: 1, history });
-      return { ok: true, sessionId: session.id, attempt };
+      let warning = null;
+      try {
+        await store?.save?.({ version: 1, history });
+      } catch (err) {
+        warning = `Recovery wake sent, but history persistence failed: ${err?.message || String(err)}`;
+      }
+      return warning
+        ? { ok: true, sessionId: session.id, attempt, warning }
+        : { ok: true, sessionId: session.id, attempt };
     } finally {
       inFlight.delete(session.id);
     }

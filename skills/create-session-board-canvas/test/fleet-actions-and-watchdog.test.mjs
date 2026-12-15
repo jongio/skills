@@ -575,6 +575,58 @@ test("watchdog classifies lifecycle edge cases and releases in-flight reservatio
   assert.match(dispatched[0].prompt, /subagent \(linter\) failed/);
   assert.equal(watchdog.snapshot().history.length, 50);
   assert.equal(watchdog.snapshot().history.at(-1).sessionId, "sub-fail");
+
+  // Failing history persistence preserves successful dispatch status, surfaces a warning, and still allows fleet refresh.
+  let scanCount = 0;
+  const failingStoreWakes = [];
+  const failingStoreWatchdog = await createRecoveryWatchdog({
+    store: {
+      load: async () => ({ version: 1, history: [] }),
+      save: async () => { throw new Error("disk full"); },
+    },
+    now: () => currentMs,
+    graceMs: 60_000,
+    recoverSession: async (action) => { failingStoreWakes.push(action); },
+  });
+  const fleetWithFailingStore = createFleetService({
+    hostSessionId: "host-store-fail",
+    watchdog: failingStoreWatchdog,
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [{ id: "worker-1", name: "Worker 1", repo_full_name: "example-org/app" }];
+      }
+      if (name === "get_sessions_status") {
+        return [{ id: "worker-1", activity: { status: "idle" }, was_interrupted: true }];
+      }
+      return { ok: true };
+    },
+    workerClient: {
+      scan: async () => {
+        scanCount += 1;
+        return {
+          sessions: [{
+            id: "worker-1",
+            name: "Worker 1",
+            todos: [{ id: "t1", title: "Finish task", status: "in_progress" }],
+            updatedAt: new Date(currentMs - 120_000).toISOString(),
+          }],
+          stats: {},
+        };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  await fleetWithFailingStore.refreshFleet();
+  const scansBefore = scanCount;
+  const recoverRes = await fleetWithFailingStore.triggerRecovery({ targetSessionId: "worker-1" });
+  assert.equal(recoverRes.ok, true);
+  assert.equal(recoverRes.sessionId, "worker-1");
+  assert.equal(recoverRes.attempt, 1);
+  assert.match(recoverRes.warning, /history persistence failed: disk full/i);
+  assert.equal(failingStoreWakes.length, 1);
+  assert.equal(scanCount, scansBefore + 1, "fleet refresh must still run after successful wake despite store save failure");
+  fleetWithFailingStore.shutdown();
 });
 
 test("fleet service enforces input, plan, messaging, selection, recovery, and cached PR rollup contracts", async (t) => {
