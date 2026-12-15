@@ -22,6 +22,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /notify_on_idle:\s*"always"/);
   assert.match(rule, /model_routing_json/);
   assert.match(rule, /dedicated child session per queued\s+task/);
+  assert.match(rule, /drain ready merges/);
   assert.match(rule, /merge_policy/);
   assert.match(rule, /always use `ask_user`/);
   assert.match(rule, /stay silent on no-op/);
