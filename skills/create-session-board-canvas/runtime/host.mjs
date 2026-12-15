@@ -32,12 +32,6 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
     restrictedTombstones.set(callKey, key);
   }
 
-  function clearTombstonesForKey(key) {
-    for (const [tCallKey, tKey] of restrictedTombstones.entries()) {
-      if (tKey === key) restrictedTombstones.delete(tCallKey);
-    }
-  }
-
   function prune() {
     const cutoff = now() - ttlMs;
     for (const [callKey, entry] of activeCalls.entries()) {
@@ -67,9 +61,6 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       prune();
       const key = instanceKey(input);
       const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
-      if (!isRestrictedAgent(agentId)) {
-        clearTombstonesForKey(key);
-      }
       const toolCallId =
         (typeof input.toolCallId === "string" && input.toolCallId) ||
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
@@ -136,6 +127,9 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       prune();
       const key = typeof ctx.instanceId === "string" && ctx.instanceId ? ctx.instanceId : "__default__";
       const hasRestrictedActive = [...activeCalls.values()].some((entry) => isRestrictedAgent(entry.agentId));
+      const hasRestrictedTombstone = [...restrictedTombstones.values()].some(
+        (tKey) => tKey === key || tKey === "__default__",
+      );
       const matching = [...activeCalls.values()].filter(
         (entry) => entry.key === key || entry.key === "__default__",
       );
@@ -146,14 +140,11 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
           return ctx;
         }
         const onlyAgent = [...distinctAgents][0];
-        if (onlyAgent === UNATTRIBUTED || (onlyAgent === null && hasRestrictedActive)) {
+        if (onlyAgent === UNATTRIBUTED || (onlyAgent === null && (hasRestrictedActive || hasRestrictedTombstone))) {
           return ctx;
         }
         return { ...ctx, agentId: onlyAgent };
       }
-      const hasRestrictedTombstone = [...restrictedTombstones.values()].some(
-        (tKey) => tKey === key || tKey === "__default__",
-      );
       if (hasRestrictedActive || hasRestrictedTombstone) {
         return ctx;
       }
