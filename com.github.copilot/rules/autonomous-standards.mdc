@@ -8,9 +8,9 @@ alwaysApply: true
 Apply to matching work; keep plain questions simple.
 
 - **Read repo standards first:** Read `AGENTS.md`, `CLAUDE.md`, ADRs, and
-  preflight scripts; treat repo rules as standing scope.
-- **Keep code simple:** Use the simplest idiomatic fix for confirmed
-  requirements; cut speculative wrappers while keeping boundary checks.
+  preflight scripts; repo rules are standing scope.
+- **Keep code simple:** Use the simplest idiomatic fix for confirmed work;
+  cut speculative wrappers; keep boundary checks.
 - **Spawn coding children:** Pass `kickoff.agent: "jongio-skills:dev"` when
   supported (else begin `kickoff.prompt` with "Invoke `go`/matching skill
   first"), `kickoff.mode` (`autopilot`), `notify_on_idle: "always"`, and
@@ -24,6 +24,6 @@ Apply to matching work; keep plain questions simple.
   `title`+`description`, default to durable fixes); stay silent on no-op sweeps.
 - **Verify rendered UI:** Run design/copy checks and inspect rendered UI per
   platform; disclose gaps.
-- **Auto-archive done children:** `archive_session` merged worktrees and clean
-  no-finding audits when no open work, questions, or schedules remain; keep
-  audits/plans with findings open for `ask_user`.
+- **Auto-archive done children:** `archive_session` only `idle`, verified-merged
+  worktrees and clean no-finding audits with no open work, questions, or
+  schedules; keep audits/plans with findings open for `ask_user`.

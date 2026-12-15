@@ -258,18 +258,19 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        ready items from discovered structured repo backlogs or triaged open
        issues when `project_queue` runs low.
      - **Assertive auto-archiving (strict 3-part gate):** Call `archive_session`
-       **only** when (1) all code/assets are merged to `<default>` (and pushed
-       when required) with clean `git status` (or strictly read-only with zero
-       edits), (2) zero open work, unhanded-off deliverables, or unacted-on
-       findings remain, and (3) zero open questions, concerns, or attached
-       automations exist. Immediately archive merged worktrees when marking
+       **only** after `get_session` confirms the child is `idle` (never archive
+       a `busy` child on an interim `handoff`) and (1) all code/assets are
+       merged to `<default>` (verified via `git merge-base --is-ancestor` and
+       clean `git status`, or strictly read-only with zero edits), (2) zero open
+       work or unacted-on findings remain, and (3) zero open questions,
+       concerns, or automations exist. Archive merged worktrees when marking
        work `done` (and sweep verified-done stragglers). **Do not auto-archive
        read-only audit, review, planning, or research chats that returned
-       actionable findings, recommendations, or options:** publish/summarize
-       the report, prompt via `ask_user` (batching multi-repo audits), and keep
-       them open until dispositioned (auto-archive read-only chats only on zero
-       findings or after explicit disposition). Stop worktree-local background
-       build daemons or preview servers before handoff or archiving.
+       actionable findings, recommendations, or options:** summarize the report,
+       prompt via `ask_user` (batching multi-repo audits), and keep them open
+       until dispositioned (auto-archive only on zero findings or after explicit
+       disposition). Stop worktree-local background build daemons or preview
+       servers before handoff or archiving.
    - Reconcile managed automations idempotently using persisted IDs
      (`manager_automation_id`, `architect_session_id`,
      `architect_automation_id`): reuse or update via `save_session_automation`
