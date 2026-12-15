@@ -9,10 +9,6 @@ defaults:
   timeout: 2m
   executor: copilot-sdk
 
-agent_environment:
-  skills:
-    - ../..
-
 stimuli:
   - name: fresh-assessment
     prompt: >-
