@@ -67,6 +67,7 @@ function buildQueueDescription(row) {
     row.kind ? String(row.kind).trim() : "",
     row.target_repo ? String(row.target_repo).trim() : "",
     row.ratchet ? "ratchet" : "",
+    row.issue_ref ? String(row.issue_ref).trim() : "",
     row.local_commit ? `commit ${String(row.local_commit).trim()}` : "",
   ].filter(Boolean);
   const surfaces = parseStringList(row.predicted_surfaces);
@@ -109,6 +110,7 @@ export function readProjectQueueFromDb(db, { limit = 2001 } = {}) {
     "ratchet",
     "status",
     "depends_on",
+    "issue_ref",
     "local_commit",
     "updated_at",
   ].filter((name) => cols.has(name));

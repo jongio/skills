@@ -7,7 +7,8 @@ queue instead of spawning isolated, colliding sessions.
 ## What it does
 
 - Normalizes any note into a structured queue item (`id`, `title`, `kind`,
-  `priority`, `target_repo`, `predicted_surfaces`, `depends_on`, `ratchet`).
+  `priority`, `target_repo`, `predicted_surfaces`, `depends_on`, `ratchet`,
+  and optional `issue_ref` when `issue_tracking=auto`).
 - Checks live active sessions (`get_sessions_status`) and queued items so
   overlapping file edits chain cleanly into sequential waves.
 - Persists directly into Project SQLite `project_queue` from a coordinator

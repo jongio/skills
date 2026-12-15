@@ -506,3 +506,216 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   await runtime.closeInstance("sub-default");
   assert.equal(fleetService.isPolling(), false);
 });
+
+test("watchdog classifies lifecycle edge cases and releases in-flight reservation when manual wake fails", async () => {
+  const currentMs = Date.parse("2026-11-11T12:00:00.000Z");
+  let shouldFail = true;
+  const dispatched = [];
+  const seededHistory = Array.from({ length: 50 }, (_, idx) => ({
+    sessionId: `old-${idx}`,
+    at: "2026-11-11T10:00:00.000Z",
+    attempt: 1,
+    mode: "manual",
+    reason: "prior",
+  }));
+
+  const watchdog = await createRecoveryWatchdog({
+    store: memoryStore({ version: 1, history: seededHistory }),
+    now: () => currentMs,
+    graceMs: 60_000,
+    recoverSession: async (action) => {
+      if (shouldFail) throw new Error("RPC timeout");
+      dispatched.push(action);
+    },
+  });
+
+  const evals = await watchdog.evaluate([
+    null,
+    { id: "cancelled-root", surface: "desktop", activity: "idle", rootCancelled: true, wasInterrupted: true, incompleteLeafCount: 2 },
+    { id: "unknown-life", surface: "desktop", activity: "unknown", lifecycleUnknown: true, wasInterrupted: true, incompleteLeafCount: 2 },
+    { id: "normal-busy", surface: "desktop", activity: "busy", busyDurationMs: 5_000 },
+    { id: "no-remaining", surface: "desktop", activity: "idle", wasInterrupted: true, incompleteLeafCount: 0 },
+    {
+      id: "sub-fail",
+      surface: "desktop",
+      activity: "idle",
+      failedSubagents: [{ id: "sub-1", name: "linter", error: "" }],
+      failedAtMs: currentMs - 120_000,
+    },
+  ]);
+  assert.equal(evals["cancelled-root"].action, "none");
+  assert.equal(evals["unknown-life"].action, "none");
+  assert.equal(evals["normal-busy"].action, "none");
+  assert.equal(evals["no-remaining"].action, "none");
+  assert.equal(evals["sub-fail"].action, "wake_verify");
+  assert.equal(evals["sub-fail"].kind, "subagent_failed");
+  assert.match(evals["sub-fail"].reason, /Subagent linter failed/);
+
+  // Invalid / reserved session IDs fail closed.
+  await assert.rejects(watchdog.triggerManual(null), /Target session is required/);
+  await assert.rejects(watchdog.triggerManual({ id: "__proto__", surface: "desktop" }), /Target session is required/);
+
+  // Failed wake attempt releases inFlight lock and does not record a false history entry.
+  const subSession = {
+    id: "sub-fail",
+    surface: "desktop",
+    activity: "idle",
+    failedSubagents: [{ id: "sub-1", name: "linter", error: "" }],
+    failedAtMs: currentMs - 120_000,
+  };
+  await assert.rejects(watchdog.triggerManual(subSession), /RPC timeout/);
+  assert.equal(watchdog.snapshot().history.length, 50);
+  assert.equal(dispatched.length, 0);
+
+  // Subsequent retry succeeds with subagent-specific prompt and trims history ring buffer to 50.
+  shouldFail = false;
+  const res = await watchdog.triggerManual(subSession);
+  assert.equal(res.ok, true);
+  assert.equal(dispatched.length, 1);
+  assert.match(dispatched[0].prompt, /subagent \(linter\) failed/);
+  assert.equal(watchdog.snapshot().history.length, 50);
+  assert.equal(watchdog.snapshot().history.at(-1).sessionId, "sub-fail");
+});
+
+test("fleet service enforces input, plan, messaging, selection, recovery, and cached PR rollup contracts", async (t) => {
+  const calls = [];
+  let failPlanWith = null;
+
+  const fleet = createFleetService({
+    hostSessionId: "host-1",
+    executeHostTool: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "list_sessions_and_chats") {
+        return [
+          { id: "desk-1", name: "Desktop", repo_full_name: "example-org/app", pr_number: 10, pr_url: "https://github.com/example-org/app/pull/10" },
+          { id: "desk-2", name: "Elicitation", repo_full_name: "example-org/app", pr_number: 11, pr_url: "https://github.com/example-org/app/pull/11" },
+          { id: "desk-3", name: "Merged PR", repo_full_name: "example-org/app", pr_number: 12, pr_url: "https://github.com/example-org/app/pull/12" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          {
+            id: "desk-1",
+            activity: { status: "busy", waiting_on: "user_input" },
+            awaiting_user_input: true,
+            awaiting_input: { request_id: "req-strict", prompt: "Pick one", choices: ["A", "B"], allow_freeform: false },
+          },
+          {
+            id: "desk-2",
+            activity: { status: "busy", waiting_on: "user_input" },
+            awaiting_user_input: true,
+            awaiting_input: { request_id: "req-elicit", prompt: "Sign in", is_elicitation: true },
+          },
+          { id: "desk-3", activity: { status: "idle" } },
+        ];
+      }
+      if (name === "get_session") return { id: args.project_session_id, branch: "feat-x" };
+      if (name === "respond_to_session_plan_v2") {
+        if (failPlanWith) throw new Error(failPlanWith);
+        return { ok: true };
+      }
+      return { ok: true };
+    },
+    workerClient: {
+      scan: async () => ({
+        sessions: [
+          { id: "cli-only", name: "CLI Worker", surface: "cli", todos: [], updatedAt: "2026-11-11T10:00:00Z" },
+        ],
+        prCache: {
+          "https://github.com/example-org/app/pull/10": {
+            checkedAt: 1700000000000,
+            info: {
+              state: "OPEN",
+              title: "Running & failing checks",
+              headRefOid: "a".repeat(40),
+              statusCheckRollup: [
+                { status: "IN_PROGRESS", conclusion: null },
+                { status: "COMPLETED", conclusion: "FAILURE" },
+                { status: "COMPLETED", conclusion: "SUCCESS" },
+                { status: "COMPLETED", conclusion: "MYSTERY" },
+              ],
+            },
+          },
+          "https://github.com/example-org/app/pull/11": {
+            checkedAt: 1700000000000,
+            lastError: "rate limited",
+            info: null,
+          },
+          "https://github.com/example-org/app/pull/12": {
+            checkedAt: 1700000000000,
+            info: {
+              state: "MERGED",
+              mergedAt: "2026-11-11T09:00:00Z",
+              title: "Shipped PR",
+              commits: { nodes: [{ commit: { oid: "b".repeat(40) } }] },
+              statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }],
+            },
+          },
+        },
+        stats: {},
+      }),
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleet.shutdown());
+
+  const snap = await fleet.refreshFleet();
+  const pr10 = snap.sessions.find((s) => s.id === "desk-1")?.prs?.[0];
+  const pr11 = snap.sessions.find((s) => s.id === "desk-2")?.prs?.[0];
+  const pr12 = snap.sessions.find((s) => s.id === "desk-3")?.prs?.[0];
+  assert.equal(pr10?.ciStatus, "running");
+  assert.equal(pr10?.ciPassed, 1);
+  assert.equal(pr10?.ciTotal, 4);
+  assert.equal(pr11?.ciStatus, "unknown");
+  assert.equal(pr11?.stale, true);
+  assert.equal(pr12?.state, "MERGED");
+  assert.equal(pr12?.ciStatus, "failed");
+  assert.equal(pr12?.headRefOid, "b".repeat(40));
+
+  // selectSession calls get_session for desktop, skips it for CLI, and clears on null.
+  const deskDetail = await fleet.selectSession("desk-3");
+  assert.equal(deskDetail?.hostMetadata?.branch, "feat-x");
+  const getCallsBeforeCli = calls.filter((c) => c.name === "get_session").length;
+  await fleet.selectSession("cli-only");
+  assert.equal(calls.filter((c) => c.name === "get_session").length, getCallsBeforeCli);
+  assert.equal(await fleet.selectSession(null), null);
+
+  // answerInput negative boundaries.
+  await assert.rejects(fleet.answerInput({ targetSessionId: "", requestId: "r", answer: "A" }), /required/);
+  await assert.rejects(fleet.answerInput({ targetSessionId: "cli-only", requestId: "r", answer: "A" }), /Standalone CLI/);
+  await assert.rejects(fleet.answerInput({ targetSessionId: "desk-2", requestId: "req-elicit", answer: "ok" }), /elicitations/);
+  await assert.rejects(fleet.answerInput({ targetSessionId: "desk-1", requestId: "req-strict", answer: "C" }), /allowed choices/);
+
+  // respondPlan negative boundaries + rejection payload without selected_action + unexpected error rethrow.
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: "yes" }), /boolean approved/);
+  await fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: false, feedback: "Add tests", selectedAction: "autopilot" });
+  const planRejectCall = calls.find((c) => c.name === "respond_to_session_plan_v2");
+  assert.deepEqual(planRejectCall?.args, { project_session_id: "desk-3", request_id: "p1", approved: false, feedback: "Add tests" });
+  failPlanWith = "HTTP 500 internal server error";
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p2", approved: true }), /HTTP 500/);
+
+  // sendMessage negative boundaries.
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "desk-3", message: "hi", deliveryMode: "invalid" }), /Invalid deliveryMode/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "desk-3", message: "hi", mode: "bogus" }), /Invalid session mode/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "cli-only", message: "hi" }), /Standalone CLI/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "desk-1", message: "hi" }), /blocked on an input question/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "host-1", message: "hi" }), /forwarding is unavailable/);
+
+  // triggerRecovery without watchdog configured fails closed.
+  await assert.rejects(fleet.triggerRecovery({ targetSessionId: "desk-3" }), /watchdog is not configured/);
+
+  // Environment without executeHostTool degrades respondPlan to deep link and rejects answerInput/sendMessage.
+  const noToolsFleet = createFleetService({
+    hostSessionId: "host-no-tools",
+    watchdog: await createRecoveryWatchdog({ store: memoryStore() }),
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => noToolsFleet.shutdown());
+  await assert.rejects(noToolsFleet.answerInput({ targetSessionId: "s", requestId: "r", answer: "yes" }), /unavailable/);
+  await assert.rejects(noToolsFleet.sendMessage({ targetSessionId: "other", message: "hi" }), /unavailable/);
+  await assert.rejects(noToolsFleet.triggerRecovery({ targetSessionId: "missing" }), /Unknown session/);
+  const noToolsPlan = await noToolsFleet.respondPlan({ targetSessionId: "s", requestId: "r", approved: true });
+  assert.equal(noToolsPlan.ok, false);
+  assert.equal(noToolsPlan.requiresDeepLink, true);
+});

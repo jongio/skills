@@ -181,7 +181,10 @@ stop and say which step and why.
    and required CI checks pass on the merged `<default>` commit).
    Include the goal, scope, journey contract, affected surfaces,
    worktree/base/changeset identity, passing evidence, publication limits,
-   selected merge mode and its authorization, and board identity when present.
+   selected merge mode and its authorization, any linked `issue_ref`
+   (`owner/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`, or
+   `local-main` closes/updates it with the verified pushed `<default>` commit
+   SHA once merged), and board identity when present.
    `pr` owns documentation checks, commit, publication, reviews, CI, and merge.
    Do not repeat those stages. Unverified material effect paths block handoff
    unless proved irrelevant or explicitly accepted as unverified. During PR

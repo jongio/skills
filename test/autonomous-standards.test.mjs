@@ -27,6 +27,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /stay silent on no-op/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
+  assert.match(rule, /keep\s+audits\/plans with findings open/);
 });
 
 test("canonical global rule loader exposes autonomous-standards cleanly", () => {

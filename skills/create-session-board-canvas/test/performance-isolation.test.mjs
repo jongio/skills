@@ -1206,3 +1206,72 @@ test("failed sqlite read after db change marks cached tasks stale/incomplete unt
   assert.equal(sRecovered?.todosTruncated, false);
   assert.equal(sRecovered?.todos.length, 2);
 });
+
+test("local fleet reader tails lifecycle, prompt, subagent, error, and root-abort events accurately", (t) => {
+  const home = makeTempCopilotHome(t);
+  const stateRoot = join(home, "session-state");
+  const sid = "event-tail-lifecycle";
+  const dir = join(stateRoot, sid);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "workspace.yaml"), `id: ${sid}\nname: Lifecycle Session\n`);
+  const eventsPath = join(dir, "events.jsonl");
+
+  const lines = [
+    "{not-valid-json",
+    JSON.stringify({ type: "user.message", timestamp: "2026-12-01T00:00:01Z", data: {} }),
+    JSON.stringify({ type: "assistant.turn_start", timestamp: "2026-12-01T00:00:02Z", data: {} }),
+    JSON.stringify({ type: "subagent.started", timestamp: "2026-12-01T00:00:03Z", data: { agentId: "sub-1", name: "Explore" } }),
+    JSON.stringify({ type: "subagent.failed", timestamp: "2026-12-01T00:00:04Z", data: { agentId: "sub-1", name: "Explore", error: "timeout" } }),
+    JSON.stringify({ type: "subagent.completed", timestamp: "2026-12-01T00:00:05Z", data: { agentId: "sub-2", name: "Check", cancelled: true } }),
+    JSON.stringify({ type: "user_input.requested", timestamp: "2026-12-01T00:00:06Z", data: { requestId: "hook-skip", question: "Ignored", resolvedByHook: true } }),
+    JSON.stringify({ type: "user_input.requested", timestamp: "2026-12-01T00:00:07Z", data: { requestId: "req-1", question: "Deploy?", choices: ["Yes", "No"], allowFreeform: false } }),
+    JSON.stringify({ type: "exit_plan_mode.requested", timestamp: "2026-12-01T00:00:08Z", data: { requestId: "plan-1", summary: "Ship v2" } }),
+    JSON.stringify({ type: "permission.requested", timestamp: "2026-12-01T00:00:09Z", data: { requestId: "perm-1", toolName: "powershell" } }),
+    JSON.stringify({ type: "elicitation.requested", timestamp: "2026-12-01T00:00:10Z", data: { requestId: "el-1", message: "Auth required" } }),
+    JSON.stringify({ type: "session.error", timestamp: "2026-12-01T00:00:11Z", data: { message: "Stream reset" } }),
+  ];
+  writeFileSync(eventsPath, `${lines.join("\n")}\n`);
+
+  const cache = createLocalFleetCache();
+  const snap1 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s1 = snap1.sessions.find((s) => s.id === sid);
+  assert.equal(s1?.tailState.activity, "waiting");
+  assert.equal(s1?.tailState.lastError?.message, "Stream reset");
+  assert.equal(s1?.tailState.awaitingInputs.length, 1);
+  assert.equal(s1?.tailState.awaitingInput?.requestId, "req-1");
+  assert.equal(s1?.tailState.pendingPlan?.requestId, "plan-1");
+  assert.equal(s1?.tailState.pendingPermission?.requestId, "perm-1");
+  assert.equal(s1?.tailState.pendingElicitation?.requestId, "el-1");
+  assert.equal(s1?.tailState.subagents.find((a) => a.id === "sub-1")?.state, "failed");
+  assert.equal(s1?.tailState.subagents.find((a) => a.id === "sub-2")?.state, "cancelled");
+
+  // Incremental append resolves prompts, starts a new turn (clearing failed subagents), then root abort cancels active subagents.
+  const moreLines = [
+    JSON.stringify({ type: "user_input.completed", timestamp: "2026-12-01T00:00:12Z", data: { requestId: "req-1" } }),
+    JSON.stringify({ type: "exit_plan_mode.completed", timestamp: "2026-12-01T00:00:13Z", data: { requestId: "plan-1" } }),
+    JSON.stringify({ type: "permission.completed", timestamp: "2026-12-01T00:00:14Z", data: { requestId: "perm-1" } }),
+    JSON.stringify({ type: "elicitation.completed", timestamp: "2026-12-01T00:00:15Z", data: { requestId: "el-1" } }),
+    JSON.stringify({ type: "assistant.turn_start", timestamp: "2026-12-01T00:00:16Z", data: {} }),
+    JSON.stringify({ type: "subagent.started", timestamp: "2026-12-01T00:00:17Z", data: { agentId: "sub-3", name: "Builder" } }),
+    JSON.stringify({ type: "abort", timestamp: "2026-12-01T00:00:18Z", data: {} }),
+  ];
+  writeFileSync(eventsPath, `${[...lines, ...moreLines].join("\n")}\n`);
+  const snap2 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s2 = snap2.sessions.find((s) => s.id === sid);
+  assert.equal(s2?.tailState.activity, "idle");
+  assert.equal(s2?.tailState.rootCancelled, true);
+  assert.equal(s2?.tailState.lastError, null);
+  assert.equal(s2?.tailState.awaitingInputs.length, 0);
+  assert.equal(s2?.tailState.pendingPlan, null);
+  assert.equal(s2?.tailState.pendingPermission, null);
+  assert.equal(s2?.tailState.pendingElicitation, null);
+  assert.equal(s2?.tailState.subagents.some((a) => a.id === "sub-1"), false);
+  assert.equal(s2?.tailState.subagents.find((a) => a.id === "sub-3")?.state, "cancelled");
+
+  // Truncating/rotating events.jsonl resets the tail parser cleanly instead of keeping stale state.
+  writeFileSync(eventsPath, `${JSON.stringify({ type: "assistant.turn_end", timestamp: "2026-12-01T00:01:00Z", data: {} })}\n`);
+  const snap3 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s3 = snap3.sessions.find((s) => s.id === sid);
+  assert.equal(s3?.tailState.rootCancelled, false);
+  assert.equal(s3?.tailState.completedTurns, 1);
+});

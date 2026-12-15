@@ -11,7 +11,9 @@ and local multi-session workspaces.
 - Configures `delivery_mode`: **`pr`** (default for team and org work) or
   **`local-main`** (for early-stage personal projects that still enforce
   isolated worktrees, `ready == READY`, Completion Challenge, and
-  `git merge-tree` while merging directly into the local default branch).
+  `git merge-tree` while merging directly into the local default branch), plus
+  independent **`issue_tracking`** (`off` default or `auto` to deduplicate,
+  create, link, and reconcile GitHub issues in each item's `target_repo`).
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups) and a dedicated `architect`
   automation child via `save_session_automation`.

@@ -30,8 +30,8 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      `ratchet` (`true` when a recurring standard/layout/parity catch should
      also add a permanent deterministic repo check).
    - `status`: one of `queued`, `in_progress`, `ready_to_merge`, `blocked`,
-     `done`, `cancelled`; track `depends_on`, `owner_session_id`, and
-     `local_commit`.
+     `done`, `cancelled`; track `depends_on`, `owner_session_id`,
+     `local_commit`, and optional `issue_ref` (`owner/repo#N`).
 
 2. **Check overlap, cross-repo prerequisites, and small branches.**
    - Inspect active sessions (`get_sessions_status` when available) and
@@ -102,11 +102,23 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        audits) so quality gates still run consistently.
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
-       when selected), `local_push_policy`, and any user-confirmed
+       when selected), `local_push_policy`, `issue_tracking` and any linked
+       `issue_ref`, and any user-confirmed
        `accepted_unverified_ui_platforms_json` from `project_config` in every
        worker kickoff (so workers disclose host-unavailable UI platforms
        honestly after compile/unit checks without stalling on repeat `ask_user`
-       prompts), and keep merge execution coordinator-gated (never pass
+       prompts). When `issue_tracking` is `auto` (globally or for the item's
+       `target_repo` in `issue_tracking_repos_json`) on live intake (never on
+       scenario-only previews), search existing open issues in `target_repo`
+       first to deduplicate and reuse any matching issue, otherwise create one
+       concise issue in `target_repo` (verify repo visibility first so private
+       context never enters a public repo, use `create_issue` or `--body-file`,
+       and assign when applicable), persist `owner/repo#N` in
+       `project_queue.issue_ref`, and pass `issue_ref` into the worker kickoff
+       so `pr` automatically links the PR (`Fixes #N` / `Relates to`) or
+       `local-main` closes/updates the issue with the verified pushed
+       `<default>` commit SHA once merged. Keep merge execution
+       coordinator-gated (never pass
        `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
        pinned to the exact head OID; once `merge-tree`, required `architect`
        review, and `merge_policy` clear, reuse that same worker session under

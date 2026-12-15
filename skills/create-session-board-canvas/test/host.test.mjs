@@ -11,6 +11,14 @@ import {
 } from "../runtime/host.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { acquireProvider } from "../runtime/provider.mjs";
+import {
+  mergeCanonicalTasks,
+  normalizeQueueStatus,
+  qualifyQueueId,
+  QueueIdentityError,
+  readProjectQueueFile,
+  readProjectQueueFromDb,
+} from "../runtime/queue-source.mjs";
 import { validate } from "../runtime/canvas-kit/validate.mjs";
 import { createProgressService } from "../runtime/progress.mjs";
 import { spawnSync } from "node:child_process";
@@ -633,9 +641,109 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     { sessionId: "s1", instanceId: "unattr-panel", agentId: null },
   );
 
+  // Anonymous (no toolCallId) post-tool cleanup matches by (instanceId, agentId).
+  tracker.observePreToolUse(
+    { toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "anon-panel" } },
+    { sessionId: "s1", agentId: "worker-anon" },
+    "s1",
+  );
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "anon-panel" }, "s1").agentId, "worker-anon");
+  tracker.observePostToolUse(
+    { toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "anon-panel" } },
+    { sessionId: "s1", agentId: "worker-anon" },
+    "s1",
+  );
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "anon-panel" }, "s1").agentId, null);
+
+  // subagent.completed/failed clears only that subagent while leaving other active subagents intact; root abort clears all.
+  tracker.observePreToolUse(
+    { toolCallId: "tc-a", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
+    { sessionId: "s1", agentId: "sub-a" },
+    "s1",
+  );
+  tracker.observePreToolUse(
+    { toolCallId: "tc-b", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-b" } },
+    { sessionId: "s1", agentId: "sub-b" },
+    "s1",
+  );
+  tracker.observeEvent({ type: "subagent.failed", data: { agentId: "sub-a" } });
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
+  assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
+  tracker.observeEvent({ type: "abort" });
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
+
   // Mutating SQL detector flags writes and ignores read-only SELECT queries.
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "INSERT INTO project_queue VALUES ('Q-01')" } }), true);
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "UPDATE project_queue SET status = 'done'" } }), true);
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "SELECT * FROM project_queue" } }), false);
   assert.equal(isMutatingSqlTool({ toolName: "view", toolArgs: { query: "INSERT" } }), false);
+});
+
+test("queue-source enforces identifier confinement, status normalization, malformed surfaces, and namespace guards", (t) => {
+  // Identifier confinement rejects empty, oversized (>128), and invalid characters with QueueIdentityError.
+  for (const badId of ["", "   ", "../escape", "Q 1", "a".repeat(125)]) {
+    assert.throws(() => qualifyQueueId(badId), (err) => err instanceof QueueIdentityError && err.code === "QUEUE_IDENTITY_ERROR");
+  }
+  assert.equal(qualifyQueueId(" Q-01 "), "queue:Q-01");
+
+  // Status normalization covers canonical statuses, default null/undefined, and unknown values.
+  assert.equal(normalizeQueueStatus(null), "pending");
+  assert.equal(normalizeQueueStatus("queued"), "pending");
+  assert.equal(normalizeQueueStatus("in_progress"), "in_progress");
+  assert.equal(normalizeQueueStatus("ready_to_merge"), "ready_to_merge");
+  assert.equal(normalizeQueueStatus("blocked"), "blocked");
+  assert.equal(normalizeQueueStatus("done"), "done");
+  assert.equal(normalizeQueueStatus("cancelled"), null);
+  assert.equal(normalizeQueueStatus("paused"), "unknown");
+
+  // DB without project_queue returns hasTable: false cleanly; malformed JSON surfaces, explicit description/commit, and self-deps work cleanly.
+  const dir = mkdtempSync(join(tmpdir(), "queue-source-edges-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const emptyDb = new DatabaseSync(join(dir, "empty.db"));
+  try {
+    emptyDb.exec("CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT);");
+    const absent = readProjectQueueFromDb(emptyDb);
+    assert.equal(absent.hasTable, false);
+    assert.deepEqual(absent.rows, []);
+
+    emptyDb.exec(`
+      CREATE TABLE project_queue (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, kind TEXT, priority TEXT,
+        target_repo TEXT, predicted_surfaces TEXT, ratchet INTEGER, status TEXT, depends_on TEXT, issue_ref TEXT, local_commit TEXT, updated_at TEXT
+      );
+      INSERT INTO project_queue VALUES
+        ('Q-10', 'Ship fix', 'Explicit summary', 'bug', 'P0', 'example-org/app', '[not-json', 0, 'done', '["Q-10","Q-11"]', 'example-org/app#42', 'abc1234', '2026-12-01T00:00:00Z'),
+        ('Q-11', 'Upstream', '', 'feature', 'P1', 'example-org/app', '[]', 1, 'unknown_state', '[]', '', '', NULL);
+    `);
+    const parsed = readProjectQueueFromDb(emptyDb);
+    assert.equal(parsed.hasTable, true);
+    assert.equal(parsed.rows.length, 2);
+    assert.match(parsed.rows[0].description, /^Explicit summary\nP0 · bug · example-org\/app · example-org\/app#42 · commit abc1234$/);
+    assert.equal(parsed.rows[1].status, "unknown");
+    assert.deepEqual(parsed.dependencies, [{ todoId: "queue:Q-10", dependsOn: "queue:Q-11" }]);
+  } finally {
+    emptyDb.close();
+  }
+
+  // mergeCanonicalTasks rejects reserved queue: prefix in todoDeps, deduplicates edges, and qualifies raw queue IDs.
+  assert.throws(
+    () => mergeCanonicalTasks([{ id: "t1", title: "T1", status: "pending" }], [{ todoId: "t1", dependsOn: "queue:Q-01" }], [], []),
+    QueueIdentityError,
+  );
+  const merged = mergeCanonicalTasks(
+    [{ id: "t1", title: "T1", status: "pending" }, { id: "t1", title: "Dup", status: "done" }],
+    [{ todoId: "t1", dependsOn: "t0" }, { todoId: "t1", dependsOn: "t0" }],
+    [{ id: "Q-20", title: "Raw queue row", status: "pending" }],
+    [{ todoId: "Q-20", dependsOn: "Q-19" }, { todoId: "queue:Q-20", dependsOn: "queue:Q-19" }],
+  );
+  assert.deepEqual(merged.rows.map((r) => r.id), ["t1", "queue:Q-20"]);
+  assert.deepEqual(merged.dependencies, [
+    { todoId: "t1", dependsOn: "t0" },
+    { todoId: "queue:Q-20", dependsOn: "queue:Q-19" },
+  ]);
+
+  // readProjectQueueFile fails closed on missing DB path without throwing.
+  const missing = readProjectQueueFile(join(dir, "does-not-exist.db"));
+  assert.equal(missing.ok, false);
+  assert.ok(missing.error.length > 0);
 });

@@ -39,6 +39,16 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      (opt-in for early personal repos: isolated worktrees + `ready` == `READY`
      + Completion Challenge + read-only `git merge-tree`, then single-writer
      local merge without GitHub PRs). Never infer `local-main` silently.
+   - **`issue_tracking`** (separate from `delivery_mode`): `off` (default: do
+     not create GitHub issues automatically) or `auto` (deduplicate against
+     open issues in each item's `target_repo`, create and manage a tracked
+     issue when none exists, store `owner/repo#N` in `project_queue.issue_ref`,
+     auto-link PRs with `Fixes #N` or `Relates to` in `pr` mode, and close or
+     update the issue with the verified pushed `<default>` commit SHA in
+     `local-main` mode). Because `issue_tracking` is independent of
+     `delivery_mode`, teams can use PRs + Issues, `local-main` + Issues, PRs
+     without auto-created Issues, or `local-main` without Issues (and optional
+     per-repo overrides in `issue_tracking_repos_json`).
    - **`local_push_policy`** (only for `local-main`): `ask` (default) or
      `auto-push`.
    - **`merge_policy`**: `ask` (default: call `ask_user` with merge/hold/review
@@ -110,7 +120,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        target_repo TEXT DEFAULT '', predicted_surfaces TEXT DEFAULT '[]',
        ratchet INTEGER DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued',
        depends_on TEXT DEFAULT '[]', owner_session_id TEXT DEFAULT '',
-       local_commit TEXT DEFAULT '', updated_at TEXT NOT NULL
+       local_commit TEXT DEFAULT '', issue_ref TEXT DEFAULT '',
+       updated_at TEXT NOT NULL
      );
      ```
      Valid `status` values: `queued`, `in_progress`, `ready_to_merge`,
@@ -132,11 +143,20 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        skill first; `worker_mode`, `notify_on_idle: "always"`, validated
        `model_routing_json` in Copilot; worktree thread/subagent in Codex),
        passing confirmed `delivery_mode` (`--delivery=local-main` when
-       selected), `local_push_policy`, and any user-confirmed
+       selected), `local_push_policy`, `issue_tracking` and any linked
+       `issue_ref`, and any user-confirmed
        `accepted_unverified_ui_platforms_json` while keeping merge execution
        coordinator-gated (workers stop at pre-merge handoff pinned to the exact
        head OID until the coordinator clears `merge-tree`, required `architect`
-       review, and `merge_policy`).
+       review, and `merge_policy`). When `issue_tracking` is `auto` (globally
+       or for that item's `target_repo`), search open issues in `target_repo`
+       first to deduplicate and reuse any matching issue before creating one
+       concise issue (verify repo visibility first so private context never
+       enters a public repo, prefer native `create_issue` or `--body-file`, and
+       assign to the active owner when configured), record `owner/repo#N` in
+       `project_queue.issue_ref`, and reconcile it on completion (auto-linked
+       via `Fixes #N` / `Relates to` in `pr` mode, or closed/updated with the
+       verified pushed `<default>` commit SHA in `local-main` mode).
      - **Cross-repo delivery:** When approved work spans attached repos (at
        intake or mid-task), keep isolated worktrees and honor explicit
        do-not-edit/approval limits; route missing upstream prerequisites
@@ -227,13 +247,20 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        session via `archive_session` **only** when all three hold: (1) all code
        and assets are verified merged to `<default>` (and pushed when required)
        with clean `git status` (or the session was strictly read-only with zero
-       edits), (2) zero open work or unhanded-off deliverables remain on that
-       session, and (3) zero remaining questions, open concerns, or attached
-       automations exist. Whenever all three hold, immediately call
-       `archive_session` in the same turn as marking work `done` (and sweep any
-       verified-done stragglers spotted in `get_sessions_status`, including
-       completed read-only audit, planning, or research chats); if any check
-       fails or is uncertain, retain the session. Before final handoff or
+       edits), (2) zero open work, unhanded-off deliverables, or unacted-on
+       findings/recommendations remain on that session, and (3) zero remaining
+       questions, open concerns, or attached automations exist. Whenever all
+       three hold for a merged worktree, immediately call `archive_session` in
+       the same turn as marking work `done` (and sweep verified-done stragglers
+       in `get_sessions_status`). **Do not auto-archive read-only audit,
+       review, planning, or research chats that returned actionable findings,
+       recommendations, or options:** publish/summarize the report, prompt the
+       user via `ask_user` (batching multi-repo audit findings once the batch
+       finishes), and keep those sessions open until the user reviews or
+       dispositions the findings (archive a read-only audit/plan/research chat
+       automatically only when it found zero actionable issues or after the
+       user explicitly dispositions its findings or asks to archive it). If any
+       check fails or is uncertain, retain the session. Before final handoff or
        archiving, stop any worktree-local background build daemons or preview
        servers started by that session so archived worktrees never leak RAM or
        file locks.
