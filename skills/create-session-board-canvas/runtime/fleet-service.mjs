@@ -481,6 +481,7 @@ export function createFleetService({
   let watchdogInitPromise = null;
   let stickyProjectScoped = false;
   const confirmedOwnedIds = new Set();
+  const revokedOwnedIds = new Set();
 
   async function ensureWatchdog() {
     if (resolvedWatchdog) return resolvedWatchdog;
@@ -655,21 +656,24 @@ export function createFleetService({
       const projectScoped = Boolean(stickyProjectScoped && hostSessionId);
       if (projectScoped) {
         confirmedOwnedIds.add(hostSessionId);
-        const catalogExcludedIds = new Set();
         for (const item of catalogItems) {
           const id = String(item?.id || item?.session_id || "");
           if (!id || id === hostSessionId) continue;
           if (item?.archived_at || hasConflictingParent(item)) {
             confirmedOwnedIds.delete(id);
-            catalogExcludedIds.add(id);
+            revokedOwnedIds.add(id);
           } else if (isOwnedByHost(item)) {
+            revokedOwnedIds.delete(id);
             confirmedOwnedIds.add(id);
           }
         }
         for (const st of statusItems) {
           const id = String(st?.id || st?.session_id || st?.project_session_id || "");
           if (!id || id === hostSessionId) continue;
-          if (catalogExcludedIds.has(id) || hasConflictingParent(st)) {
+          if (hasConflictingParent(st)) {
+            confirmedOwnedIds.delete(id);
+            revokedOwnedIds.add(id);
+          } else if (revokedOwnedIds.has(id)) {
             confirmedOwnedIds.delete(id);
           } else if (isOwnedByHost(st)) {
             confirmedOwnedIds.add(id);

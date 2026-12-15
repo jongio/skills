@@ -1059,6 +1059,85 @@ test("stale fleet refresh from a prior viewer epoch cannot restore revoked proje
   assert.equal(finalSnap.sessions.some((s) => s.id === "reassigned-w1"), false);
 });
 
+test("catalog ownership revocation persists when later refreshes omit the worker while status and local artifacts stay stale", async (t) => {
+  let phase = 1;
+  const fleet = createFleetService({
+    hostSessionId: "proj-a",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        if (phase === 1) {
+          return [
+            { id: "proj-a", name: "Project A", session_type: "agent" },
+            { id: "moved-w1", name: "Worker 1", parent_session_id: "proj-a", coordinating_creator_session_id: "proj-a" },
+          ];
+        }
+        if (phase === 2) {
+          return [
+            { id: "proj-a", name: "Project A", session_type: "agent" },
+            { id: "moved-w1", name: "Worker 1", parent_session_id: "proj-b", coordinating_creator_session_id: "proj-b" },
+          ];
+        }
+        if (phase === 3) {
+          return [{ id: "proj-a", name: "Project A", session_type: "agent" }];
+        }
+        return [
+          { id: "proj-a", name: "Project A", session_type: "agent" },
+          { id: "moved-w1", name: "Worker 1", parent_session_id: "proj-a", coordinating_creator_session_id: "proj-a" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-a", name: "Project A", session_type: "agent", activity: { status: "idle" } },
+          {
+            id: "moved-w1",
+            name: "Worker 1",
+            parent_session_id: "proj-a",
+            coordinating_creator_session_id: "proj-a",
+            activity: { status: "busy", waiting_on: "user_input" },
+            awaiting_user_input: true,
+            awaiting_input: { request_id: "req-stale", prompt: "Stale prompt" },
+          },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => ({
+        sessions: [
+          { id: "proj-a", name: "Project A", todos: [], updatedAt: new Date().toISOString() },
+          { id: "moved-w1", name: "Worker 1", todos: [{ id: "t1", title: "Work", status: "in_progress" }], updatedAt: new Date().toISOString() },
+        ],
+        stats: {},
+      }),
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleet.shutdown());
+
+  // Snapshot 1: owned by Project A -> present in A's board and inbox.
+  const snap1 = await fleet.refreshFleet();
+  assert.equal(snap1.sessions.some((s) => s.id === "moved-w1"), true);
+  assert.equal(snap1.inbox.some((item) => item.sessionId === "moved-w1"), true);
+
+  // Snapshot 2: catalog reparents moved-w1 to Project B while status still says A -> excluded.
+  phase = 2;
+  const snap2 = await fleet.refreshFleet();
+  assert.equal(snap2.sessions.some((s) => s.id === "moved-w1"), false);
+  assert.equal(snap2.inbox.some((item) => item.sessionId === "moved-w1"), false);
+
+  // Snapshot 3: catalog omits moved-w1 while stale status + local artifacts remain -> MUST stay excluded.
+  phase = 3;
+  const snap3 = await fleet.refreshFleet();
+  assert.equal(snap3.sessions.some((s) => s.id === "moved-w1"), false);
+  assert.equal(snap3.inbox.some((item) => item.sessionId === "moved-w1"), false);
+
+  // Snapshot 4: authoritative catalog re-ownership by Project A restores moved-w1 cleanly.
+  phase = 4;
+  const snap4 = await fleet.refreshFleet();
+  assert.equal(snap4.sessions.some((s) => s.id === "moved-w1"), true);
+});
+
 test("pending panel C opening and closing during panel A set_scope('projects') still registers surviving panel B", async (t) => {
   let blockThirdRefresh = false;
   let releaseThirdRefresh = () => {};
