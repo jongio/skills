@@ -70,9 +70,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"},`
      `"architect":{...}}` (defaulting omitted fields to host defaults). Drop an
      unsupported `reasoning_effort` or `context_tier` independently if the
-     chosen model is valid. Warn if the coordinator uses Auto/Fusion or a
-     high-multiplier model that children inherit it unless `model_routing_json`
-     sets a lower-cost model.
+     chosen model is valid. Advise pinning the coordinator itself to one steady
+     model in the UI picker instead of Auto/Fusion (short wakeup notifications
+     misclassify, thrash models across turns, and drop cache/schema context),
+     and warn that children inherit the coordinator model unless
+     `model_routing_json` sets another model.
    - **Host-unavailable UI platforms (only when Step 1 finds a declared UI
      platform with no live runner on this host):** Ask once whether to accept
      those specific platforms as standing `Not verified (no local runner)`
@@ -115,16 +117,22 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      );
      ```
      Valid `status` values: `queued`, `in_progress`, `ready_to_merge`,
-     `blocked`, `done`, `cancelled`. If an existing Project already uses a
-     single-row wide-column `project_config` or older `project_queue` table,
-     preserve existing rows and add any missing columns via `ALTER TABLE`
-     rather than dropping or recreating it. Always inspect
-     `PRAGMA table_info(<table>)` before querying, inserting into, or altering
-     any existing SQLite table whose columns are not already verified in this
-     turn (never assume `CREATE TABLE IF NOT EXISTS` matches an existing
-     table's columns). Keep state on these two canonical tables instead of
-     creating ad-hoc side tables; serialize shared devices or baseline fixes
-     through normal `project_queue` items and `depends_on`.
+     `blocked`, `done`, `cancelled`. **Auto-migrate legacy schemas on re-run:**
+     Always inspect `PRAGMA table_info(<table>)` before querying, inserting
+     into, or altering any existing table whose columns are not verified in
+     this turn (never assume `CREATE TABLE IF NOT EXISTS` matches an existing
+     table). On re-run, automatically `ALTER TABLE project_queue ADD COLUMN`
+     for every missing canonical column (`description`, `owner_session_id`,
+     `local_commit`, `issue_ref`, `updated_at`), and preserve/normalize any
+     single-row wide-column `project_config` without dropping existing rows.
+     Keep state on these two tables instead of ad-hoc side tables; serialize
+     shared devices or baseline fixes via `project_queue` and `depends_on`.
+   - **Sync Project Memory (Persistent Projects):** When `update_project_memory`
+     is available, write or refresh a compact digest of attached repos'
+     `AGENTS.md`/`CLAUDE.md`/ADR rules (detached Project chats do not auto-load
+     repo `AGENTS.md`), confirmed `project_config`, exact verified table column
+     names, and approved non-secret tool/release paths (never secrets) so they
+     survive compactions.
    - **Standing coordination rules for the coordinator:**
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
        independent queued item (`worker_agent` via `kickoff.agent` when
@@ -196,37 +204,34 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        conflicts/freshness), and send high-impact or major UI diffs to
        `architect` for 1-turn review.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
-       mode, genuine user/product/UX/scope decisions, or unanswered product
-       questions in child handoffs/plans, even in `autopilot`, and
-       recommend/default to the right, durable fix (even if it takes longer)
-       instead of the shortest or least-conflict shortcut. **Make every
-       `ask_user` card self-contained in the field itself:** Copilot App's
-       pinned prompt card renders each field's `title`, `description`, and
-       choices/`default` without always showing `ask_user.message`, so always
-       include `<repo or task ID / session>: <specific decision>` in every
-       field's `title` (never a vague bare title like `"Approved config path"`
-       or `"Action"`) and state what is blocked, why it is needed, and the
-       impact of each choice in `description` (as well as `message` for CLI
-       relays). Never set `default` to a passive bail-out string on a freeform
-       text field (the UI renders `default` as `(Recommended)`), and always
-       check `project_config` and prior Project session history
-       (`session_store_sql`) before asking the user for a non-secret path or
-       setting already confirmed earlier in the Project. Distinguish internal
-       workflow routing from genuine user decisions: when a child pauses on
-       `ask_user` solely for an operational routing choice within coordinator
-       authority (such as fixing a confirmed regression in a merge session vs.
-       returning it to the original worker, choosing repo routing, or granting
-       a merge/device lock), decide and answer the child directly via
-       `answer_session_input` instead of escalating a mechanical routing prompt
-       to the user and stalling the Project. Because an open `ask_user` blocks
-       incoming child notifications until answered, **first drain every
-       independent autonomous action that does not depend on the user's
-       answer** (grant merge locks to verified `ready_to_merge` branches under
+       mode, genuine product/UX/scope/destructive decisions, or unanswered
+       product questions in child handoffs/plans, even in `autopilot`, and
+       recommend/default to the durable root-cause fix over shortcuts. **Raise
+       the `ask_user` bar:** reserve `ask_user` strictly for real decisions and
+       approval gates; instruct workers and coordinators to check
+       `project_config`, Project Memory, `session_store_sql`, and repo
+       standards first so they reuse previously approved non-secret paths or
+       settings and pick the clear repo-standard option instead of interrupting
+       the user. **Make every `ask_user` card self-contained in the field
+       itself:** Copilot App's pinned card renders each field's `title`,
+       `description`, and choices/`default` without always showing
+       `ask_user.message`, so put `<repo or task ID / session>: <specific
+       decision>` in every field's `title` (never a bare title like `"Action"`)
+       and state what is blocked, why it is needed, and choice impact in
+       `description` (plus `message` for CLI relays). Never set `default` to a
+       passive bail-out string on a freeform text field (UI labels `default` as
+       `(Recommended)`). Distinguish internal routing from real user decisions:
+       when a child pauses solely for operational routing within coordinator
+       authority (fixing a regression in a merge session vs. returning it, repo
+       routing, or granting a lock), answer directly via `answer_session_input`
+       instead of escalating to the user. Because an open `ask_user` blocks
+       child notifications until answered, **first drain every independent
+       autonomous action that does not depend on the user's answer** (grant
+       merge locks to verified `ready_to_merge` branches under
        `merge_policy=auto`, launch ready non-overlapping `queued` items, and
        unblock dependents), check `get_sessions_status` for pending child input
-       (relaying child blockers before opening merge cards), and batch ready
-       decisions into one `ask_user` call instead of firing serial prompts
-       while independent branches sit idle.
+       (relaying blockers before merge cards), and batch ready decisions into
+       one `ask_user` call.
      - **Assertive backlog & continuous queue draining:** Treat the Project
        backlog as a live pipeline to drive down to zero, never a passive inbox.
        On every worker completion, merge, error, cancellation, or `QUEUE-ADD`

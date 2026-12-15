@@ -36,8 +36,9 @@ an invoked `skill`.
   field's `title`, explain what is blocked and why in `description`, and
   include findings, options, and recommendation in `message` (never put a
   passive bail-out as a text field's `default`). Always recommend and default
-  to the right, durable root-cause fix over shortcuts. Reserve `ask_user` for
-  real decisions or gates; fix clear in-scope review bugs directly.
+  to the durable root-cause fix over shortcuts. Reserve `ask_user` for real
+  product/UX/scope/destructive decisions or gates; reuse `project_config` /
+  Project Memory, follow repo standards, and fix in-scope bugs directly.
 - **Keep diffs simple and proportional:** Default to the simplest code and
   tests meeting requirements; cut speculative options, redundant builders, and
   fixture bloat; re-run `gut-check` or ask if scope balloons across review

@@ -136,6 +136,8 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   assert.match(exit, /one line per workflow step with its outcome/);
   assert.match(exit, /report "not published" with the reason/);
   assert.match(skill, /Never finish with unanswered questions/i);
+  assert.match(skill, /Reserve `ask_user` strictly for real product, UX, scope, or destructive/);
+  assert.match(skill, /reuse previously approved non-secret paths or settings/);
   assert.match(skill, /in every field's `title`/);
   assert.match(skill, /even in `autopilot`/);
 });
