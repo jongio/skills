@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -123,9 +126,12 @@ const SECRET_PATTERNS = Object.freeze([
   { label: "Bearer token", re: /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/i },
   {
     label: "Inline credential assignment",
-    re: /\b(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|signing[_-]?key)\s*[:=]\s*["']?[^\s"',;]{8,}/i,
+    re: /(?:["']?(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|signing[_-]?key|private[_-]?key|auth[_-]?token|bearer[_-]?token)["']?\s*[:=]\s*["']?[^\s"',;}{]{6,})/i,
   },
 ]);
+
+const SENSITIVE_KEY_RE =
+  /(?:^|[._-])(password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret|private[_-]?key|signing[_-]?key|bearer[_-]?token|auth[_-]?token|credentials?)(?:$|[._-])/i;
 
 export class ProjectStateError extends Error {
   constructor(message, code = "PROJECT_STATE_ERROR", details = null) {
@@ -136,17 +142,58 @@ export class ProjectStateError extends Error {
   }
 }
 
-export function assertNoSecrets(value, fieldName = "value") {
-  const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
-  for (const { label, re } of SECRET_PATTERNS) {
-    if (re.test(text)) {
+function inspectSecretsRecursive(value, fieldName) {
+  const leafKey = String(fieldName ?? "").split(".").pop() ?? "";
+  if (SENSITIVE_KEY_RE.test(leafKey)) {
+    const hasNonEmpty =
+      typeof value === "string"
+        ? value.trim().length > 0
+        : value !== null && value !== undefined && JSON.stringify(value) !== "{}" && JSON.stringify(value) !== "[]";
+    if (hasNonEmpty) {
       throw new ProjectStateError(
-        `Refused to persist potential secret (${label}) in ${fieldName}`,
+        `Refused to persist sensitive credential key "${leafKey}" in ${fieldName}`,
         "SECRET_REJECTED",
-        { fieldName, kind: label },
+        { fieldName, kind: "Sensitive credential key" },
       );
     }
   }
+  if (typeof value === "string") {
+    for (const { label, re } of SECRET_PATTERNS) {
+      if (re.test(value)) {
+        throw new ProjectStateError(
+          `Refused to persist potential secret (${label}) in ${fieldName}`,
+          "SECRET_REJECTED",
+          { fieldName, kind: label },
+        );
+      }
+    }
+    const trimmed = value.trim();
+    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        parsed = null;
+      }
+      if (parsed && typeof parsed === "object") inspectSecretsRecursive(parsed, fieldName);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      inspectSecretsRecursive(value[i], `${fieldName}[${i}]`);
+    }
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      inspectSecretsRecursive(v, `${fieldName}.${k}`);
+    }
+  }
+}
+
+export function assertNoSecrets(value, fieldName = "value") {
+  inspectSecretsRecursive(value, fieldName);
 }
 
 function nowIso(now) {
@@ -286,12 +333,23 @@ export function validateProjectDb(db) {
       missingTables.push(tableName);
       continue;
     }
-    const existing = getColumnSet(db, tableName);
+    const tableCols = getTableColumns(db, tableName);
+    const existing = new Set(tableCols.map((col) => col.name));
     if (tableName === "project_config" && (!existing.has("key") || !existing.has("value"))) {
       wrongShapes.push(
         `project_config uses wide-column legacy layout (columns: ${[...existing].join(", ")}) instead of canonical (key, value, updated_at)`,
       );
       continue;
+    }
+    const pkCol = expectedCols.find((c) => /\bPRIMARY\s+KEY\b/i.test(c.ddl));
+    if (pkCol) {
+      const pkCols = tableCols.filter((c) => c.pk > 0);
+      const actualPk = tableCols.find((c) => c.name === pkCol.name);
+      if (actualPk && (pkCols.length !== 1 || actualPk.pk !== 1)) {
+        wrongShapes.push(
+          `${tableName}.${pkCol.name} must be a single-column PRIMARY KEY required for canonical ON CONFLICT upserts`,
+        );
+      }
     }
     const missing = expectedCols.map((c) => c.name).filter((name) => !existing.has(name));
     if (missing.length > 0) {
@@ -559,6 +617,7 @@ function normalizeJsonQueueItem(raw, ts) {
   const item = raw && typeof raw === "object" ? raw : {};
   const owner =
     item.owner_session_id ?? item.worker_session_id ?? item.session_id ?? "";
+  const depCheck = parseJsonArrayStrict(item.depends_on);
   return {
     id: String(item.id ?? "").trim(),
     title: String(item.title ?? "").trim(),
@@ -571,9 +630,8 @@ function normalizeJsonQueueItem(raw, ts) {
       : parseJsonArray(item.predicted_surfaces),
     ratchet: item.ratchet ? 1 : 0,
     status: String(item.status ?? "queued"),
-    depends_on: Array.isArray(item.depends_on)
-      ? item.depends_on.map(String)
-      : parseJsonArray(item.depends_on),
+    depends_on: depCheck.ok ? depCheck.value : String(item.depends_on ?? ""),
+    depends_on_malformed: !depCheck.ok,
     owner_session_id: String(owner ?? ""),
     local_commit: String(item.local_commit ?? ""),
     issue_ref: String(item.issue_ref ?? ""),
@@ -581,19 +639,25 @@ function normalizeJsonQueueItem(raw, ts) {
   };
 }
 
-export function parseJsonArray(raw) {
-  if (Array.isArray(raw)) return raw.map((v) => String(v ?? "").trim()).filter(Boolean);
+export function parseJsonArrayStrict(raw) {
+  if (Array.isArray(raw)) {
+    return { ok: true, value: raw.map((v) => String(v ?? "").trim()).filter(Boolean) };
+  }
   const text = String(raw ?? "").trim();
-  if (!text || text === "[]") return [];
+  if (!text || text === "[]") return { ok: true, value: [] };
   try {
     const parsed = JSON.parse(text);
     if (Array.isArray(parsed)) {
-      return parsed.map((v) => String(v ?? "").trim()).filter(Boolean);
+      return { ok: true, value: parsed.map((v) => String(v ?? "").trim()).filter(Boolean) };
     }
   } catch {
-    /* ignore malformed */
+    /* malformed */
   }
-  return [];
+  return { ok: false, value: [] };
+}
+
+export function parseJsonArray(raw) {
+  return parseJsonArrayStrict(raw).value;
 }
 
 function writeJsonAtomic(filePath, data, failStep = null) {
@@ -824,12 +888,16 @@ export function listQueueItems(db) {
          id ASC`,
     )
     .all()
-    .map((row) => ({
-      ...row,
-      ratchet: Number(row.ratchet ?? 0),
-      predicted_surfaces: parseJsonArray(row.predicted_surfaces),
-      depends_on: parseJsonArray(row.depends_on),
-    }));
+    .map((row) => {
+      const depParsed = parseJsonArrayStrict(row.depends_on);
+      return {
+        ...row,
+        ratchet: Number(row.ratchet ?? 0),
+        predicted_surfaces: parseJsonArray(row.predicted_surfaces),
+        depends_on: depParsed.value,
+        depends_on_malformed: !depParsed.ok,
+      };
+    });
 }
 
 export function upsertQueueItem(db, item, options = {}) {
@@ -851,7 +919,14 @@ export function upsertQueueItem(db, item, options = {}) {
   assertNoSecrets(description, `project_queue.${id}.description`);
 
   const surfaces = JSON.stringify(parseJsonArray(item.predicted_surfaces));
-  const deps = JSON.stringify(parseJsonArray(item.depends_on));
+  const depCheck = parseJsonArrayStrict(item.depends_on);
+  if (!depCheck.ok) {
+    throw new ProjectStateError(
+      `Queue item "${id}" has malformed depends_on (must be a JSON array of IDs)`,
+      "INVALID_DEPENDS_ON",
+    );
+  }
+  const deps = JSON.stringify(depCheck.value);
   db.prepare(
     `INSERT INTO project_queue (
        id, title, description, kind, priority, target_repo, predicted_surfaces,
@@ -938,58 +1013,121 @@ function isDecisionExpired(row, nowStr) {
   if (!exp) return false;
   const expMs = Date.parse(exp);
   const nowMs = Date.parse(nowStr);
-  if (!Number.isFinite(expMs) || !Number.isFinite(nowMs)) return false;
+  // Fail closed: an unparseable expires_at never grants reuse.
+  if (!Number.isFinite(expMs) || !Number.isFinite(nowMs)) return true;
   return expMs <= nowMs;
 }
 
-function parseConstraints(raw) {
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw;
-  const text = String(raw ?? "").trim();
-  if (!text || text === "{}") return {};
+function validateExpiresAt(raw) {
+  const exp = String(raw ?? "").trim();
+  if (!exp) return "";
+  if (!Number.isFinite(Date.parse(exp))) {
+    throw new ProjectStateError(
+      `Invalid ISO-8601 expires_at timestamp "${exp}"`,
+      "INVALID_EXPIRES_AT",
+    );
+  }
+  return exp;
+}
+
+function parseConstraintsStrict(raw, { failClosed = false } = {}) {
+  if (raw === undefined || raw === null || raw === "") return { ok: true, value: {} };
+  if (typeof raw === "object" && !Array.isArray(raw)) return { ok: true, value: raw };
+  const text = String(raw).trim();
+  if (!text || text === "{}") return { ok: true, value: {} };
   try {
     const parsed = JSON.parse(text);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { ok: true, value: parsed };
+    }
   } catch {
-    return {};
+    /* handled below */
   }
+  if (failClosed) return { ok: false, value: null };
+  throw new ProjectStateError("constraints_json must be a valid JSON object", "INVALID_CONSTRAINTS");
+}
+
+function parseConstraints(raw) {
+  const res = parseConstraintsStrict(raw, { failClosed: true });
+  return res.ok ? res.value : {};
+}
+
+function canonicalizeValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalizeValue);
+  if (value && typeof value === "object") {
+    const sorted = Object.create(null);
+    for (const key of Object.keys(value).sort()) {
+      Object.defineProperty(sorted, key, {
+        value: canonicalizeValue(value[key]),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function canonicalConstraintsString(raw) {
+  const parsed = parseConstraintsStrict(raw, { failClosed: true });
+  if (!parsed.ok) return null;
+  return JSON.stringify(canonicalizeValue(parsed.value));
 }
 
 function constraintsMatch(storedRaw, requiredRaw) {
-  const stored = parseConstraints(storedRaw);
-  const required = parseConstraints(requiredRaw);
-  for (const [k, v] of Object.entries(required)) {
-    if (!Object.hasOwn(stored, k) || JSON.stringify(stored[k]) !== JSON.stringify(v)) {
-      return false;
-    }
-  }
-  return true;
+  const storedKey = canonicalConstraintsString(storedRaw);
+  const requiredKey = canonicalConstraintsString(requiredRaw);
+  if (storedKey === null || requiredKey === null) return false;
+  return storedKey === requiredKey;
 }
 
 function matchesDecisionScope(row, query) {
   if (normalizeScopeKey(row.scope_key) !== normalizeScopeKey(query.scope_key)) return false;
   // Exact approval_scope match prevents silently expanding narrow approval to release/destructive scopes.
-  if (String(row.approval_scope || "task").toLowerCase() !== String(query.approval_scope || "task").toLowerCase()) {
+  const scope = String(row.approval_scope || "task").toLowerCase();
+  if (scope !== String(query.approval_scope || "task").toLowerCase()) {
     return false;
   }
   const rowRepo = normalizeRepo(row.target_repo);
   const queryRepo = normalizeRepo(query.target_repo);
-  if (row.approval_scope === "project") {
+  if (scope === "project") {
     if (rowRepo && queryRepo && rowRepo !== queryRepo) return false;
   } else if (rowRepo !== queryRepo) {
     return false;
   }
-  if (row.approval_scope === "task") {
+  if (scope === "task") {
     const rowItem = String(row.queue_item_id ?? "").trim();
     const queryItem = String(query.queue_item_id ?? "").trim();
-    if (rowItem && queryItem && rowItem !== queryItem) return false;
+    // Task-scoped approvals require exact non-empty task identity on both sides.
+    if (!rowItem || !queryItem || rowItem !== queryItem) return false;
   }
   if (!constraintsMatch(row.constraints_json, query.constraints)) return false;
   return true;
 }
 
+export function normalizeSessionsInput(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "object") {
+    if (Array.isArray(raw.sessions)) return raw.sessions;
+    if (Array.isArray(raw.project_sessions) || Array.isArray(raw.chat_sessions)) {
+      return [
+        ...(Array.isArray(raw.project_sessions) ? raw.project_sessions : []),
+        ...(Array.isArray(raw.chat_sessions) ? raw.chat_sessions : []),
+      ];
+    }
+  }
+  throw new ProjectStateError(
+    "Sessions snapshot must be an array or an object with sessions / project_sessions arrays",
+    "INVALID_SESSIONS_SNAPSHOT",
+  );
+}
+
 function extractLiveAwaitingInputs(sessions) {
+  const list = normalizeSessionsInput(sessions) ?? [];
   const out = [];
-  for (const sess of Array.isArray(sessions) ? sessions : []) {
+  for (const sess of list) {
     if (!sess || typeof sess !== "object") continue;
     const sessionId = String(sess.id ?? sess.session_id ?? "").trim();
     const awaiting = sess.awaiting_input ?? sess.awaitingInput ?? null;
@@ -1034,7 +1172,7 @@ export function checkDecisionBeforeAsking(db, query, options = {}) {
     scope_key: scopeKey,
     approval_scope: approvalScope,
     config_key: String(query?.config_key ?? "").trim(),
-    constraints: parseConstraints(query?.constraints ?? query?.constraints_json),
+    constraints: parseConstraintsStrict(query?.constraints ?? query?.constraints_json).value,
   };
 
   // Step 1: Existing project_config
@@ -1069,8 +1207,9 @@ export function checkDecisionBeforeAsking(db, query, options = {}) {
   }
 
   // Step 3: Existing pending questions (plus live session awaiting_input reconciliation)
-  const liveInputs = extractLiveAwaitingInputs(options.sessions);
-  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const normalizedSessions = normalizeSessionsInput(options.sessions);
+  const liveInputs = extractLiveAwaitingInputs(normalizedSessions);
+  const hasLiveSnapshot = Array.isArray(normalizedSessions);
   const pendingRows = listDecisions(db, { status: "pending" });
   const stalePendingIds = [];
 
@@ -1122,10 +1261,11 @@ export function claimPendingDecision(db, input, options = {}) {
     );
   }
   const approvalScope = validateApprovalScope(input?.approval_scope ?? "task");
-  const constraintsObj = parseConstraints(input?.constraints ?? input?.constraints_json);
-  const constraintsJson = JSON.stringify(constraintsObj);
+  const constraintsObj = parseConstraintsStrict(input?.constraints ?? input?.constraints_json).value;
+  const constraintsJson = JSON.stringify(canonicalizeValue(constraintsObj));
+  const expiresAt = validateExpiresAt(input?.expires_at);
   assertNoSecrets(question, "project_decisions.question");
-  assertNoSecrets(constraintsJson, "project_decisions.constraints_json");
+  assertNoSecrets(constraintsObj, "project_decisions.constraints_json");
 
   db.exec("BEGIN IMMEDIATE;");
   try {
@@ -1193,7 +1333,7 @@ export function claimPendingDecision(db, input, options = {}) {
       requestId,
       question,
       constraintsJson,
-      String(input.expires_at ?? "").trim(),
+      expiresAt,
       String(input.source ?? "ask_user").trim(),
       ts,
       ts,
@@ -1238,20 +1378,39 @@ export function resolveDecision(db, input, options = {}) {
       );
     }
     const expectedReq = String(input?.expected_request_id ?? "").trim();
-    if (expectedReq && existing.request_id && existing.request_id !== expectedReq) {
-      throw new ProjectStateError(
-        `Stale request_id mismatch for decision "${id}" (expected "${existing.request_id}", got "${expectedReq}")`,
-        "STALE_REQUEST_ID",
-      );
+    if (existing.request_id) {
+      if (!expectedReq || existing.request_id !== expectedReq) {
+        throw new ProjectStateError(
+          `Stale or missing request_id for decision "${id}" (expected "${existing.request_id}", got "${expectedReq || "(none)"}")`,
+          "STALE_REQUEST_ID",
+        );
+      }
+      const normalizedSessions = normalizeSessionsInput(options.sessions);
+      if (Array.isArray(normalizedSessions)) {
+        const liveInputs = extractLiveAwaitingInputs(normalizedSessions);
+        const stillLive = liveInputs.some(
+          (inp) =>
+            inp.requestId === existing.request_id &&
+            (!existing.requesting_session_id || !inp.sessionId || inp.sessionId === existing.requesting_session_id),
+        );
+        if (!stillLive) {
+          throw new ProjectStateError(
+            `Pending request_id "${existing.request_id}" for decision "${id}" is no longer live in session snapshot`,
+            "STALE_REQUEST_ID",
+          );
+        }
+      }
     }
 
-    const constraintsJson =
+    const constraintsObj =
       input.constraints !== undefined || input.constraints_json !== undefined
-        ? JSON.stringify(parseConstraints(input.constraints ?? input.constraints_json))
-        : existing.constraints_json;
-    assertNoSecrets(constraintsJson, "project_decisions.constraints_json");
+        ? parseConstraintsStrict(input.constraints ?? input.constraints_json).value
+        : null;
+    const constraintsJson =
+      constraintsObj !== null ? JSON.stringify(canonicalizeValue(constraintsObj)) : existing.constraints_json;
+    if (constraintsObj !== null) assertNoSecrets(constraintsObj, "project_decisions.constraints_json");
     const expiresAt =
-      input.expires_at !== undefined ? String(input.expires_at ?? "").trim() : existing.expires_at;
+      input.expires_at !== undefined ? validateExpiresAt(input.expires_at) : existing.expires_at;
     const source = input.source ? String(input.source).trim() : existing.source;
 
     db.prepare(
@@ -1459,21 +1618,41 @@ function isLockExpired(lock, nowStr) {
   if (!exp) return false;
   const expMs = Date.parse(exp);
   const nowMs = Date.parse(nowStr);
-  return Number.isFinite(expMs) && Number.isFinite(nowMs) && expMs <= nowMs;
+  if (!Number.isFinite(expMs) || !Number.isFinite(nowMs)) return false;
+  return expMs <= nowMs;
 }
 
-function evaluateLockStaleness(lock, sessionMap, hasLiveSnapshot, queueById, nowStr) {
-  if (isLockExpired(lock, nowStr)) return "expired";
+function evaluateLockStaleness(
+  lock,
+  sessionMap,
+  hasLiveSnapshot,
+  queueById,
+  nowStr,
+  idleGraceSeconds = 120,
+) {
+  const holder = hasLiveSnapshot ? sessionMap.get(lock.holder_session_id) : null;
+  // Never steal a lock while live session telemetry confirms the holder is actively busy.
+  if (holder && !holder.archived && holder.activity === "busy") {
+    return null;
+  }
   const qItem = lock.queue_item_id ? queueById.get(lock.queue_item_id) : null;
   if (qItem && (qItem.status === "done" || qItem.status === "cancelled")) {
     return `queue_item_${qItem.status}`;
   }
   if (hasLiveSnapshot) {
-    const holder = sessionMap.get(lock.holder_session_id);
     if (!holder || holder.archived) return "holder_missing_or_archived";
     if (holder.hasError) return "holder_errored";
-    if (holder.activity === "idle" && !holder.hasPendingInput) return "holder_idle";
   }
+  if (holder && holder.activity === "idle" && !holder.hasPendingInput) {
+    const hbMs = Date.parse(String(lock.heartbeat_at || lock.acquired_at || ""));
+    const nowMs = Date.parse(nowStr);
+    const graceMs = Math.max(0, Number(idleGraceSeconds ?? 120)) * 1000;
+    if (Number.isFinite(hbMs) && Number.isFinite(nowMs) && nowMs - hbMs < graceMs) {
+      return null;
+    }
+    return isLockExpired(lock, nowStr) ? "expired" : "holder_idle_past_grace";
+  }
+  if (isLockExpired(lock, nowStr)) return "expired";
   return null;
 }
 
@@ -1483,41 +1662,62 @@ export function listLocks(db) {
 
 export function reconcileLocks(db, options = {}) {
   const ts = nowIso(options.now);
-  const hasLiveSnapshot = Array.isArray(options.sessions);
-  const normalizedSessions = (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean);
+  const normalizedInput = normalizeSessionsInput(options.sessions);
+  const hasLiveSnapshot = Array.isArray(normalizedInput);
+  const normalizedSessions = (normalizedInput ?? []).map(normalizeSessionEntry).filter(Boolean);
   const sessionMap = new Map(normalizedSessions.map((s) => [s.id, s]));
-  const queueById = new Map(listQueueItems(db).map((q) => [q.id, q]));
+  const idleGraceSeconds = options.idleGraceSeconds ?? 120;
 
-  const locks = listLocks(db);
-  const activeLocks = [];
-  const staleLocks = [];
+  const inspect = () => {
+    const queueById = new Map(listQueueItems(db).map((q) => [q.id, q]));
+    const locks = listLocks(db);
+    const activeLocks = [];
+    const staleLocks = [];
+    for (const lock of locks) {
+      const reason = evaluateLockStaleness(
+        lock,
+        sessionMap,
+        hasLiveSnapshot,
+        queueById,
+        ts,
+        idleGraceSeconds,
+      );
+      if (reason) staleLocks.push({ ...lock, stale_reason: reason });
+      else activeLocks.push(lock);
+    }
+    return { activeLocks, staleLocks };
+  };
+
+  if (!options.releaseStale) {
+    const { activeLocks, staleLocks } = inspect();
+    return { ok: true, activeLocks, staleLocks, released: [] };
+  }
+
   const released = [];
-
-  for (const lock of locks) {
-    const reason = evaluateLockStaleness(lock, sessionMap, hasLiveSnapshot, queueById, ts);
-    if (reason) {
-      staleLocks.push({ ...lock, stale_reason: reason });
-    } else {
-      activeLocks.push(lock);
-    }
-  }
-
-  if (options.releaseStale && staleLocks.length > 0) {
-    db.exec("BEGIN IMMEDIATE;");
-    try {
-      const del = db.prepare("DELETE FROM project_locks WHERE resource_key = ?");
-      for (const stale of staleLocks) {
-        del.run(stale.resource_key);
-        released.push({ resource_key: stale.resource_key, holder_session_id: stale.holder_session_id, reason: stale.stale_reason });
+  let result;
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    result = inspect();
+    const del = db.prepare(
+      "DELETE FROM project_locks WHERE resource_key = ? AND holder_session_id = ? AND acquired_at = ?",
+    );
+    for (const stale of result.staleLocks) {
+      const res = del.run(stale.resource_key, stale.holder_session_id, stale.acquired_at);
+      if (Number(res?.changes ?? 0) > 0) {
+        released.push({
+          resource_key: stale.resource_key,
+          holder_session_id: stale.holder_session_id,
+          reason: stale.stale_reason,
+        });
       }
-      db.exec("COMMIT;");
-    } catch (error) {
-      try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
-      throw error;
     }
+    db.exec("COMMIT;");
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+    throw error;
   }
 
-  return { ok: true, activeLocks, staleLocks, released };
+  return { ok: true, activeLocks: result.activeLocks, staleLocks: result.staleLocks, released };
 }
 
 export function acquireLock(db, input, options = {}) {
@@ -1530,29 +1730,40 @@ export function acquireLock(db, input, options = {}) {
   const ttlSeconds = Number(input?.ttl_seconds ?? 0);
   const expiresAt =
     input?.expires_at !== undefined
-      ? String(input.expires_at ?? "").trim()
+      ? validateExpiresAt(input.expires_at)
       : Number.isFinite(ttlSeconds) && ttlSeconds > 0
         ? new Date(Date.parse(ts) + ttlSeconds * 1000).toISOString()
         : "";
 
-  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const normalizedInput = normalizeSessionsInput(options.sessions);
+  const hasLiveSnapshot = Array.isArray(normalizedInput);
   const sessionMap = new Map(
-    (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean).map((s) => [s.id, s]),
+    (normalizedInput ?? []).map(normalizeSessionEntry).filter(Boolean).map((s) => [s.id, s]),
   );
-  const queueById = new Map(listQueueItems(db).map((q) => [q.id, q]));
+  const idleGraceSeconds = options.idleGraceSeconds ?? 120;
 
   db.exec("BEGIN IMMEDIATE;");
   try {
+    const queueById = new Map(listQueueItems(db).map((q) => [q.id, q]));
     const existing = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(resourceKey);
     let replacedStaleLock = null;
     if (existing && existing.holder_session_id !== holder) {
-      const staleReason = evaluateLockStaleness(existing, sessionMap, hasLiveSnapshot, queueById, ts);
+      const staleReason = evaluateLockStaleness(
+        existing,
+        sessionMap,
+        hasLiveSnapshot,
+        queueById,
+        ts,
+        idleGraceSeconds,
+      );
       if (!staleReason) {
         db.exec("COMMIT;");
         return { ok: true, acquired: false, held_by: existing };
       }
       replacedStaleLock = { ...existing, stale_reason: staleReason };
-      db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(resourceKey);
+      db.prepare(
+        "DELETE FROM project_locks WHERE resource_key = ? AND holder_session_id = ? AND acquired_at = ?",
+      ).run(resourceKey, existing.holder_session_id, existing.acquired_at);
     }
 
     db.prepare(
@@ -1593,17 +1804,32 @@ export function acquireLock(db, input, options = {}) {
 
 export function releaseLock(db, { resource_key, holder_session_id = "", force = false }) {
   const key = String(resource_key ?? "").trim();
+  const holder = String(holder_session_id ?? "").trim();
   if (!key) throw new ProjectStateError("lock-release requires resource_key", "INVALID_LOCK_INPUT");
-  const existing = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(key);
-  if (!existing) return { ok: true, released: false, reason: "not_found" };
-  if (!force && holder_session_id && existing.holder_session_id !== holder_session_id) {
-    throw new ProjectStateError(
-      `Lock "${key}" is held by "${existing.holder_session_id}", not "${holder_session_id}"`,
-      "LOCK_OWNER_MISMATCH",
-    );
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const existing = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(key);
+    if (!existing) {
+      db.exec("COMMIT;");
+      return { ok: true, released: false, reason: "not_found" };
+    }
+    if (!force && holder && existing.holder_session_id !== holder) {
+      db.exec("COMMIT;");
+      throw new ProjectStateError(
+        `Lock "${key}" is held by "${existing.holder_session_id}", not "${holder}"`,
+        "LOCK_OWNER_MISMATCH",
+      );
+    }
+    const res =
+      !force && holder
+        ? db.prepare("DELETE FROM project_locks WHERE resource_key = ? AND holder_session_id = ?").run(key, holder)
+        : db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(key);
+    db.exec("COMMIT;");
+    return { ok: true, released: Number(res?.changes ?? 0) > 0, lock: existing };
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+    throw error;
   }
-  db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(key);
-  return { ok: true, released: true, lock: existing };
 }
 
 function computeRecoveryPlan(state, options = {}) {
@@ -1614,8 +1840,9 @@ function computeRecoveryPlan(state, options = {}) {
   const activeLocks = state.activeLocks ?? [];
   const staleLocks = state.staleLocks ?? [];
   const releasedLocks = state.releasedLocks ?? [];
-  const hasLiveSnapshot = Array.isArray(options.sessions);
-  const liveSessions = (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean);
+  const normalizedInput = normalizeSessionsInput(options.sessions);
+  const hasLiveSnapshot = Array.isArray(normalizedInput);
+  const liveSessions = (normalizedInput ?? []).map(normalizeSessionEntry).filter(Boolean);
   const sessionMap = new Map(liveSessions.map((s) => [s.id, s]));
   const activeLiveSessions = liveSessions.filter((s) => !s.archived);
 
@@ -1623,11 +1850,24 @@ function computeRecoveryPlan(state, options = {}) {
   const terminalStatuses = new Set(["done", "cancelled"]);
   const activeItems = queue.filter((q) => !terminalStatuses.has(q.status));
 
-  // Release freeze check: active when release_freeze == 'on', or 'auto' (default) while a P0 item is active
+  // Release freeze check: active when release_freeze == 'on', or 'auto' (default) while a P0 item is active.
+  // Exempt transitive prerequisites of active P0 items so P0 work never deadlocks on P1 dependencies.
   const releaseFreezeSetting = String(config.release_freeze ?? "auto").trim().toLowerCase();
-  const hasActiveP0 = activeItems.some((q) => String(q.priority).toUpperCase() === "P0");
+  const activeP0s = activeItems.filter((q) => String(q.priority).toUpperCase() === "P0");
   const releaseFreezeActive =
-    releaseFreezeSetting === "on" || (releaseFreezeSetting !== "off" && hasActiveP0);
+    releaseFreezeSetting === "on" || (releaseFreezeSetting !== "off" && activeP0s.length > 0);
+  const p0ExemptIds = new Set(activeP0s.map((q) => q.id));
+  const visitStack = [...activeP0s];
+  while (visitStack.length > 0) {
+    const cur = visitStack.pop();
+    const depCheck = cur.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(cur.depends_on);
+    for (const depId of depCheck.value) {
+      if (p0ExemptIds.has(depId)) continue;
+      p0ExemptIds.add(depId);
+      const depItem = queueById.get(depId);
+      if (depItem) visitStack.push(depItem);
+    }
+  }
 
   // 1. Reconcile task ownership & completed/errored/orphaned in_progress workers
   const processCompleted = [];
@@ -1700,7 +1940,7 @@ function computeRecoveryPlan(state, options = {}) {
   for (const item of activeItems) {
     if (item.status !== "ready_to_merge") continue;
     const repoKey = normalizeRepo(item.target_repo);
-    if (releaseFreezeActive && String(item.priority).toUpperCase() !== "P0") {
+    if (releaseFreezeActive && !p0ExemptIds.has(item.id)) {
       heldByReleaseFreeze.push({ id: item.id, title: item.title, priority: item.priority, stage: "merge" });
       continue;
     }
@@ -1718,13 +1958,20 @@ function computeRecoveryPlan(state, options = {}) {
     });
   }
 
-  // 3. Unblock blocked items whose depends_on are all done/cancelled
+  // 3. Unblock blocked items whose non-empty depends_on are all done/cancelled.
+  // Never auto-promote blocked items with empty depends_on (user/external blockers) or malformed JSON.
   const unblockDependencies = [];
+  const malformedDependencies = [];
   const promotedIds = new Set();
   for (const item of activeItems) {
+    const depCheck = item.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(item.depends_on);
+    if (!depCheck.ok) {
+      malformedDependencies.push({ id: item.id, title: item.title, status: item.status });
+      continue;
+    }
     if (item.status !== "blocked") continue;
-    const deps = parseJsonArray(item.depends_on);
-    const allSatisfied = deps.every((depId) => {
+    if (depCheck.value.length === 0) continue;
+    const allSatisfied = depCheck.value.every((depId) => {
       const dep = queueById.get(depId);
       return dep && terminalStatuses.has(dep.status);
     });
@@ -1733,7 +1980,7 @@ function computeRecoveryPlan(state, options = {}) {
         id: item.id,
         title: item.title,
         target_repo: item.target_repo,
-        satisfied_deps: deps,
+        satisfied_deps: depCheck.value,
       });
       promotedIds.add(item.id);
     }
@@ -1756,14 +2003,16 @@ function computeRecoveryPlan(state, options = {}) {
   );
 
   for (const item of candidateReady) {
+    const depCheck = item.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(item.depends_on);
+    if (!depCheck.ok) continue;
     // Check unresolved dependencies even on queued items
-    const unresolvedDeps = parseJsonArray(item.depends_on).filter((depId) => {
+    const unresolvedDeps = depCheck.value.filter((depId) => {
       const dep = queueById.get(depId);
       return !dep || !terminalStatuses.has(dep.status);
     });
     if (unresolvedDeps.length > 0) continue;
 
-    if (releaseFreezeActive && String(item.priority).toUpperCase() !== "P0") {
+    if (releaseFreezeActive && !p0ExemptIds.has(item.id)) {
       heldByReleaseFreeze.push({ id: item.id, title: item.title, priority: item.priority, stage: "dispatch" });
       continue;
     }
@@ -1771,19 +2020,51 @@ function computeRecoveryPlan(state, options = {}) {
     const ownerId = String(item.owner_session_id ?? "").trim();
     const ownerSess = ownerId ? sessionMap.get(ownerId) : null;
 
-    // Duplicate guard: never spawn a second worker if owner is already busy
-    if (ownerSess && !ownerSess.archived && ownerSess.activity === "busy") {
-      skippedDuplicates.push({
+    // Duplicate & live-owner guards: never spawn a replacement while owner is busy, waiting, or errored.
+    if (ownerSess && !ownerSess.archived) {
+      if (ownerSess.activity === "busy") {
+        skippedDuplicates.push({
+          id: item.id,
+          title: item.title,
+          existing_session_id: ownerSess.id,
+          reason: "owner_already_busy",
+        });
+        continue;
+      }
+      if (ownerSess.hasPendingInput) {
+        skippedDuplicates.push({
+          id: item.id,
+          title: item.title,
+          existing_session_id: ownerSess.id,
+          reason: "owner_awaiting_input",
+        });
+        continue;
+      }
+      if (ownerSess.hasError) {
+        skippedDuplicates.push({
+          id: item.id,
+          title: item.title,
+          existing_session_id: ownerSess.id,
+          reason: "owner_errored",
+        });
+        continue;
+      }
+    }
+
+    // Surface overlap guard applies to BOTH idle-owner resumes and fresh dispatches.
+    const repoSurfaces = activeSurfacesByRepo.get(normalizeRepo(item.target_repo)) ?? [];
+    if (surfacesCollide(item.predicted_surfaces, repoSurfaces)) {
+      heldBySurfaceOverlap.push({
         id: item.id,
         title: item.title,
-        existing_session_id: ownerSess.id,
-        reason: "owner_already_busy",
+        target_repo: item.target_repo,
+        predicted_surfaces: item.predicted_surfaces,
       });
       continue;
     }
 
     // Resume eligible idle owner_session_id instead of spawning a new child
-    if (ownerSess && !ownerSess.archived && ownerSess.activity === "idle" && !ownerSess.hasPendingInput && !ownerSess.hasError) {
+    if (ownerSess && !ownerSess.archived && ownerSess.activity === "idle") {
       if (openSlots > 0) {
         resumeIdleWorkers.push({
           id: item.id,
@@ -1821,18 +2102,6 @@ function computeRecoveryPlan(state, options = {}) {
       continue;
     }
 
-    // Surface overlap guard against active workers + already-selected dispatches in same repo
-    const repoSurfaces = activeSurfacesByRepo.get(normalizeRepo(item.target_repo)) ?? [];
-    if (surfacesCollide(item.predicted_surfaces, repoSurfaces)) {
-      heldBySurfaceOverlap.push({
-        id: item.id,
-        title: item.title,
-        target_repo: item.target_repo,
-        predicted_surfaces: item.predicted_surfaces,
-      });
-      continue;
-    }
-
     if (openSlots > 0) {
       dispatchReady.push({
         id: item.id,
@@ -1853,7 +2122,7 @@ function computeRecoveryPlan(state, options = {}) {
   const staleDecisions = [];
   const seenPendingKeys = new Set();
 
-  const liveInputs = extractLiveAwaitingInputs(options.sessions);
+  const liveInputs = extractLiveAwaitingInputs(normalizedInput);
   const liveRequestIds = new Set(liveInputs.map((i) => i.requestId).filter(Boolean));
 
   for (const dec of decisions) {
@@ -1880,7 +2149,10 @@ function computeRecoveryPlan(state, options = {}) {
         });
         continue;
       }
-      const dedupKey = `${normalizeRepo(dec.target_repo)}|${normalizeScopeKey(dec.scope_key)}|${String(dec.approval_scope).toLowerCase()}`;
+      const scope = String(dec.approval_scope || "task").toLowerCase();
+      const taskPart = scope === "task" ? String(dec.queue_item_id ?? "").trim() : "";
+      const constraintsPart = canonicalConstraintsString(dec.constraints_json) ?? String(dec.constraints_json ?? "");
+      const dedupKey = `${normalizeRepo(dec.target_repo)}|${normalizeScopeKey(dec.scope_key)}|${scope}|${taskPart}|${constraintsPart}`;
       if (seenPendingKeys.has(dedupKey)) continue;
       seenPendingKeys.add(dedupKey);
       pendingDecisions.push({
@@ -1960,6 +2232,7 @@ function computeRecoveryPlan(state, options = {}) {
       released: releasedLocks,
     },
     orphaned_tasks: orphanedTasks,
+    malformed_dependencies: malformedDependencies,
     skipped_duplicates: skippedDuplicates,
     held_by_surface_overlap: heldBySurfaceOverlap,
     held_by_release_freeze: heldByReleaseFreeze,
@@ -2072,9 +2345,10 @@ export function recoverJsonStateFile(filePath, options = {}) {
   const decisions = Array.isArray(raw.project_decisions) ? raw.project_decisions : [];
   const allLocks = Array.isArray(raw.project_locks) ? raw.project_locks : [];
 
-  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const normalizedInput = normalizeSessionsInput(options.sessions);
+  const hasLiveSnapshot = Array.isArray(normalizedInput);
   const sessionMap = new Map(
-    (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean).map((s) => [s.id, s]),
+    (normalizedInput ?? []).map(normalizeSessionEntry).filter(Boolean).map((s) => [s.id, s]),
   );
   const queueById = new Map(queue.map((q) => [q.id, q]));
 
@@ -2212,6 +2486,186 @@ function withDb(dbPath, fn, { readOnly = false } = {}) {
   }
 }
 
+function parseBoolFlag(val, flagName = "flag") {
+  if (val === true) return true;
+  if (val === false || val === undefined || val === null) return false;
+  const text = String(val).trim().toLowerCase();
+  if (text === "true" || text === "1" || text === "yes") return true;
+  if (text === "false" || text === "0" || text === "no") return false;
+  throw new ProjectStateError(
+    `Invalid boolean value "${val}" for --${flagName} (expected true/false)`,
+    "INVALID_BOOLEAN_FLAG",
+  );
+}
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+function withJsonFileLock(resolvedPath, fn) {
+  const lockPath = `${resolvedPath}.lock`;
+  mkdirSync(path.dirname(resolvedPath), { recursive: true });
+  let lockFd = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      lockFd = openSync(lockPath, "wx");
+      writeFileSync(lockFd, JSON.stringify({ pid: process.pid, at: Date.now() }), "utf8");
+      break;
+    } catch (error) {
+      if (error?.code !== "EEXIST" || attempt === 1) {
+        throw new ProjectStateError(
+          `Could not acquire JSON state lock "${lockPath}": ${error?.message || error}`,
+          "JSON_LOCK_BUSY",
+        );
+      }
+      // Recover stale lock left behind by a crashed writer (dead PID or >30s old).
+      let stale = false;
+      try {
+        const info = statSync(lockPath);
+        const rawLock = JSON.parse(readFileSync(lockPath, "utf8"));
+        const ownerDead = Number.isInteger(rawLock?.pid) && !isPidAlive(rawLock.pid);
+        const expired = Date.now() - info.mtimeMs > 30000;
+        stale = ownerDead || expired;
+      } catch {
+        stale = true;
+      }
+      if (!stale) {
+        throw new ProjectStateError(
+          `JSON state lock "${lockPath}" is held by an active writer`,
+          "JSON_LOCK_BUSY",
+        );
+      }
+      try { rmSync(lockPath, { force: true }); } catch { /* retry */ }
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (lockFd !== null) {
+      try { closeSync(lockFd); } catch { /* ignore */ }
+      try { rmSync(lockPath, { force: true }); } catch { /* ignore */ }
+    }
+  }
+}
+
+function withJsonAsDb(jsonPath, fn, { readOnly = false } = {}) {
+  if (!jsonPath) throw new ProjectStateError("Missing --json <path>", "MISSING_STORE_PATH");
+  const resolved = path.resolve(jsonPath);
+
+  const execute = () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const ts = new Date().toISOString();
+      let raw = null;
+      if (existsSync(resolved)) {
+        raw = JSON.parse(readFileSync(resolved, "utf8"));
+      } else if (readOnly) {
+        throw new ProjectStateError(`JSON state file not found: ${resolved}`, "STORE_NOT_FOUND");
+      } else {
+        raw = emptyJsonState(ts);
+      }
+
+      migrateProjectDb(db, { now: () => ts });
+      const insCfg = db.prepare("INSERT OR REPLACE INTO project_config (key, value, updated_at) VALUES (?, ?, ?)");
+      if (Array.isArray(raw.project_config)) {
+        for (const entry of raw.project_config) {
+          if (entry?.key) insCfg.run(String(entry.key), stringifyConfigValue(entry.value), String(entry.updated_at || ts));
+        }
+      } else {
+        for (const [k, v] of Object.entries(raw.project_config ?? {})) {
+          if (v && typeof v === "object" && Object.hasOwn(v, "value")) {
+            insCfg.run(k, stringifyConfigValue(v.value), String(v.updated_at || ts));
+          } else {
+            insCfg.run(k, stringifyConfigValue(v), ts);
+          }
+        }
+      }
+      const insQ = db.prepare(
+        `INSERT OR REPLACE INTO project_queue
+         (id, title, description, kind, priority, target_repo, predicted_surfaces, ratchet, status, depends_on, owner_session_id, local_commit, issue_ref, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const q of Array.isArray(raw.project_queue) ? raw.project_queue : []) {
+        const n = normalizeJsonQueueItem(q, ts);
+        const depsRaw = n.depends_on_malformed ? String(n.depends_on) : JSON.stringify(n.depends_on);
+        insQ.run(
+          n.id, n.title, n.description, n.kind, n.priority, n.target_repo,
+          JSON.stringify(n.predicted_surfaces), n.ratchet, n.status,
+          depsRaw, n.owner_session_id, n.local_commit, n.issue_ref, n.updated_at,
+        );
+      }
+      const insD = db.prepare(
+        `INSERT OR REPLACE INTO project_decisions
+         (id, queue_item_id, target_repo, scope_key, approval_scope, owner_session_id, requesting_session_id, request_id, question, decision, rationale, constraints_json, expires_at, source, status, superseded_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const d of Array.isArray(raw.project_decisions) ? raw.project_decisions : []) {
+        insD.run(
+          String(d.id ?? ""), String(d.queue_item_id ?? ""), String(d.target_repo ?? ""),
+          String(d.scope_key ?? ""), String(d.approval_scope ?? "task"),
+          String(d.owner_session_id ?? ""), String(d.requesting_session_id ?? ""),
+          String(d.request_id ?? ""), String(d.question ?? ""), String(d.decision ?? ""),
+          String(d.rationale ?? ""), typeof d.constraints_json === "string" ? d.constraints_json : JSON.stringify(d.constraints ?? {}),
+          String(d.expires_at ?? ""), String(d.source ?? "ask_user"), String(d.status ?? "pending"),
+          String(d.superseded_by ?? ""), String(d.created_at || ts), String(d.updated_at || ts),
+        );
+      }
+      const insL = db.prepare(
+        `INSERT OR REPLACE INTO project_locks
+         (resource_key, lock_kind, target_repo, queue_item_id, holder_session_id, expected_base_oid, head_oid, acquired_at, heartbeat_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const l of Array.isArray(raw.project_locks) ? raw.project_locks : []) {
+        insL.run(
+          String(l.resource_key ?? ""), String(l.lock_kind ?? "merge"), String(l.target_repo ?? ""),
+          String(l.queue_item_id ?? ""), String(l.holder_session_id ?? ""),
+          String(l.expected_base_oid ?? ""), String(l.head_oid ?? ""),
+          String(l.acquired_at || ts), String(l.heartbeat_at || ts), String(l.expires_at ?? ""),
+        );
+      }
+
+      const result = fn(db);
+
+      if (!readOnly) {
+        const cfgOut = {};
+        for (const row of db.prepare("SELECT key, value, updated_at FROM project_config ORDER BY key").all()) {
+          cfgOut[String(row.key)] = { value: String(row.value), updated_at: String(row.updated_at) };
+        }
+        const history = Array.isArray(raw.schema_history) ? [...raw.schema_history] : [];
+        if (!history.some((h) => h?.version === SCHEMA_VERSION)) {
+          history.push({
+            version: SCHEMA_VERSION,
+            applied_at: ts,
+            migrated_from: Number.isInteger(raw.schema_version) ? raw.schema_version : 1,
+            notes: "Migrated JSON state to canonical v2 schema",
+          });
+        }
+        const nextState = {
+          ...raw,
+          schema_version: SCHEMA_VERSION,
+          schema_history: history,
+          project_config: cfgOut,
+          project_queue: listQueueItems(db).map(({ depends_on_malformed: _m, ...rest }) => rest),
+          project_decisions: db.prepare("SELECT * FROM project_decisions ORDER BY updated_at DESC, id ASC").all(),
+          project_locks: listLocks(db),
+        };
+        writeJsonAtomic(resolved, nextState);
+      }
+      return result;
+    } finally {
+      try { db.close(); } catch { /* ignore */ }
+    }
+  };
+
+  return readOnly ? execute() : withJsonFileLock(resolved, execute);
+}
+
 export function runCli(argv = process.argv.slice(2)) {
   const { command, flags } = parseArgs(argv);
   if (command === "help" || flags.help) {
@@ -2253,80 +2707,71 @@ export function runCli(argv = process.argv.slice(2)) {
     return validateAskUserSchema(JSON.parse(rawPayload));
   }
 
-  const sessions = flags["sessions-file"]
+  const rawSessions = flags["sessions-file"]
     ? JSON.parse(readFileSync(path.resolve(String(flags["sessions-file"])), "utf8"))
     : flags["sessions-json"]
       ? JSON.parse(String(flags["sessions-json"]))
       : undefined;
+  const sessions = normalizeSessionsInput(rawSessions);
+  const dryRun = parseBoolFlag(flags["dry-run"], "dry-run");
+  const releaseStale = parseBoolFlag(flags["release-stale"], "release-stale");
 
   if (flags.json) {
     const jsonPath = path.resolve(String(flags.json));
     if (command === "validate") return validateJsonStateFile(jsonPath);
-    if (command === "migrate") return migrateJsonStateFile(jsonPath);
+    if (command === "migrate") return withJsonFileLock(jsonPath, () => migrateJsonStateFile(jsonPath));
     if (command === "recover") {
-      const report = recoverJsonStateFile(jsonPath, { sessions, apply: flags["dry-run"] !== true });
-      return flags.format === "compact" ? { ok: true, summary: formatCompactRecovery(report), report } : report;
+      const runRecover = () => {
+        const report = recoverJsonStateFile(jsonPath, { sessions, apply: !dryRun });
+        return flags.format === "compact" ? { ok: true, summary: formatCompactRecovery(report) } : report;
+      };
+      return dryRun ? runRecover() : withJsonFileLock(jsonPath, runRecover);
     }
-    if (command === "config-get") {
-      const data = JSON.parse(readFileSync(jsonPath, "utf8"));
-      const out = {};
-      for (const [k, v] of Object.entries(data.project_config ?? {})) {
-        out[k] = typeof v === "object" && v !== null && Object.hasOwn(v, "value") ? v.value : v;
-      }
-      return { ok: true, config: out };
-    }
-    if (command === "queue-list") {
-      const data = JSON.parse(readFileSync(jsonPath, "utf8"));
-      return { ok: true, items: Array.isArray(data.project_queue) ? data.project_queue : [] };
-    }
-    if (command === "decision-list") {
-      const data = JSON.parse(readFileSync(jsonPath, "utf8"));
-      return { ok: true, decisions: Array.isArray(data.project_decisions) ? data.project_decisions : [] };
-    }
-    if (command === "lock-list") {
-      const data = JSON.parse(readFileSync(jsonPath, "utf8"));
-      return { ok: true, locks: Array.isArray(data.project_locks) ? data.project_locks : [] };
-    }
-    throw new ProjectStateError(`Unsupported JSON CLI command: ${command}`, "UNSUPPORTED_COMMAND");
   }
 
-  const dbPath = flags.db ? path.resolve(String(flags.db)) : "";
+  const runStore = (fn, opts = {}) =>
+    flags.json
+      ? withJsonAsDb(String(flags.json), fn, opts)
+      : withDb(flags.db ? path.resolve(String(flags.db)) : "", fn, opts);
+
   if (command === "validate") {
-    return withDb(dbPath, (db) => validateProjectDb(db), { readOnly: true });
+    return runStore((db) => validateProjectDb(db), { readOnly: true });
   }
   if (command === "migrate") {
-    return withDb(dbPath, (db) => migrateProjectDb(db));
+    return runStore((db) => migrateProjectDb(db));
   }
   if (command === "recover") {
-    return withDb(dbPath, (db) => {
-      const report = recoverProjectDb(db, { sessions, apply: flags["dry-run"] !== true });
-      return flags.format === "compact" ? { ok: true, summary: formatCompactRecovery(report), report } : report;
-    });
+    return runStore(
+      (db) => {
+        const report = recoverProjectDb(db, { sessions, apply: !dryRun });
+        return flags.format === "compact" ? { ok: true, summary: formatCompactRecovery(report) } : report;
+      },
+      { readOnly: dryRun },
+    );
   }
   if (command === "config-get") {
-    return withDb(dbPath, (db) => ({ ok: true, config: getConfigMap(db) }), { readOnly: true });
+    return runStore((db) => ({ ok: true, config: getConfigMap(db) }), { readOnly: true });
   }
   if (command === "config-set") {
     if (!flags.key) throw new ProjectStateError("config-set requires --key and --value", "MISSING_ARGUMENT");
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
       return { ok: true, config: setConfigEntries(db, { [flags.key]: flags.value ?? "" }) };
     });
   }
   if (command === "queue-list") {
-    return withDb(dbPath, (db) => ({ ok: true, items: listQueueItems(db) }), { readOnly: true });
+    return runStore((db) => ({ ok: true, items: listQueueItems(db) }), { readOnly: true });
   }
   if (command === "queue-upsert") {
     if (!flags.item) throw new ProjectStateError("queue-upsert requires --item '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.item));
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
       return { ok: true, item: upsertQueueItem(db, parsed) };
     });
   }
   if (command === "decision-list") {
-    return withDb(
-      dbPath,
+    return runStore(
       (db) => ({ ok: true, decisions: listDecisions(db, { status: flags.status || null }) }),
       { readOnly: true },
     );
@@ -2334,16 +2779,12 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "decision-check") {
     if (!flags.input) throw new ProjectStateError("decision-check requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(
-      dbPath,
-      (db) => checkDecisionBeforeAsking(db, parsed, { sessions }),
-      { readOnly: true },
-    );
+    return runStore((db) => checkDecisionBeforeAsking(db, parsed, { sessions }), { readOnly: true });
   }
   if (command === "decision-claim") {
     if (!flags.input) throw new ProjectStateError("decision-claim requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
       return claimPendingDecision(db, parsed, { sessions });
     });
@@ -2351,15 +2792,15 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "decision-resolve") {
     if (!flags.input) throw new ProjectStateError("decision-resolve requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
-      return resolveDecision(db, parsed);
+      return resolveDecision(db, parsed, { sessions });
     });
   }
   if (command === "decision-supersede") {
     if (!flags.input) throw new ProjectStateError("decision-supersede requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
       return supersedeDecision(db, parsed);
     });
@@ -2367,18 +2808,18 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "decision-revoke") {
     if (!flags.input) throw new ProjectStateError("decision-revoke requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
       return revokeDecision(db, parsed);
     });
   }
   if (command === "lock-list") {
-    return withDb(dbPath, (db) => ({ ok: true, locks: listLocks(db) }), { readOnly: true });
+    return runStore((db) => ({ ok: true, locks: listLocks(db) }), { readOnly: true });
   }
   if (command === "lock-acquire") {
     if (!flags.input) throw new ProjectStateError("lock-acquire requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(dbPath, (db) => {
+    return runStore((db) => {
       migrateProjectDb(db);
       return acquireLock(db, parsed, { sessions });
     });
@@ -2386,11 +2827,12 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "lock-release") {
     if (!flags.input) throw new ProjectStateError("lock-release requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    return withDb(dbPath, (db) => releaseLock(db, parsed));
+    return runStore((db) => releaseLock(db, parsed));
   }
   if (command === "lock-reconcile") {
-    return withDb(dbPath, (db) =>
-      reconcileLocks(db, { sessions, releaseStale: flags["release-stale"] === true }),
+    return runStore(
+      (db) => reconcileLocks(db, { sessions, releaseStale }),
+      { readOnly: !releaseStale },
     );
   }
   throw new ProjectStateError(`Unknown command: ${command}`, "UNKNOWN_COMMAND");

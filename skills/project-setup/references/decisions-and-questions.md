@@ -26,8 +26,14 @@ Before calling `ask_user`, check these five sources in order:
 
 ## Single-Owner Model for Pending Questions
 
-- Every pending decision has **one owner** (`owner_session_id`) recorded via
-  `decision-claim` before prompting or relaying.
+- **Coordinator is the authoritative writer:** Session SQLite is per-session,
+  so the coordinating Project primary owns all reads/writes to
+  `project_decisions` (`decision-claim`, `decision-resolve`). Workers check
+  confirmed config/decisions passed in kickoff, Project Memory, and repo docs
+  before calling `ask_user`, and never write into a separate child decision
+  table.
+- Every pending decision has **one owner** (`owner_session_id`) recorded by
+  the coordinator via `decision-claim` before prompting or relaying.
 - **Child asked first:** When a child is already paused on `awaiting_input`
   with a live `request_id`, claim the decision with that child's `request_id`
   and call `relay_session_input` preserving the exact `request_id` (or answer

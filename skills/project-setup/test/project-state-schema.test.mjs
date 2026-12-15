@@ -244,10 +244,35 @@ test("secret guard blocks persisting tokens or credentials in config or queue", 
     () => assertNoSecrets("password=superSecretValue99", "project_decisions.rationale"),
     (err) => err.code === "SECRET_REJECTED",
   );
+  // Sensitive config key names and JSON-quoted credential keys fail closed
+  assert.throws(
+    () => assertNoSecrets("plain-value-without-prefix", "project_config.password"),
+    (err) => err.code === "SECRET_REJECTED",
+  );
+  assert.throws(
+    () => assertNoSecrets('{"api_key":"my-secret-value"}', "project_config.extra"),
+    (err) => err.code === "SECRET_REJECTED",
+  );
   // Normal non-secret paths and repo slugs pass cleanly
   assert.doesNotThrow(() =>
     assertNoSecrets("example-org/sample-repo delivery_mode=pr", "project_config.summary"),
   );
+});
+
+test("validateProjectDb rejects legacy tables missing required PRIMARY KEY constraints", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: FIXED_NOW });
+    db.exec(`
+      DROP TABLE project_config;
+      CREATE TABLE project_config (key TEXT, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+    `);
+    const v = validateProjectDb(db);
+    assert.equal(v.valid, false);
+    assert.ok(v.wrongShapes.some((s) => s.includes("PRIMARY KEY")));
+  } finally {
+    db.close();
+  }
 });
 
 test("JSON project-state.json backend supports legacy migration, atomic rollback, and CLI parity", (t) => {
@@ -297,6 +322,33 @@ test("JSON project-state.json backend supports legacy migration, atomic rollback
   );
   assert.equal(cliSet.status, 0, cliSet.stderr);
   assert.equal(JSON.parse(cliSet.stdout).config.delivery_mode, "pr");
+
+  // --dry-run=true opens read-only (does not create a missing DB) and --format=compact omits full report
+  const missingDb = path.join(dir, "never-created.db");
+  const dryMissing = spawnSync(
+    process.execPath,
+    [SCRIPT_PATH, "recover", "--db", missingDb, "--dry-run=true"],
+    { encoding: "utf8" },
+  );
+  assert.notEqual(dryMissing.status, 0);
+  const compactOut = spawnSync(
+    process.execPath,
+    [SCRIPT_PATH, "recover", "--db", dbPath, "--dry-run=true", "--format=compact"],
+    { encoding: "utf8" },
+  );
+  assert.equal(compactOut.status, 0, compactOut.stderr);
+  const compactParsed = JSON.parse(compactOut.stdout);
+  assert.equal(typeof compactParsed.summary, "string");
+  assert.equal(Object.hasOwn(compactParsed, "report"), false);
+
+  // JSON CLI mutation parity (config-set)
+  const jsonSet = spawnSync(
+    process.execPath,
+    [SCRIPT_PATH, "config-set", "--json", jsonPath, "--key", "merge_policy", "--value", "auto"],
+    { encoding: "utf8" },
+  );
+  assert.equal(jsonSet.status, 0, jsonSet.stderr);
+  assert.equal(JSON.parse(jsonSet.stdout).config.merge_policy, "auto");
 });
 
 test("Session Board queue-source reads unmigrated legacy DB with project_queue_context fallback", () => {

@@ -143,7 +143,11 @@ test("concurrent coordinator and child requests 53 seconds apart deduplicate to 
     assert.equal(coordAttempt.request_id, "req-live-5");
     assert.equal(listDecisions(db, { status: "pending" }).length, 1);
 
-    // Stale request_id resolution fails closed
+    // Stale or omitted request_id resolution fails closed on request-backed decisions
+    assert.throws(
+      () => resolveDecision(db, { id: "D-200", decision: "beta" }, { now: T1 }),
+      (err) => err.code === "STALE_REQUEST_ID",
+    );
     assert.throws(
       () =>
         resolveDecision(
@@ -158,9 +162,69 @@ test("concurrent coordinator and child requests 53 seconds apart deduplicate to 
     const resolved = resolveDecision(
       db,
       { id: "D-200", decision: "beta", rationale: "User selected beta", expected_request_id: "req-live-5" },
-      { now: T1 },
+      { now: T1, sessions: liveSessions },
     );
     assert.equal(resolved.decision.status, "resolved");
+  } finally {
+    db.close();
+  }
+});
+
+test("strict constraints and task identity prevent narrow approvals from authorizing broader work", () => {
+  const db = openMigratedDb();
+  try {
+    const claimed = claimPendingDecision(
+      db,
+      {
+        id: "D-STRICT",
+        queue_item_id: "Q-01",
+        target_repo: "example-org/sample-app",
+        scope_key: "deploy:target",
+        approval_scope: "task",
+        constraints: { env: "staging" },
+        question: "Deploy Q-01 to staging?",
+      },
+      { now: T0 },
+    );
+    resolveDecision(db, { id: claimed.decision.id, decision: "approved" }, { now: T0 });
+
+    // Broader query with empty constraints must NOT reuse narrow { env: "staging" } approval
+    assert.equal(
+      checkDecisionBeforeAsking(
+        db,
+        { queue_item_id: "Q-01", target_repo: "example-org/sample-app", scope_key: "deploy:target", approval_scope: "task" },
+        { now: T1 },
+      ).outcome,
+      "ask_required",
+    );
+    // Missing queue_item_id on task-scoped query must NOT act as wildcard
+    assert.equal(
+      checkDecisionBeforeAsking(
+        db,
+        { target_repo: "example-org/sample-app", scope_key: "deploy:target", approval_scope: "task", constraints: { env: "staging" } },
+        { now: T1 },
+      ).outcome,
+      "ask_required",
+    );
+    // Exact task + exact constraints reuses cleanly
+    assert.equal(
+      checkDecisionBeforeAsking(
+        db,
+        { queue_item_id: "Q-01", target_repo: "example-org/sample-app", scope_key: "deploy:target", approval_scope: "task", constraints: { env: "staging" } },
+        { now: T1 },
+      ).outcome,
+      "reuse_confirmed",
+    );
+    // Malformed expires_at rejected fail-closed
+    assert.throws(
+      () =>
+        claimPendingDecision(
+          db,
+          { target_repo: "example-org/sample-app", scope_key: "bad:exp", approval_scope: "repo", question: "Test?", expires_at: "not-a-date" },
+          { now: T0 },
+        ),
+      (err) => err.code === "INVALID_EXPIRES_AT",
+    );
   } finally {
     db.close();
   }

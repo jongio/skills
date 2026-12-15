@@ -105,32 +105,6 @@ export function readProjectQueueFromDb(
   }
 
   const hasDescription = cols.has("description");
-  const contextById = new Map();
-  if (!hasDescription) {
-    const hasContextTable = Boolean(
-      db
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue_context'")
-        .get(),
-    );
-    if (hasContextTable) {
-      const ctxCols = new Set(
-        db.prepare("PRAGMA table_info(project_queue_context)").all().map((c) => String(c.name)),
-      );
-      const idCol = ["queue_id", "item_id", "queue_item_id", "id"].find((c) => ctxCols.has(c));
-      const textCol = ["description", "context", "details", "body", "notes"].find((c) => ctxCols.has(c));
-      if (idCol && textCol) {
-        const ctxRows = db
-          .prepare(`SELECT "${idCol}" AS qid, "${textCol}" AS body FROM project_queue_context LIMIT ?`)
-          .all(limit);
-        for (const ctx of ctxRows) {
-          const qid = String(ctx.qid ?? "").trim();
-          const body = String(ctx.body ?? "").trim();
-          if (qid && body && !contextById.has(qid)) contextById.set(qid, body);
-        }
-      }
-    }
-  }
-
   const selectCols = [
     "id",
     "title",
@@ -152,6 +126,40 @@ export function readProjectQueueFromDb(
     .all(limit);
   const rowsTruncated = rawRows.length >= limit;
   const bounded = rowsTruncated ? rawRows.slice(0, limit - 1) : rawRows;
+
+  const contextById = new Map();
+  if (!hasDescription && bounded.length > 0) {
+    const hasContextTable = Boolean(
+      db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue_context'")
+        .get(),
+    );
+    if (hasContextTable) {
+      const ctxCols = new Set(
+        db.prepare("PRAGMA table_info(project_queue_context)").all().map((c) => String(c.name)),
+      );
+      const idCol = ["queue_id", "item_id", "queue_item_id", "id"].find((c) => ctxCols.has(c));
+      const textCol = ["description", "context", "details", "body", "notes"].find((c) => ctxCols.has(c));
+      if (idCol && textCol) {
+        const uniqueIds = [...new Set(bounded.map((raw) => String(raw.id ?? "").trim()).filter(Boolean))];
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+          const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+          const placeholders = chunk.map(() => "?").join(", ");
+          const ctxRows = db
+            .prepare(
+              `SELECT "${idCol}" AS qid, "${textCol}" AS body FROM project_queue_context WHERE "${idCol}" IN (${placeholders})`,
+            )
+            .all(...chunk);
+          for (const ctx of ctxRows) {
+            const qid = String(ctx?.qid ?? "").trim();
+            const body = String(ctx?.body ?? "").trim();
+            if (qid && body && !contextById.has(qid)) contextById.set(qid, body);
+          }
+        }
+      }
+    }
+  }
 
   const cancelledIds = new Set();
   const seenIds = new Set();

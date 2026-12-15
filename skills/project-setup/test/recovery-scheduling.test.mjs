@@ -442,3 +442,74 @@ test("single-shot post-compaction recovery benchmark runs in one deterministic c
     db.close();
   }
 });
+
+test("recovery preserves non-dependency blocks, exempts P0 prerequisites from release_freeze, guards busy locks and waiting owners, and supports wrapped sessions and JSON CLI mutations", (t) => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: T0 });
+    setConfigEntries(db, { release_freeze: "auto", merge_policy: "auto" }, { now: T0 });
+
+    // Active P0 depends on P1 prerequisite Q-P1-PRE -> Q-P1-PRE must NOT be frozen
+    upsertQueueItem(db, {
+      id: "Q-P1-PRE",
+      title: "Build release signing helper",
+      priority: "P1",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/sign.ts"],
+      status: "queued",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-P0-REL",
+      title: "Cut v2.0 release",
+      priority: "P0",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/release.ts"],
+      status: "blocked",
+      depends_on: ["Q-P1-PRE"],
+    }, { now: T0 });
+    // User-blocked item with empty depends_on must stay blocked
+    upsertQueueItem(db, {
+      id: "Q-USER-BLK",
+      title: "Wait for design mock",
+      priority: "P0",
+      target_repo: "example-org/sample-app",
+      status: "blocked",
+      depends_on: [],
+    }, { now: T0 });
+    // Waiting owner on queued item must NOT fall through to spawn a duplicate worker
+    upsertQueueItem(db, {
+      id: "Q-WAIT-OWN",
+      title: "Waiting owner item",
+      priority: "P0",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/wait.ts"],
+      status: "queued",
+      owner_session_id: "sess-wait-own",
+    }, { now: T0 });
+
+    // Busy lock holder must NOT be stolen even after expires_at
+    acquireLock(db, {
+      resource_key: "merge:example-org/busy-repo",
+      target_repo: "example-org/busy-repo",
+      holder_session_id: "sess-busy-merge",
+      ttl_seconds: 60,
+    }, { now: T0 });
+
+    // Wrapped { sessions: [...] } snapshot (matches host get_sessions_status shape)
+    const wrappedSnapshot = {
+      sessions: [
+        { id: "sess-busy-merge", activity: "busy" },
+        { id: "sess-wait-own", activity: "waiting", awaiting_input: { request_id: "req-w1", prompt: "Confirm?" } },
+      ],
+    };
+
+    const report = recoverProjectDb(db, { sessions: wrappedSnapshot, now: T1 });
+    assert.ok(report.next_actions.dispatch_ready.some((d) => d.id === "Q-P1-PRE"), "P0 prerequisite must bypass release_freeze");
+    assert.equal(report.next_actions.unblock_dependencies.some((u) => u.id === "Q-USER-BLK"), false, "non-dependency blocked item must stay blocked");
+    assert.equal(report.next_actions.dispatch_ready.some((d) => d.id === "Q-WAIT-OWN"), false, "waiting owner must not spawn duplicate");
+    assert.ok(report.skipped_duplicates.some((s) => s.id === "Q-WAIT-OWN" && s.reason === "owner_awaiting_input"));
+    assert.equal(report.locks.active.some((l) => l.resource_key === "merge:example-org/busy-repo"), true, "busy holder lock must never be stolen");
+  } finally {
+    db.close();
+  }
+});
