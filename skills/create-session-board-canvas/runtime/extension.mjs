@@ -66,9 +66,14 @@ if (lease) {
       },
     })),
     open: async (ctx) => {
+      const capturedOpenCtx = process.env.SESSION_ID
+        ? canvasOpener.resolveOpenContext(ctx, process.env.SESSION_ID)
+        : null;
       await ready;
       checkSession(ctx, session);
-      const openCtx = canvasOpener.resolveOpenContext(ctx, session.sessionId);
+      const openCtx = capturedOpenCtx && session.sessionId === process.env.SESSION_ID
+        ? capturedOpenCtx
+        : canvasOpener.resolveOpenContext(ctx, session.sessionId);
       return runtime.openInstance({ instanceId: ctx.instanceId, input: ctx.input, ctx: openCtx });
     },
     onClose: async (ctx) => { await ready; await runtime.closeInstance(ctx.instanceId); },

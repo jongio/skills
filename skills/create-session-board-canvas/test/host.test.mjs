@@ -655,7 +655,7 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   );
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "anon-panel" }, "s1").agentId, null);
 
-  // subagent.completed/failed clears only that subagent while leaving other active subagents intact; root abort clears all.
+  // subagent.completed/failed and root abort retain restrictive attribution for delayed callbacks until postToolUse or TTL expiry.
   tracker.observePreToolUse(
     { toolCallId: "tc-a", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
     { sessionId: "s1", agentId: "sub-a" },
@@ -667,10 +667,35 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     "s1",
   );
   tracker.observeEvent({ type: "subagent.failed", data: { agentId: "sub-a" } });
+  // Delayed callback for sub-a right after subagent.failed must still retain sub-a attribution (cannot bypass fleet auth).
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, "sub-a");
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
+  // After TTL expires, settled sub-a entry prunes while active sub-b stays restricted.
+  time += 30001;
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
   assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
+  // Root abort settles sub-b but retains its restrictive attribution for delayed callbacks until postToolUse or TTL expiry.
   tracker.observeEvent({ type: "abort" });
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
+  assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
+  time += 30001;
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, null);
+
+  // subagent.completed also retains restrictive attribution until postToolUse settles the callback.
+  tracker.observePreToolUse(
+    { toolCallId: "tc-c", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-c" } },
+    { sessionId: "s1", agentId: "sub-c" },
+    "s1",
+  );
+  tracker.observeEvent({ type: "subagent.completed", data: { agentId: "sub-c" } });
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-c" }, "s1").agentId, "sub-c");
+  tracker.observePostToolUse(
+    { toolCallId: "tc-c", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-c" } },
+    { sessionId: "s1", agentId: "sub-c" },
+    "s1",
+  );
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-c" }, "s1").agentId, null);
 
   // Late postToolUse for an already-cleared toolCallId must not delete a newer unattributed open on the same panel.
   tracker.observePreToolUse(
@@ -679,6 +704,7 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     "s1",
   );
   tracker.observeEvent({ type: "abort" });
+  time += 30001;
   tracker.observePreToolUse(
     { toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
     { sessionId: "s1" },

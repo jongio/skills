@@ -23,8 +23,12 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
   function prune() {
     const cutoff = now() - ttlMs;
     for (const [callKey, entry] of activeCalls.entries()) {
-      // Never expire active subagent or unattributed opens on a timer; keep them until completion/lifecycle cleanup.
-      if (isRestrictedAgent(entry.agentId)) continue;
+      // Never expire active subagent or unattributed opens on a timer; keep them until post-tool completion,
+      // or until ttlMs after a cancellation/subagent-terminal event settles them.
+      if (isRestrictedAgent(entry.agentId)) {
+        if (entry.settledAt !== null && entry.settledAt < cutoff) activeCalls.delete(callKey);
+        continue;
+      }
       if (entry.at < cutoff) activeCalls.delete(callKey);
     }
   }
@@ -47,7 +51,7 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
         null;
       const callKey = toolCallId ? `call:${toolCallId}` : `anon:${++seq}`;
-      activeCalls.set(callKey, { key, agentId, at: now() });
+      activeCalls.set(callKey, { key, agentId, at: now(), settledAt: null });
     },
     observePostToolUse(input, invocation, sessionId) {
       if (!input || !invocation || invocation.sessionId !== sessionId) return;
@@ -72,14 +76,22 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
     observeEvent(event) {
       if (!event || typeof event !== "object") return;
       if (isRootCancellation(event)) {
-        activeCalls.clear();
+        const ts = now();
+        for (const [callKey, entry] of activeCalls.entries()) {
+          if (isRestrictedAgent(entry.agentId)) {
+            if (entry.settledAt === null) entry.settledAt = ts;
+          } else {
+            activeCalls.delete(callKey);
+          }
+        }
         return;
       }
       if (event.type === "subagent.completed" || event.type === "subagent.failed") {
         const subId = event.agentId || event.data?.agentId;
         if (typeof subId === "string" && subId) {
-          for (const [callKey, entry] of activeCalls.entries()) {
-            if (entry.agentId === subId) activeCalls.delete(callKey);
+          const ts = now();
+          for (const entry of activeCalls.values()) {
+            if (entry.agentId === subId && entry.settledAt === null) entry.settledAt = ts;
           }
         }
       }
