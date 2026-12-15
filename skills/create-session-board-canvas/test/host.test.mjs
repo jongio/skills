@@ -805,6 +805,24 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   );
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-race" }, "s1").agentId, null);
 
+  // Overflowing >256 unresolved restricted tombstones fails closed even for the evicted oldest panel.
+  let overflowTime = 1000;
+  const overflowTracker = createCanvasOpenerTracker({ now: () => overflowTime, ttlMs: 100 });
+  for (let i = 0; i <= 260; i += 1) {
+    overflowTracker.observePreToolUse(
+      { toolCallId: `tc-ov-${i}`, toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: `ov-${i}` } },
+      { sessionId: "s1", agentId: `sub-${i}` },
+      "s1",
+    );
+  }
+  overflowTracker.observeEvent({ type: "abort" });
+  overflowTime += 200;
+  assert.equal(
+    Object.hasOwn(overflowTracker.resolveOpenContext({ sessionId: "s1", instanceId: "ov-0" }, "s1"), "agentId"),
+    false,
+    "evicted tombstone panel must still fail closed after >256 unresolved restricted opens",
+  );
+
   // Mutating SQL detector flags writes and ignores read-only SELECT queries.
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "INSERT INTO project_queue VALUES ('Q-01')" } }), true);
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "UPDATE project_queue SET status = 'done'" } }), true);

@@ -17,6 +17,7 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
   const MAX_TOMBSTONES = 256;
   const activeCalls = new Map();
   const restrictedTombstones = new Map();
+  let tombstoneOverflowed = false;
   let seq = 0;
 
   const isRestrictedAgent = (agentId) =>
@@ -26,6 +27,8 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
     if (restrictedTombstones.has(callKey)) {
       restrictedTombstones.delete(callKey);
     } else if (restrictedTombstones.size >= MAX_TOMBSTONES) {
+      // Fail closed permanently once unresolved restricted opens overflow the bounded tombstone table.
+      tombstoneOverflowed = true;
       const oldest = restrictedTombstones.keys().next().value;
       if (oldest !== undefined) restrictedTombstones.delete(oldest);
     }
@@ -127,9 +130,9 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       prune();
       const key = typeof ctx.instanceId === "string" && ctx.instanceId ? ctx.instanceId : "__default__";
       const hasRestrictedActive = [...activeCalls.values()].some((entry) => isRestrictedAgent(entry.agentId));
-      const hasRestrictedTombstone = [...restrictedTombstones.values()].some(
-        (tKey) => tKey === key || tKey === "__default__",
-      );
+      const hasRestrictedTombstone =
+        tombstoneOverflowed ||
+        [...restrictedTombstones.values()].some((tKey) => tKey === key || tKey === "__default__");
       const matching = [...activeCalls.values()].filter(
         (entry) => entry.key === key || entry.key === "__default__",
       );
