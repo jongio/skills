@@ -731,13 +731,27 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   time += 30001;
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
   assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
-  // Root abort settles sub-b but retains its restrictive attribution for delayed callbacks until postToolUse or TTL expiry.
+  // Root abort settles sub-b; after TTL expires, tombstones still fail closed for delayed p-a/p-b callbacks
+  // without blocking unrelated fresh panels or explicit primary opens on p-a.
   tracker.observeEvent({ type: "abort" });
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
   assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
   time += 30001;
+  assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
+  assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1"), "agentId"), false);
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-fresh" }, "s1").agentId, null);
+  tracker.observePreToolUse(
+    { toolCallId: "tc-prim-clear", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
+    { sessionId: "s1", agentId: null },
+    "s1",
+  );
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
-  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, null);
+  tracker.observePostToolUse(
+    { toolCallId: "tc-prim-clear", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
+    { sessionId: "s1", agentId: null },
+    "s1",
+  );
+  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
 
   // subagent.completed also retains restrictive attribution until postToolUse settles the callback.
   tracker.observePreToolUse(

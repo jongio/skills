@@ -14,19 +14,40 @@ export const isMutatingSqlTool = (input) =>
 
 export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}) {
   const UNATTRIBUTED = Symbol("unattributed");
+  const MAX_TOMBSTONES = 256;
   const activeCalls = new Map();
+  const restrictedTombstones = new Map();
   let seq = 0;
 
   const isRestrictedAgent = (agentId) =>
     agentId === UNATTRIBUTED || (typeof agentId === "string" && agentId.length > 0);
 
+  function recordTombstone(callKey, key) {
+    if (restrictedTombstones.has(callKey)) {
+      restrictedTombstones.delete(callKey);
+    } else if (restrictedTombstones.size >= MAX_TOMBSTONES) {
+      const oldest = restrictedTombstones.keys().next().value;
+      if (oldest !== undefined) restrictedTombstones.delete(oldest);
+    }
+    restrictedTombstones.set(callKey, key);
+  }
+
+  function clearTombstonesForKey(key) {
+    for (const [tCallKey, tKey] of restrictedTombstones.entries()) {
+      if (tKey === key) restrictedTombstones.delete(tCallKey);
+    }
+  }
+
   function prune() {
     const cutoff = now() - ttlMs;
     for (const [callKey, entry] of activeCalls.entries()) {
-      // Never expire active subagent or unattributed opens on a timer; keep them until post-tool completion,
-      // or until ttlMs after a cancellation/subagent-terminal event settles them.
+      // Never expire active subagent or unattributed opens on a timer; move settled ones to a
+      // non-elevating tombstone so delayed unattributed callbacks can never promote to primary.
       if (isRestrictedAgent(entry.agentId)) {
-        if (entry.settledAt !== null && entry.settledAt < cutoff) activeCalls.delete(callKey);
+        if (entry.settledAt !== null && entry.settledAt < cutoff) {
+          activeCalls.delete(callKey);
+          recordTombstone(callKey, entry.key);
+        }
         continue;
       }
       if (entry.at < cutoff) activeCalls.delete(callKey);
@@ -46,6 +67,9 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       prune();
       const key = instanceKey(input);
       const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
+      if (!isRestrictedAgent(agentId)) {
+        clearTombstonesForKey(key);
+      }
       const toolCallId =
         (typeof input.toolCallId === "string" && input.toolCallId) ||
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
@@ -56,20 +80,30 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
     observePostToolUse(input, invocation, sessionId) {
       if (!input || !invocation || invocation.sessionId !== sessionId) return;
       if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
+      const key = instanceKey(input);
       const toolCallId =
         (typeof input.toolCallId === "string" && input.toolCallId) ||
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
         null;
       if (toolCallId) {
-        activeCalls.delete(`call:${toolCallId}`);
+        const callKey = `call:${toolCallId}`;
+        activeCalls.delete(callKey);
+        restrictedTombstones.delete(callKey);
         return;
       }
-      const key = instanceKey(input);
       const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
       for (const [callKey, entry] of activeCalls.entries()) {
         if (entry.key === key && entry.agentId === agentId) {
           activeCalls.delete(callKey);
           return;
+        }
+      }
+      if (isRestrictedAgent(agentId)) {
+        for (const [tCallKey, tKey] of restrictedTombstones.entries()) {
+          if (tCallKey.startsWith("anon:") && tKey === key) {
+            restrictedTombstones.delete(tCallKey);
+            return;
+          }
         }
       }
     },
@@ -117,7 +151,10 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
         }
         return { ...ctx, agentId: onlyAgent };
       }
-      if (hasRestrictedActive) {
+      const hasRestrictedTombstone = [...restrictedTombstones.values()].some(
+        (tKey) => tKey === key || tKey === "__default__",
+      );
+      if (hasRestrictedActive || hasRestrictedTombstone) {
         return ctx;
       }
       // Copilot CLI/App session.canvas.open omits agentId on primary and direct UI opens.

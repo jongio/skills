@@ -96,9 +96,10 @@ test("pre-code design gate runs gut-check and conditional plan-time rubber-duck 
     "skip plan-time `rubber-duck` on small, localized, easily reversible internal fixes",
     "`ASK_USER` or `WAIT_OR_REDESIGN`",
     "stop for the user's decision before running `test-doctor` or editing code",
-    "Outside the bootstrap exception, if `gut-check` is unavailable, stop and report the install command",
+    "Outside the bootstrap and lightweight fast-path exceptions, if `gut-check` is unavailable, stop and report the install command",
     "npx skills add jongio/skills --skill gut-check",
     "Lightweight fast path for docs and small localized fixes",
+    "fast_path: true",
     "Blocking defects vs. pre-existing hardening",
     "introduces or materially updates `gut-check`, which exempts both invocation and the missing-skill gate",
   ]) {

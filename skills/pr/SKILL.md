@@ -35,7 +35,10 @@ support never blocks delivery.
    only when needed to clear that blocker.
 2. **Preflight.** Check equivalent user journeys, including direct `pr` use.
    Reuse matching `go` or Test Doctor evidence; otherwise invoke `test-doctor`
-   on the touched scope, fix material test gaps, and run code review. Use
+   on the touched scope, fix material test gaps, and run code review. A
+   verified `go` `fast_path: true` handoff for docs-only or small `<50`-line
+   localized fixes with passing repo linters/tests and independent review
+   satisfies this evidence without re-running `test-doctor`. Use
    `code-review` or one bounded read-only cross-model review when no matching
    review evidence exists; forbid the reviewer from editing or running commands.
    Your own reread does not count. Invoke `doc-doctor` for the documentation

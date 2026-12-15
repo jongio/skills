@@ -62,14 +62,27 @@ stop and say which step and why.
    an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is
    off before tests or edits; stop if it stays on.
-2. **Plan and test.** Before Test Doctor or code edits, invoke `gut-check` on
-   the proposed design or pre-existing branch work (unless this change
-   introduces or materially updates `gut-check`, which exempts both invocation
-   and the missing-skill gate; verify those self-updates with focused contract
-   tests and review instead). Pass the goal, user surface ("how does this
-   surface to users?"), entry-point fit, any missing or deferred UI or upstream
-   prerequisite, expected real-world signal quality (such as
-   `unlinked`/`unknown` states or false-confidence labels),
+2. **Plan and test.** First check whether the **Lightweight fast path for docs
+   and small localized fixes** applies: for docs-only changes or small
+   (<50-line) localized bug fixes that touch no public API, schema,
+   auth/release boundary, or new source file, state the short plan and skip
+   `gut-check` (including its missing-skill stop gate) and `test-doctor fix`,
+   running the repo's required linters/tests plus one independent review before
+   `ready` and carrying `fast_path: true` in the `pr` handoff so `pr` preflight
+   reuses those verified checks without re-running Test Doctor. **Blocking
+   defects vs. pre-existing hardening:** Separate blocking defects (breaks the
+   goal, risks data loss, or introduces a vulnerability in touched code) from
+   pre-existing environment or infrastructure hardening; queue pre-existing
+   hardening as optional `P2` follow-ups via `queue` instead of blocking a
+   targeted fix on provisioning new hosts, VMs, or accounts. Outside the
+   lightweight fast path (and unless this change introduces or materially
+   updates `gut-check`, which exempts both invocation and the missing-skill
+   gate; verify those self-updates with focused contract tests and review
+   instead), before Test Doctor or code edits, invoke `gut-check` on the
+   proposed design or pre-existing branch work. Pass the goal, user surface
+   ("how does this surface to users?"), entry-point fit, any missing or
+   deferred UI or upstream prerequisite, expected real-world signal quality
+   (such as `unlinked`/`unknown` states or false-confidence labels),
    reversibility/public API debt, the comparable sibling baseline (size,
    configuration style, and test shape), and whether the plan bundles separable
    concerns (such as bug prevention plus state migration or auto-recovery) that
@@ -89,25 +102,15 @@ stop and say which step and why.
    running `test-doctor` or editing code. When `gut-check` identifies separable
    deliverables that belong in separate PRs or waves, recommend adding the
    extra slices via `queue` for coordinated wave worktrees rather than bundling
-   them into one branch. Outside the bootstrap exception, if
-   `gut-check` is unavailable, stop and report the install command
-   (`npx skills add jongio/skills --skill gut-check`). **Lightweight fast path
-   for docs and small localized fixes:** For docs-only changes or small
-   (<50-line) localized bug fixes that touch no public API, schema, auth/release
-   boundary, or new source file, skip heavy `gut-check` and `test-doctor`
-   ceremony and run only the repo's required linters/tests plus one independent
-   review before `ready` and `pr`. **Blocking defects vs. pre-existing
-   hardening:** Separate blocking defects (breaks the goal, risks data loss, or
-   introduces a vulnerability in touched code) from pre-existing environment or
-   infrastructure hardening; queue pre-existing hardening as optional `P2`
-   follow-ups via `queue` instead of blocking a targeted fix on provisioning
-   new hosts, VMs, or accounts. After the design gate
-   clears, state a short plan, expected production diff footprint (plus
+   them into one branch. Outside the bootstrap and lightweight fast-path
+   exceptions, if `gut-check` is unavailable, stop and report the install
+   command (`npx skills add jongio/skills --skill gut-check`). After the design
+   gate clears, state a short plan, expected production diff footprint (plus
    expected test footprint compared against comparable sibling code), and
    acceptance criteria in visible `assistant.message.content`. Justify or trim
    any planned footprint that far exceeds comparable siblings or adds uncalled
-   CLI parsers or redundant builders. Run
-   `test-doctor fix` on the affected scope.
+   CLI parsers or redundant builders. Run `test-doctor fix` on the affected
+   scope (exempt on the lightweight fast path).
    Establish a baseline, add focused regression tests, and run only relevant
    tests before final verification. A local check cannot prove cross-host
    behavior; report missing host evidence.
@@ -190,7 +193,9 @@ stop and say which step and why.
    only with explicit user authorization after `git merge-tree --write-tree`
    and required CI checks pass on the merged `<default>` commit).
    Include the goal, scope, journey contract, affected surfaces,
-   worktree/base/changeset identity, passing evidence, publication limits,
+   worktree/base/changeset identity, passing evidence (and `fast_path: true`
+   when the lightweight fast path exempted `gut-check` and `test-doctor`),
+   publication limits,
    selected merge mode and its authorization, any linked `issue_ref`
    (`owner/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`, or
    `local-main` closes/updates it with the verified pushed `<default>` commit
