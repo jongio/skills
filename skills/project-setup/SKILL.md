@@ -139,7 +139,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      validate schema, reconcile `project_locks` (releasing stale locks) and
      task ownership, recover confirmed/pending decisions, prevent duplicate
      workers/audits, and drain independent work before `ask_user` (never
-     re-injecting full schemas or histories). See
+     re-injecting full schemas or histories). **Low-overhead discipline:** once
+     schema v2 is verified, reuse canonical queries instead of repeating
+     `PRAGMA` or unchanged SQL reads, avoid reloading already-loaded skills,
+     pass confirmed config + in-scope `project_decisions` once in each worker
+     kickoff, and reuse matching `ready`/`fast_path` evidence without
+     weakening quality or approval gates. See
      [platform limitations](references/platform-limitations.md) for host
      runtime boundaries.
    - **Standing coordination rules for the coordinator:**

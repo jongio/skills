@@ -377,3 +377,68 @@ test("repository-rooted JSON project-state.json coordinator supports full determ
   assert.deepEqual(report.next_actions.dispatch_ready.map((d) => d.id), ["Q-2"]);
   assert.match(report.repo_standards_digest, /run npm test/);
 });
+
+test("single-shot post-compaction recovery benchmark runs in one deterministic call with zero missing-column errors", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    // Seed a legacy v1 RCA database with 25 queue items, wide-column config, context table, and device_waitlist
+    db.exec(`
+      CREATE TABLE project_config (id INTEGER PRIMARY KEY, delivery_mode TEXT, merge_policy TEXT, max_parallel_workers TEXT);
+      INSERT INTO project_config VALUES (1, 'local-main', 'auto', '4');
+      CREATE TABLE project_queue (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, priority TEXT DEFAULT 'P1',
+        target_repo TEXT DEFAULT '', predicted_surfaces TEXT DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'queued', depends_on TEXT DEFAULT '[]',
+        worker_session_id TEXT DEFAULT ''
+      );
+      CREATE TABLE project_queue_context (queue_id TEXT PRIMARY KEY, context TEXT NOT NULL);
+      CREATE TABLE device_waitlist (id INTEGER PRIMARY KEY, device TEXT, requested_at TEXT);
+      INSERT INTO device_waitlist VALUES (1, 'sim-a', '2026-12-15T19:00:00Z');
+    `);
+    const insQ = db.prepare(
+      "INSERT INTO project_queue (id, title, priority, target_repo, predicted_surfaces, status, depends_on, worker_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const domains = [
+      "auth", "billing", "metrics", "search", "export", "notifications", "themes",
+      "routing", "caching", "webhooks", "profiles", "settings", "uploads", "backups",
+      "logging", "quotas", "invites", "roles", "tokens", "reports", "filters",
+      "sorting", "paging", "banners", "tooltips",
+    ];
+    for (let i = 1; i <= 25; i += 1) {
+      const id = `Q-${String(i).padStart(2, "0")}`;
+      const domain = domains[i - 1];
+      insQ.run(
+        id,
+        `Improve ${domain} handler ${i}`,
+        i <= 2 ? "P1" : "P2",
+        "example-org/sample-app",
+        JSON.stringify([`src/${domain}.ts`]),
+        i <= 10 ? "done" : i <= 12 ? "in_progress" : "queued",
+        "[]",
+        i <= 12 && i > 10 ? `sess-${i}` : "",
+      );
+    }
+
+    const start = performance.now();
+    const report = recoverProjectDb(db, {
+      sessions: [
+        { id: "sess-11", name: "Improve profiles handler 11", repository: "example-org/sample-app", activity: "busy" },
+        { id: "sess-12", name: "Improve settings handler 12", repository: "example-org/sample-app", activity: "busy" },
+      ],
+      now: T1,
+    });
+    const elapsedMs = performance.now() - start;
+
+    assert.equal(report.ok, true);
+    assert.equal(report.migrated, true);
+    assert.equal(report.schema_version, 2);
+    assert.equal(report.queue_counts.total, 25);
+    assert.equal(report.next_actions.dispatch_ready.length, 2, "4 worker cap minus 2 busy leaves 2 open slots");
+    assert.ok(elapsedMs < 500, `single-shot recovery should stay fast (took ${elapsedMs.toFixed(1)}ms)`);
+
+    const compact = formatCompactRecovery(report);
+    assert.ok(compact.length < 1200, `compact summary must stay concise (got ${compact.length} chars)`);
+  } finally {
+    db.close();
+  }
+});

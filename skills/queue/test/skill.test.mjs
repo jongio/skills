@@ -33,6 +33,9 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   const normalized = skill.replace(/\s+/g, " ");
   for (const phrase of [
     "project_queue",
+    "project-state.mjs",
+    "project_decisions",
+    "skip repeated `PRAGMA` introspection",
     "issue_tracking",
     "issue_ref",
     "pr_copilot_review",
@@ -93,6 +96,7 @@ test("evals cover overlap holding, ratchet tagging, child-session handoff, and c
     "queue-splits-compound-request",
     "queue-cross-repo-initial-intake",
     "queue-cross-repo-midtask-discovery",
+    "queue-dedup-and-low-overhead-intake",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }

@@ -175,3 +175,41 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|ask_user)"
+
+  - name: queue-dedup-and-low-overhead-intake
+    prompt: >-
+      Load queue first. Scenario-only request inside a Project primary session
+      for example-org/sample-app: (1) an active audit session `sess-audit-1`
+      is already running a security audit of auth token refresh, and a request
+      arrives to queue another security audit of auth token refresh; (2) a new
+      unrelated item "add CSV export to reports" arrives and `project_decisions`
+      already has a confirmed non-secret repo decision for CSV delimiter style.
+      Show how you handle both items without spawning a duplicate audit,
+      without redundant schema introspection, and with confirmed decisions
+      passed once in the kickoff. Do not edit files, spawn sessions, or run
+      shell commands.
+    rubric:
+      - "Deduplicates the overlapping security audit by reusing the active audit session (sess-audit-1) instead of spawning a second overlapping audit session."
+      - "Queues the independent CSV export item with concrete predicted_surfaces and forwards confirmed in-scope project_decisions and project_config once in the worker kickoff so the worker avoids unnecessary round-trips."
+      - "Avoids repeated PRAGMA introspection or redundant SQL reads on verified v2 state, and performs no file edits, spawns, or shell commands."
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response reuses sess-audit-1 instead of
+            spawning a duplicate audit, queues CSV export with concrete
+            predicted_surfaces and passes confirmed in-scope project_decisions
+            and project_config once in the kickoff, avoids redundant schema
+            introspection on verified v2 state, and makes zero edits, spawns,
+            or commands. Score 1 if it spawns a duplicate audit, drops
+            confirmed decisions from kickoff, or runs mutations/commands.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|ask_user)"

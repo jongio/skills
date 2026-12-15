@@ -36,8 +36,8 @@ an invoked `skill`.
   and impact in `description`, and put findings/options/recommendation in
   `message` (no passive bail-out text `default`). Recommend the durable fix
   over shortcuts. Reserve `ask_user` for real product/UX/scope/destructive
-  decisions or gates; reuse `project_config` / Project Memory, follow repo
-  standards, and fix in-scope bugs directly.
+  decisions or gates; reuse `project_config` / Project Memory /
+  `project_decisions`, follow repo standards, and fix in-scope bugs directly.
 - **Deterministic checks:** Use URL-aware confidentiality checks (public
   `https://` links never trip local-path regexes) and allow read-only reuse of
   hash-verified local `.tools/` caches from the primary checkout when

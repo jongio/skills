@@ -1412,13 +1412,16 @@ function normalizeSessionEntry(raw) {
 }
 
 function tokenizeTopic(text) {
-  const stop = new Set(["the", "and", "for", "with", "from", "into", "that", "this", "fix", "add", "run", "check", "update", "session"]);
+  const stop = new Set([
+    "the", "and", "for", "with", "from", "into", "that", "this",
+    "fix", "add", "run", "check", "update", "session", "task", "item",
+  ]);
   return new Set(
     String(text ?? "")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, " ")
       .split(/\s+/)
-      .filter((w) => w.length >= 3 && !stop.has(w)),
+      .filter((w) => (w.length >= 3 || /^[a-z]*\d+[a-z0-9]*$/.test(w)) && !stop.has(w)),
   );
 }
 

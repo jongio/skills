@@ -86,9 +86,13 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
 
 3. **Persist and immediately launch a dedicated child session.**
    - **Never run queued tasks inline in the coordinator.**
-   - **Coordinator session:** Save into canonical `project_queue` (session
-     SQLite in Copilot; untracked `<git-common-dir>/project-state.json` on
-     hosts without SQLite such as Codex; do not duplicate into `todos`). Open
+   - **Coordinator session:** Use the canonical v2 schema and `project-state.mjs`
+     helpers from `project-setup` (skip repeated `PRAGMA` introspection,
+     redundant SQL reads for unchanged state, and reloading already-loaded
+     skills; run one `recover` call after compaction). Save into canonical
+     `project_queue` (session SQLite in Copilot; untracked
+     `<git-common-dir>/project-state.json` on hosts without SQLite such as
+     Codex; do not duplicate into `todos`). Open
      `session-progress` with `input: { scope: "fleet" }` only if configured.
      On every intake (including `QUEUE-ADD` batches from feedback/intake
      sessions) and every worker completion or error, assertively drive the
