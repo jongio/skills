@@ -35,6 +35,8 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "project_queue",
     "issue_tracking",
     "issue_ref",
+    "pr_copilot_review",
+    "pr_reviewers_json",
     "deduplicate and reuse any matching issue",
     "project-state.json",
     "predicted_surfaces",

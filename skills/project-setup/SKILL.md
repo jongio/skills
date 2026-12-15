@@ -45,6 +45,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      `Fixes #N` / `Relates to`, or close/update with the pushed `<default>`
      commit SHA in `local-main`; optional per-repo overrides in
      `issue_tracking_repos_json`).
+   - **`pr_copilot_review`** & **`pr_reviewers_json`** (when using PRs): ask
+     whether to request GitHub Copilot PR review (`auto` default per repo
+     visibility/policy, `on`, or `off` to pass `--no-copilot`) and whether any
+     additional human or team reviewers should be requested on PRs
+     (`pr_reviewers_json`, default `[]`, e.g. `["octocat", "org/team"]`).
    - **`local_push_policy`** (only for `local-main`): `ask` (default) or
      `auto-push`.
    - **`merge_policy`** & **`release_freeze`**: `merge_policy` defaults to
@@ -144,8 +149,9 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `model_routing_json` in Copilot; worktree thread/subagent in Codex),
        passing confirmed `delivery_mode` (`--delivery=local-main` when
        selected), `local_push_policy`, `issue_tracking` and any linked
-       `issue_ref`, and any user-confirmed
-       `accepted_unverified_ui_platforms_json` while keeping merge execution
+       `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, and any
+       user-confirmed `accepted_unverified_ui_platforms_json` while keeping
+       merge execution
        coordinator-gated (workers stop at pre-merge handoff pinned to the exact
        head OID until the coordinator clears `merge-tree`, required `architect`
        review, and `merge_policy`). When `issue_tracking` is `auto` (globally
@@ -278,8 +284,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      repo file.
 
 4. **Print a compact config summary** (repos, delivery/push/merge/worker mode,
-   model routing, automations, concurrency, discovered standards, and any UI
-   platform missing a live harness).
+   PR reviewers, model routing, automations, concurrency, discovered standards,
+   and any UI platform missing a live harness).
 
 ## Safety
 

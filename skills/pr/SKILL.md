@@ -91,7 +91,10 @@ support never blocks delivery.
    using [issue reconciliation](references/issue-reconciliation.md), including
    misleading closing keywords. A missing or incomplete inventory blocks merge.
 5. **Request reviews.** Verify repository owner and visibility. Expect Copilot
-   and required human reviewers unless an explicit opt-out applies. Rebuild the
+   and required human reviewers unless an explicit opt-out applies (including
+   `pr_copilot_review=off` from `project_config`, which passes `--no-copilot`),
+   and request any additional configured human/team reviewers from
+   `pr_reviewers_json`. Rebuild the
    expected human reviewer roster from live `reviewRequests` plus prior human
    reviewers across pushes. Request eligible reviews after each push without
    waiting for CI. Read

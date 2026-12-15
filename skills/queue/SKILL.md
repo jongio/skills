@@ -121,8 +121,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected), `local_push_policy`, `issue_tracking` and any linked
-       `issue_ref`, and any user-confirmed
-       `accepted_unverified_ui_platforms_json` from `project_config` in every
+       `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, and any
+       user-confirmed `accepted_unverified_ui_platforms_json` from
+       `project_config` in every
        worker kickoff (so workers disclose host-unavailable UI platforms
        honestly after compile/unit checks without stalling on repeat `ask_user`
        prompts). When `issue_tracking` is `auto` (globally or for the item's

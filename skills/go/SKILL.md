@@ -196,7 +196,9 @@ stop and say which step and why.
    worktree/base/changeset identity, passing evidence (and `fast_path: true`
    when the lightweight fast path exempted `gut-check` and `test-doctor`),
    publication limits,
-   selected merge mode and its authorization, any linked `issue_ref`
+   selected merge mode and its authorization, any confirmed
+   `pr_copilot_review` (`--no-copilot` when `off`) and `pr_reviewers_json`
+   reviewers, any linked `issue_ref`
    (`owner/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`, or
    `local-main` closes/updates it with the verified pushed `<default>` commit
    SHA once merged), and board identity when present.

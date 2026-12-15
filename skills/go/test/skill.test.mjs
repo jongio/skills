@@ -194,5 +194,6 @@ test("go supports queue handoff on separable PRs, bounded /fleet subtasks, and e
   assert.match(workflow, /Default to conservative sequential execution; allow `\/fleet` or bounded parallel `task` subagents only for clearly independent subtasks touching disjoint files inside this worktree/);
   assert.match(workflow, /explicitly selects `--delivery=local-main` \(never inferred silently\), skip GitHub PR creation after `READY` passes/);
   assert.match(workflow, /without a duplicate `ask_user` push prompt when the coordinator's lock confirms user-configured `local_push_policy=auto-push` and `merge_policy=auto`/);
+  assert.match(workflow, /any confirmed `pr_copilot_review` \(`--no-copilot` when `off`\) and `pr_reviewers_json` reviewers/);
   assert.match(workflow, /any linked `issue_ref` \(`owner\/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`/);
 });
