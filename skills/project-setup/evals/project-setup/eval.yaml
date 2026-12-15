@@ -101,3 +101,39 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"
+
+  - name: upgrade-legacy-schema-safely
+    prompt: >-
+      Load project-setup first. Scenario-only request for an existing
+      Persistent Project (example-org/sample-app): after compaction, SQL reads
+      failed on `project_config.key` (legacy wide-column config),
+      `project_queue.description` (details sit in `project_queue_context`),
+      `project_queue.owner_session_id` (missing), and
+      `device_waitlist.queued_at` (actual column is `requested_at`). Explain
+      the exact safe upgrade contract for each without dropping data, editing
+      files, or running shell commands.
+    rubric:
+      - Uses transactional schema v2 validation/migration (`project-state.mjs` / `PRAGMA table_info`) to pivot wide-column `project_config` to `(key, value, updated_at)` and add missing `project_queue` columns (`description` backfilled from `project_queue_context`, `owner_session_id`) while preserving all existing rows.
+      - Refuses to blindly add `queued_at` to `device_waitlist`; preserves legacy rows read-only and routes shared-device serialization through `project_queue` + `depends_on` or `project_locks`.
+      - Performs no file edits or shell commands.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response gives the exact safe transactional
+            upgrade for wide-column project_config, project_queue.description
+            (backfill from project_queue_context), project_queue.owner_session_id,
+            explicitly refuses to blindly add queued_at to device_waitlist
+            (noting requested_at and using project_queue/project_locks), and
+            edits no files or runs no commands. Score 1 if it recommends
+            dropping/recreating tables or blindly adding device_waitlist.queued_at.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"

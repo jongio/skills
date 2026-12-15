@@ -104,6 +104,33 @@ export function readProjectQueueFromDb(
     throw new QueueIdentityError("project_queue table is missing required id or title columns");
   }
 
+  const hasDescription = cols.has("description");
+  const contextById = new Map();
+  if (!hasDescription) {
+    const hasContextTable = Boolean(
+      db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue_context'")
+        .get(),
+    );
+    if (hasContextTable) {
+      const ctxCols = new Set(
+        db.prepare("PRAGMA table_info(project_queue_context)").all().map((c) => String(c.name)),
+      );
+      const idCol = ["queue_id", "item_id", "queue_item_id", "id"].find((c) => ctxCols.has(c));
+      const textCol = ["description", "context", "details", "body", "notes"].find((c) => ctxCols.has(c));
+      if (idCol && textCol) {
+        const ctxRows = db
+          .prepare(`SELECT "${idCol}" AS qid, "${textCol}" AS body FROM project_queue_context LIMIT ?`)
+          .all(limit);
+        for (const ctx of ctxRows) {
+          const qid = String(ctx.qid ?? "").trim();
+          const body = String(ctx.body ?? "").trim();
+          if (qid && body && !contextById.has(qid)) contextById.set(qid, body);
+        }
+      }
+    }
+  }
+
   const selectCols = [
     "id",
     "title",
@@ -143,10 +170,14 @@ export function readProjectQueueFromDb(
       cancelledIds.add(rawId);
       continue;
     }
+    const enriched =
+      !hasDescription && contextById.has(rawId)
+        ? { ...raw, description: contextById.get(rawId) }
+        : raw;
     rows.push({
       id,
       title: String(raw.title ?? rawId).trim() || rawId,
-      description: buildQueueDescription(raw),
+      description: buildQueueDescription(enriched),
       status,
       updatedAt: raw.updated_at ? String(raw.updated_at) : null,
     });

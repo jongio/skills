@@ -101,39 +101,38 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      - `session_board`: `on-request` (default) or `auto`; open with explicit
        `input: { scope: "fleet" }` reading `project_queue` directly.
 
-3. **Persist canonical 2-table state and coordination contract.**
+3. **Persist canonical versioned state (schema v2) and coordination contract.**
    - **Where to save:** In Copilot Persistent Projects, save in the Project
      primary's session SQLite (from a child session, forward confirmed settings
      via `send_session_message` instead of saving only locally). On hosts
-     without session SQLite (such as Codex), persist the same two structures in
-     untracked `<git-common-dir>/project-state.json` without editing tracked
-     repo files.
-   - **Canonical schema (preserve existing `project_queue` rows on re-run):**
-     ```sql
-     CREATE TABLE IF NOT EXISTS project_config (
-       key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
-     );
-     CREATE TABLE IF NOT EXISTS project_queue (
-       id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '',
-       kind TEXT DEFAULT 'feature', priority TEXT DEFAULT 'P1',
-       target_repo TEXT DEFAULT '', predicted_surfaces TEXT DEFAULT '[]',
-       ratchet INTEGER DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued',
-       depends_on TEXT DEFAULT '[]', owner_session_id TEXT DEFAULT '',
-       local_commit TEXT DEFAULT '', issue_ref TEXT DEFAULT '',
-       updated_at TEXT NOT NULL
-     );
-     ```
-     Valid `status` values: `queued`, `in_progress`, `ready_to_merge`,
-     `blocked`, `done`, `cancelled`. **Auto-migrate legacy schemas on re-run:**
-     Always inspect `PRAGMA table_info(<table>)` before querying, inserting
-     into, or altering any existing table whose columns are not verified in
-     this turn (never assume `CREATE TABLE IF NOT EXISTS` matches an existing
-     table). On re-run, automatically `ALTER TABLE project_queue ADD COLUMN`
-     for every missing canonical column (`description`, `owner_session_id`,
-     `local_commit`, `issue_ref`, `updated_at`), and preserve/normalize any
-     single-row wide-column `project_config` without dropping existing rows.
-     Keep state on these two tables instead of ad-hoc side tables; serialize
-     shared devices or baseline fixes via `project_queue` and `depends_on`.
+     without session SQLite (such as Codex), persist the exact same v2
+     structures in untracked `<git-common-dir>/project-state.json` without
+     editing tracked repo files.
+   - **Authoritative v2 schema & transactional migrations:** Use
+     `node <skill-dir>/scripts/project-state.mjs migrate` (and `validate` on
+     setup, resume, and recovery) plus the canonical SQL queries in
+     [schema and queries](references/schema-and-queries.md). Schema v2 owns
+     five tables: `project_schema_meta`, `project_config` (`key`, `value`,
+     `updated_at`), `project_queue` (`id`, `title`, `description`, `kind`,
+     `priority`, `target_repo`, `predicted_surfaces`, `ratchet`, `status`,
+     `depends_on`, `owner_session_id`, `local_commit`, `issue_ref`,
+     `updated_at`), `project_decisions`, and `project_locks`. Valid queue
+     `status` values: `queued`, `in_progress`, `ready_to_merge`, `blocked`,
+     `done`, `cancelled`. **Auto-migrate legacy schemas on re-run:** Always
+     validate or inspect `PRAGMA table_info(<table>)` before querying or
+     altering an unverified table (never assume `CREATE TABLE IF NOT EXISTS`
+     matches an existing table). `migrate` runs inside a transaction (rolling
+     back cleanly with explicit error reporting on interruption), preserves
+     existing `project_queue`, config, ownership, dependencies, decisions, and
+     locks, runs `ALTER TABLE project_queue ADD COLUMN` for missing canonical
+     columns (`description`, `owner_session_id`, `local_commit`, `issue_ref`,
+     `updated_at`), backfills `description` from `project_queue_context` and
+     `owner_session_id` from legacy aliases, pivots wide-column
+     `project_config` into canonical key-value rows without dropping data, and
+     preserves non-canonical ad-hoc side tables (such as `device_waitlist`,
+     whose real column is `requested_at`) read-only without blindly adding
+     `queued_at`. Serialize shared devices via `project_queue` + `depends_on`
+     or `project_locks` instead of ad-hoc side tables.
    - **Sync Project Memory (Persistent Projects):** When `update_project_memory`
      is available, write or refresh a compact digest of attached repos'
      `AGENTS.md`/`CLAUDE.md`/ADR rules (detached Project chats do not auto-load

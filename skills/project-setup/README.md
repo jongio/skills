@@ -17,7 +17,9 @@ and local multi-session workspaces.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups) and a dedicated `architect`
   automation child via `save_session_automation`.
-- Initializes session SQLite `project_config` and `project_queue` tables (or
+- Initializes and transactionally migrates the authoritative v2 session SQLite
+  schema (`project_schema_meta`, `project_config`, `project_queue`,
+  `project_decisions`, `project_locks` via `scripts/project-state.mjs`, or
   untracked `<git-common-dir>/project-state.json` on hosts without SQLite)
   without modifying tracked repository files unless explicitly approved.
 

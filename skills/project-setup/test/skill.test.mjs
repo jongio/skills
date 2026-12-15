@@ -46,6 +46,15 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "worker_mode",
     "worker_agent",
     "omits `kickoff.agent`",
+    "scripts/project-state.mjs",
+    "references/schema-and-queries.md",
+    "project_schema_meta",
+    "project_decisions",
+    "project_locks",
+    "project_queue_context",
+    "device_waitlist",
+    "requested_at",
+    "queued_at",
     "wide-column `project_config`",
     "PRAGMA table_info",
     "Auto-migrate legacy schemas on re-run",
@@ -109,11 +118,12 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
   }
 });
 
-test("evals cover PR default setup, local-main personal setup, and re-run preservation", () => {
+test("evals cover PR default setup, local-main personal setup, re-run preservation, and legacy schema upgrade", () => {
   for (const name of [
     "setup-org-repo-pr-mode",
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",
+    "upgrade-legacy-schema-safely",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }
