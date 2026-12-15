@@ -260,15 +260,17 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      - **Assertive auto-archiving (strict 3-part gate):** Call `archive_session`
        **only** after `get_session` confirms the child is `idle` (never archive
        a `busy` child on an interim `handoff`) and (1) all code/assets are
-       merged to `<default>` (verified via `git merge-base --is-ancestor` and
-       clean `git status`, or strictly read-only with zero edits), (2) zero open
-       work or unacted-on findings remain, and (3) zero open questions,
-       concerns, or automations exist. Archive merged worktrees when marking
-       work `done` (and sweep verified-done stragglers). **Do not auto-archive
-       read-only audit, review, planning, or research chats that returned
-       actionable findings, recommendations, or options:** summarize the report,
-       prompt via `ask_user` (batching multi-repo audits), and keep them open
-       until dispositioned (auto-archive only on zero findings or after explicit
+       merged to `<default>` (verified via clean `git status` plus `git
+       merge-base --is-ancestor` for `local-main`/merge commits or a merged PR
+       matching the child's exact `HEAD` OID for squash/rebase PRs, or strictly
+       read-only with zero edits), (2) zero open work or unacted-on findings
+       remain, and (3) zero open questions, concerns, or automations exist.
+       Archive merged worktrees when marking work `done` (and sweep
+       verified-done stragglers). **Do not auto-archive read-only audit,
+       review, planning, or research chats that returned actionable findings,
+       recommendations, or options:** summarize the report, prompt via
+       `ask_user` (batching multi-repo audits), and keep them open until
+       dispositioned (auto-archive only on zero findings or after explicit
        disposition). Stop worktree-local background build daemons or preview
        servers before handoff or archiving.
    - Reconcile managed automations idempotently using persisted IDs
