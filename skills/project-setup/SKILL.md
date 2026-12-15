@@ -215,31 +215,29 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        mode, genuine product/UX/scope/destructive decisions, or unanswered
        product questions in child handoffs/plans, even in `autopilot`, and
        recommend/default to the durable root-cause fix over shortcuts. **Raise
-       the `ask_user` bar:** reserve `ask_user` strictly for real decisions and
-       approval gates; instruct workers and coordinators to check
-       `project_config`, Project Memory, `session_store_sql`, and repo
-       standards first so they reuse previously approved non-secret paths or
-       settings and pick the clear repo-standard option instead of interrupting
-       the user. **Make every `ask_user` card self-contained in the field
-       itself:** Copilot App's pinned card renders each field's `title`,
-       `description`, and choices/`default` without always showing
-       `ask_user.message`, so put `<repo or task ID / session>: <specific
-       decision>` in every field's `title` (never a bare title like `"Action"`)
-       and state what is blocked, why it is needed, and choice impact in
-       `description` (plus `message` for CLI relays). Never set `default` to a
-       passive bail-out string on a freeform text field (UI labels `default` as
-       `(Recommended)`). Distinguish internal routing from real user decisions:
-       when a child pauses solely for operational routing within coordinator
-       authority (fixing a regression in a merge session vs. returning it, repo
-       routing, or granting a lock), answer directly via `answer_session_input`
-       instead of escalating to the user. Because an open `ask_user` blocks
-       child notifications until answered, **first drain every independent
-       autonomous action that does not depend on the user's answer** (grant
-       merge locks to verified `ready_to_merge` branches under
-       `merge_policy=auto`, launch ready non-overlapping `queued` items, and
-       unblock dependents), check `get_sessions_status` for pending child input
-       (relaying blockers before merge cards), and batch ready decisions into
-       one `ask_user` call.
+       the `ask_user` bar & enforce single-owner decisions:** follow
+       [decisions and questions](references/decisions-and-questions.md) and
+       `project-state.mjs` (`decision-check`, `decision-claim`,
+       `decision-resolve`, `validate-ask-user`). Before asking, check in order:
+       `project_config`, non-expired `project_decisions` matching exact
+       `approval_scope` (never infer new authorization beyond original scope),
+       open `pending` questions / live `awaiting_input`, `session_store_sql` /
+       Project Memory, and repo standards. Coordinator and child must never
+       independently ask the same question: claim one owner per
+       `(target_repo, scope_key, approval_scope)`, reuse an existing pending
+       request, preserve `request_id` on `relay_session_input` (rejecting stale
+       IDs), keep distinct `approval_scope` (`task` vs. `release`/`destructive`)
+       separate, and never store secrets. **Make every `ask_user` card
+       self-contained in the field itself:** put `<repo or task ID / session>:
+       <specific decision>` in every field's `title`, explain blocker and
+       impact in `description` (plus `message` for CLI relays), and never set
+       freeform `default` to a passive bail-out string. Resolve operational
+       routing directly via `answer_session_input`. Because an open `ask_user`
+       blocks child notifications, **first drain every independent autonomous
+       action that does not depend on the user's answer** (completed results,
+       `ready_to_merge` locks, satisfied `depends_on`, idle workers, and ready
+       `queued` items), check `get_sessions_status` for pending child input,
+       and batch genuinely related decisions into one `ask_user` call.
      - **Assertive backlog & continuous queue draining:** Treat the backlog as
        a live pipeline to drive to zero. On every completion, merge, error,
        cancellation, or `QUEUE-ADD` turn before idle: (1) promote `blocked`

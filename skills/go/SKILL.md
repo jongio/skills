@@ -232,9 +232,11 @@ Do not bypass required skills, checks, or approval boundaries.
 **Never finish with unanswered questions (keep the `ask_user` bar high):**
 Reserve `ask_user` strictly for real product, UX, scope, or destructive
 decisions and explicit approval gates. Before interrupting the user, check
-`project_config`, Project Memory, and repo standards (`AGENTS.md`, `CLAUDE.md`,
-ADRs) to reuse previously approved non-secret paths or settings and pick the
-clear repo-standard option; fix clear in-scope bugs found during review on an
+`project_config`, confirmed in-scope `project_decisions` (never infer new
+authorization beyond original scope), pending requests, Project Memory, and
+repo standards (`AGENTS.md`, `CLAUDE.md`, ADRs) so you
+reuse previously approved non-secret paths or settings and pick the clear
+repo-standard option; fix clear in-scope bugs found during review on an
 already-approved task directly instead of stopping to ask permission. Whenever
 a real decision or approval gate remains open, stop and call `ask_user`
 even in `autopilot` (never bury open questions in markdown, prose, or

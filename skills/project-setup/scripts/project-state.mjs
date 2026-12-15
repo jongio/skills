@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -889,6 +890,496 @@ export function upsertQueueItem(db, item, options = {}) {
   return listQueueItems(db).find((r) => r.id === id);
 }
 
+// --- Decision ledger & single-owner question deduplication ---
+
+const PASSIVE_FALLBACK_DEFAULTS = new Set([
+  "skip",
+  "skip for now",
+  "defer",
+  "later",
+  "ignore",
+  "none",
+  "n/a",
+  "na",
+  "pass",
+  "no preference",
+  "continue anyway",
+  "proceed anyway",
+  "proceed without",
+  "leave as is",
+  "do nothing",
+]);
+
+export function normalizeScopeKey(raw) {
+  return String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9._:/-]/g, "");
+}
+
+function normalizeRepo(raw) {
+  return String(raw ?? "").trim().toLowerCase();
+}
+
+function validateApprovalScope(raw) {
+  const scope = String(raw ?? "task").trim().toLowerCase();
+  if (!VALID_APPROVAL_SCOPES.includes(scope)) {
+    throw new ProjectStateError(
+      `Invalid approval_scope "${scope}" (valid: ${VALID_APPROVAL_SCOPES.join(", ")})`,
+      "INVALID_APPROVAL_SCOPE",
+    );
+  }
+  return scope;
+}
+
+function isDecisionExpired(row, nowStr) {
+  const exp = String(row?.expires_at ?? "").trim();
+  if (!exp) return false;
+  const expMs = Date.parse(exp);
+  const nowMs = Date.parse(nowStr);
+  if (!Number.isFinite(expMs) || !Number.isFinite(nowMs)) return false;
+  return expMs <= nowMs;
+}
+
+function parseConstraints(raw) {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw;
+  const text = String(raw ?? "").trim();
+  if (!text || text === "{}") return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function constraintsMatch(storedRaw, requiredRaw) {
+  const stored = parseConstraints(storedRaw);
+  const required = parseConstraints(requiredRaw);
+  for (const [k, v] of Object.entries(required)) {
+    if (!Object.hasOwn(stored, k) || JSON.stringify(stored[k]) !== JSON.stringify(v)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function matchesDecisionScope(row, query) {
+  if (normalizeScopeKey(row.scope_key) !== normalizeScopeKey(query.scope_key)) return false;
+  // Exact approval_scope match prevents silently expanding narrow approval to release/destructive scopes.
+  if (String(row.approval_scope || "task").toLowerCase() !== String(query.approval_scope || "task").toLowerCase()) {
+    return false;
+  }
+  const rowRepo = normalizeRepo(row.target_repo);
+  const queryRepo = normalizeRepo(query.target_repo);
+  if (row.approval_scope === "project") {
+    if (rowRepo && queryRepo && rowRepo !== queryRepo) return false;
+  } else if (rowRepo !== queryRepo) {
+    return false;
+  }
+  if (row.approval_scope === "task") {
+    const rowItem = String(row.queue_item_id ?? "").trim();
+    const queryItem = String(query.queue_item_id ?? "").trim();
+    if (rowItem && queryItem && rowItem !== queryItem) return false;
+  }
+  if (!constraintsMatch(row.constraints_json, query.constraints)) return false;
+  return true;
+}
+
+function extractLiveAwaitingInputs(sessions) {
+  const out = [];
+  for (const sess of Array.isArray(sessions) ? sessions : []) {
+    if (!sess || typeof sess !== "object") continue;
+    const sessionId = String(sess.id ?? sess.session_id ?? "").trim();
+    const awaiting = sess.awaiting_input ?? sess.awaitingInput ?? null;
+    if (awaiting && typeof awaiting === "object") {
+      const requestId = String(awaiting.request_id ?? awaiting.requestId ?? "").trim();
+      const prompt = String(awaiting.prompt ?? awaiting.question ?? awaiting.message ?? "").trim();
+      out.push({ sessionId, requestId, prompt, target_repo: String(sess.repository ?? sess.target_repo ?? "").trim() });
+    }
+    if (Array.isArray(sess.awaiting_inputs)) {
+      for (const item of sess.awaiting_inputs) {
+        if (!item || typeof item !== "object") continue;
+        const requestId = String(item.request_id ?? item.requestId ?? "").trim();
+        const prompt = String(item.prompt ?? item.question ?? item.message ?? "").trim();
+        out.push({ sessionId, requestId, prompt, target_repo: String(sess.repository ?? sess.target_repo ?? "").trim() });
+      }
+    }
+  }
+  return out;
+}
+
+export function listDecisions(db, { status = null } = {}) {
+  const rows = status
+    ? db
+        .prepare("SELECT * FROM project_decisions WHERE status = ? ORDER BY updated_at DESC, id ASC")
+        .all(String(status))
+    : db
+        .prepare("SELECT * FROM project_decisions ORDER BY updated_at DESC, id ASC")
+        .all();
+  return rows.map((row) => ({ ...row, constraints: parseConstraints(row.constraints_json) }));
+}
+
+export function checkDecisionBeforeAsking(db, query, options = {}) {
+  const ts = nowIso(options.now);
+  const scopeKey = normalizeScopeKey(query?.scope_key);
+  if (!scopeKey) {
+    throw new ProjectStateError("decision-check requires non-empty scope_key", "INVALID_SCOPE_KEY");
+  }
+  const approvalScope = validateApprovalScope(query?.approval_scope ?? "task");
+  const normalizedQuery = {
+    queue_item_id: String(query?.queue_item_id ?? "").trim(),
+    target_repo: String(query?.target_repo ?? "").trim(),
+    scope_key: scopeKey,
+    approval_scope: approvalScope,
+    config_key: String(query?.config_key ?? "").trim(),
+    constraints: parseConstraints(query?.constraints ?? query?.constraints_json),
+  };
+
+  // Step 1: Existing project_config
+  if (normalizedQuery.config_key) {
+    const cfg = getConfigMap(db);
+    if (Object.hasOwn(cfg, normalizedQuery.config_key) && cfg[normalizedQuery.config_key] !== "") {
+      return {
+        ok: true,
+        outcome: "reuse_config",
+        checkedSteps: ["project_config"],
+        configKey: normalizedQuery.config_key,
+        value: cfg[normalizedQuery.config_key],
+      };
+    }
+  }
+
+  // Step 2: Previously confirmed in-scope decisions (non-expired, non-revoked, exact approval_scope)
+  const resolvedRows = listDecisions(db, { status: "resolved" });
+  const expiredMatches = [];
+  for (const row of resolvedRows) {
+    if (!matchesDecisionScope(row, normalizedQuery)) continue;
+    if (isDecisionExpired(row, ts)) {
+      expiredMatches.push(row.id);
+      continue;
+    }
+    return {
+      ok: true,
+      outcome: "reuse_confirmed",
+      checkedSteps: ["project_config", "project_decisions:resolved"],
+      decision: row,
+    };
+  }
+
+  // Step 3: Existing pending questions (plus live session awaiting_input reconciliation)
+  const liveInputs = extractLiveAwaitingInputs(options.sessions);
+  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const pendingRows = listDecisions(db, { status: "pending" });
+  const stalePendingIds = [];
+
+  for (const row of pendingRows) {
+    if (!matchesDecisionScope(row, normalizedQuery)) continue;
+    if (hasLiveSnapshot && row.request_id) {
+      const stillLive = liveInputs.some(
+        (inp) =>
+          inp.requestId === row.request_id &&
+          (!row.requesting_session_id || !inp.sessionId || inp.sessionId === row.requesting_session_id),
+      );
+      if (!stillLive) {
+        stalePendingIds.push(row.id);
+        continue;
+      }
+    }
+    return {
+      ok: true,
+      outcome: "reuse_pending",
+      checkedSteps: ["project_config", "project_decisions:resolved", "project_decisions:pending"],
+      decision: row,
+      owner_session_id: row.owner_session_id,
+      request_id: row.request_id,
+    };
+  }
+
+  return {
+    ok: true,
+    outcome: "ask_required",
+    checkedSteps: [
+      "project_config",
+      "project_decisions:resolved",
+      "project_decisions:pending",
+    ],
+    remainingChecksBeforeAsk: ["session_history_or_project_memory", "repo_instructions_and_docs"],
+    expiredMatches,
+    stalePendingIds,
+  };
+}
+
+export function claimPendingDecision(db, input, options = {}) {
+  const ts = nowIso(options.now);
+  const scopeKey = normalizeScopeKey(input?.scope_key);
+  const question = String(input?.question ?? "").trim();
+  if (!scopeKey || !question) {
+    throw new ProjectStateError(
+      "decision-claim requires non-empty scope_key and question",
+      "INVALID_DECISION_INPUT",
+    );
+  }
+  const approvalScope = validateApprovalScope(input?.approval_scope ?? "task");
+  const constraintsObj = parseConstraints(input?.constraints ?? input?.constraints_json);
+  const constraintsJson = JSON.stringify(constraintsObj);
+  assertNoSecrets(question, "project_decisions.question");
+  assertNoSecrets(constraintsJson, "project_decisions.constraints_json");
+
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const check = checkDecisionBeforeAsking(
+      db,
+      {
+        queue_item_id: input.queue_item_id,
+        target_repo: input.target_repo,
+        scope_key: scopeKey,
+        approval_scope: approvalScope,
+        config_key: input.config_key,
+        constraints: constraintsObj,
+      },
+      options,
+    );
+
+    if (check.outcome === "reuse_config") {
+      db.exec("COMMIT;");
+      return { ok: true, claimed: false, outcome: "already_configured", configKey: check.configKey, value: check.value };
+    }
+    if (check.outcome === "reuse_confirmed") {
+      db.exec("COMMIT;");
+      return { ok: true, claimed: false, outcome: "already_resolved", decision: check.decision };
+    }
+    if (check.outcome === "reuse_pending") {
+      db.exec("COMMIT;");
+      return {
+        ok: true,
+        claimed: false,
+        duplicate: true,
+        outcome: "duplicate_pending",
+        owner_session_id: check.owner_session_id,
+        request_id: check.request_id,
+        decision: check.decision,
+      };
+    }
+
+    // Retire stale pending rows confirmed withdrawn by live snapshot
+    for (const staleId of check.stalePendingIds ?? []) {
+      db.prepare(
+        "UPDATE project_decisions SET status = 'revoked', rationale = 'Stale pending request withdrawn or replaced', updated_at = ? WHERE id = ?",
+      ).run(ts, staleId);
+    }
+
+    const id = String(input.id ?? "").trim() || `D-${randomUUID().slice(0, 8)}`;
+    const requestingSession = String(input.requesting_session_id ?? "").trim();
+    const ownerSession = String(input.owner_session_id ?? "").trim() || requestingSession || "coordinator";
+    const requestId = String(input.request_id ?? "").trim();
+
+    db.prepare(
+      `INSERT INTO project_decisions (
+         id, queue_item_id, target_repo, scope_key, approval_scope,
+         owner_session_id, requesting_session_id, request_id, question,
+         decision, rationale, constraints_json, expires_at, source,
+         status, superseded_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, 'pending', '', ?, ?)`,
+    ).run(
+      id,
+      String(input.queue_item_id ?? "").trim(),
+      String(input.target_repo ?? "").trim(),
+      scopeKey,
+      approvalScope,
+      ownerSession,
+      requestingSession,
+      requestId,
+      question,
+      constraintsJson,
+      String(input.expires_at ?? "").trim(),
+      String(input.source ?? "ask_user").trim(),
+      ts,
+      ts,
+    );
+
+    const created = db.prepare("SELECT * FROM project_decisions WHERE id = ?").get(id);
+    db.exec("COMMIT;");
+    return {
+      ok: true,
+      claimed: true,
+      duplicate: false,
+      outcome: "claimed",
+      decision: { ...created, constraints: parseConstraints(created.constraints_json) },
+    };
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+    throw error;
+  }
+}
+
+export function resolveDecision(db, input, options = {}) {
+  const ts = nowIso(options.now);
+  const id = String(input?.id ?? "").trim();
+  const decisionText = String(input?.decision ?? "").trim();
+  if (!id || !decisionText) {
+    throw new ProjectStateError("decision-resolve requires id and decision", "INVALID_DECISION_INPUT");
+  }
+  const rationale = String(input?.rationale ?? "").trim();
+  assertNoSecrets(decisionText, "project_decisions.decision");
+  assertNoSecrets(rationale, "project_decisions.rationale");
+
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const existing = db.prepare("SELECT * FROM project_decisions WHERE id = ?").get(id);
+    if (!existing) {
+      throw new ProjectStateError(`Decision "${id}" not found`, "DECISION_NOT_FOUND");
+    }
+    if (existing.status !== "pending") {
+      throw new ProjectStateError(
+        `Decision "${id}" cannot be resolved from status "${existing.status}"`,
+        "DECISION_NOT_PENDING",
+      );
+    }
+    const expectedReq = String(input?.expected_request_id ?? "").trim();
+    if (expectedReq && existing.request_id && existing.request_id !== expectedReq) {
+      throw new ProjectStateError(
+        `Stale request_id mismatch for decision "${id}" (expected "${existing.request_id}", got "${expectedReq}")`,
+        "STALE_REQUEST_ID",
+      );
+    }
+
+    const constraintsJson =
+      input.constraints !== undefined || input.constraints_json !== undefined
+        ? JSON.stringify(parseConstraints(input.constraints ?? input.constraints_json))
+        : existing.constraints_json;
+    assertNoSecrets(constraintsJson, "project_decisions.constraints_json");
+    const expiresAt =
+      input.expires_at !== undefined ? String(input.expires_at ?? "").trim() : existing.expires_at;
+    const source = input.source ? String(input.source).trim() : existing.source;
+
+    db.prepare(
+      `UPDATE project_decisions
+       SET decision = ?, rationale = ?, constraints_json = ?, expires_at = ?,
+           source = ?, status = 'resolved', updated_at = ?
+       WHERE id = ?`,
+    ).run(decisionText, rationale, constraintsJson, expiresAt, source, ts, id);
+
+    const updated = db.prepare("SELECT * FROM project_decisions WHERE id = ?").get(id);
+    db.exec("COMMIT;");
+    return { ok: true, decision: { ...updated, constraints: parseConstraints(updated.constraints_json) } };
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+    throw error;
+  }
+}
+
+export function supersedeDecision(db, { id, superseded_by, rationale = "" }, options = {}) {
+  const ts = nowIso(options.now);
+  const cleanId = String(id ?? "").trim();
+  const replacementId = String(superseded_by ?? "").trim();
+  if (!cleanId || !replacementId) {
+    throw new ProjectStateError(
+      "decision-supersede requires id and superseded_by",
+      "INVALID_DECISION_INPUT",
+    );
+  }
+  assertNoSecrets(rationale, "project_decisions.rationale");
+  const res = db
+    .prepare(
+      `UPDATE project_decisions
+       SET status = 'superseded', superseded_by = ?,
+           rationale = CASE WHEN ? != '' THEN ? ELSE rationale END,
+           updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(replacementId, rationale, rationale, ts, cleanId);
+  if (Number(res?.changes ?? 0) === 0) {
+    throw new ProjectStateError(`Decision "${cleanId}" not found`, "DECISION_NOT_FOUND");
+  }
+  const updated = db.prepare("SELECT * FROM project_decisions WHERE id = ?").get(cleanId);
+  return { ok: true, decision: { ...updated, constraints: parseConstraints(updated.constraints_json) } };
+}
+
+export function revokeDecision(db, { id, rationale = "" }, options = {}) {
+  const ts = nowIso(options.now);
+  const cleanId = String(id ?? "").trim();
+  if (!cleanId) {
+    throw new ProjectStateError("decision-revoke requires id", "INVALID_DECISION_INPUT");
+  }
+  assertNoSecrets(rationale, "project_decisions.rationale");
+  const res = db
+    .prepare(
+      `UPDATE project_decisions
+       SET status = 'revoked',
+           rationale = CASE WHEN ? != '' THEN ? ELSE rationale END,
+           updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(rationale, rationale, ts, cleanId);
+  if (Number(res?.changes ?? 0) === 0) {
+    throw new ProjectStateError(`Decision "${cleanId}" not found`, "DECISION_NOT_FOUND");
+  }
+  const updated = db.prepare("SELECT * FROM project_decisions WHERE id = ?").get(cleanId);
+  return { ok: true, decision: { ...updated, constraints: parseConstraints(updated.constraints_json) } };
+}
+
+export function validateAskUserSchema(payload) {
+  const issues = [];
+  if (!payload || typeof payload !== "object") {
+    return { ok: true, valid: false, issues: ["ask_user payload must be an object"] };
+  }
+  if (typeof payload.message === "string") {
+    try {
+      assertNoSecrets(payload.message, "ask_user.message");
+    } catch (error) {
+      issues.push(error.message);
+    }
+  }
+  const props = payload.requestedSchema?.properties;
+  if (!props || typeof props !== "object" || Object.keys(props).length === 0) {
+    issues.push("requestedSchema.properties must define at least one field");
+    return { ok: true, valid: false, issues };
+  }
+
+  for (const [fieldKey, field] of Object.entries(props)) {
+    if (!field || typeof field !== "object") {
+      issues.push(`Field "${fieldKey}" must be a JSON Schema object`);
+      continue;
+    }
+    const title = String(field.title ?? "").trim();
+    const description = String(field.description ?? "").trim();
+    if (!title) {
+      issues.push(`Field "${fieldKey}" is missing title`);
+    } else if (!title.includes(":") || title.split(":")[0].trim().length < 2 || title.split(":").slice(1).join(":").trim().length < 4) {
+      issues.push(
+        `Field "${fieldKey}" title "${title}" must include provenance context (<repo/task/session>: <specific decision>)`,
+      );
+    }
+    if (description.length < 15) {
+      issues.push(
+        `Field "${fieldKey}" description must be self-contained and explain decision, blocker, and impact (min 15 chars)`,
+      );
+    }
+    const hasChoices =
+      Array.isArray(field.enum) ||
+      Array.isArray(field.oneOf) ||
+      Array.isArray(field.anyOf) ||
+      Boolean(field.items?.enum || field.items?.anyOf || field.items?.oneOf);
+    if (!hasChoices && field.type === "string" && field.default !== undefined) {
+      const normalizedDefault = String(field.default ?? "").trim().toLowerCase();
+      if (PASSIVE_FALLBACK_DEFAULTS.has(normalizedDefault)) {
+        issues.push(
+          `Field "${fieldKey}" uses passive fallback default "${field.default}" on a freeform text field (UI labels default as Recommended)`,
+        );
+      }
+    }
+    try {
+      assertNoSecrets(field, `ask_user.properties.${fieldKey}`);
+    } catch (error) {
+      issues.push(error.message);
+    }
+  }
+
+  return { ok: true, valid: issues.length === 0, issues };
+}
+
 // --- CLI ---
 
 function parseArgs(argv) {
@@ -931,9 +1422,35 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "help" || flags.help) {
     return {
       ok: true,
-      commands: ["validate", "migrate", "config-get", "config-set", "queue-list", "queue-upsert"],
+      commands: [
+        "validate",
+        "migrate",
+        "config-get",
+        "config-set",
+        "queue-list",
+        "queue-upsert",
+        "decision-list",
+        "decision-check",
+        "decision-claim",
+        "decision-resolve",
+        "decision-supersede",
+        "decision-revoke",
+        "validate-ask-user",
+      ],
       usage: "node project-state.mjs <command> (--db <session.db> | --json <project-state.json>) [options]",
     };
+  }
+
+  if (command === "validate-ask-user") {
+    const rawPayload = flags.payload
+      ? String(flags.payload)
+      : flags.file
+        ? readFileSync(path.resolve(String(flags.file)), "utf8")
+        : "";
+    if (!rawPayload) {
+      throw new ProjectStateError("validate-ask-user requires --payload '<json>' or --file <path>", "MISSING_ARGUMENT");
+    }
+    return validateAskUserSchema(JSON.parse(rawPayload));
   }
 
   if (flags.json) {
@@ -951,6 +1468,10 @@ export function runCli(argv = process.argv.slice(2)) {
     if (command === "queue-list") {
       const data = JSON.parse(readFileSync(jsonPath, "utf8"));
       return { ok: true, items: Array.isArray(data.project_queue) ? data.project_queue : [] };
+    }
+    if (command === "decision-list") {
+      const data = JSON.parse(readFileSync(jsonPath, "utf8"));
+      return { ok: true, decisions: Array.isArray(data.project_decisions) ? data.project_decisions : [] };
     }
     throw new ProjectStateError(`Unsupported JSON CLI command: ${command}`, "UNSUPPORTED_COMMAND");
   }
@@ -981,6 +1502,60 @@ export function runCli(argv = process.argv.slice(2)) {
     return withDb(dbPath, (db) => {
       migrateProjectDb(db);
       return { ok: true, item: upsertQueueItem(db, parsed) };
+    });
+  }
+  if (command === "decision-list") {
+    return withDb(
+      dbPath,
+      (db) => ({ ok: true, decisions: listDecisions(db, { status: flags.status || null }) }),
+      { readOnly: true },
+    );
+  }
+  if (command === "decision-check") {
+    if (!flags.input) throw new ProjectStateError("decision-check requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    const sessions = flags["sessions-file"]
+      ? JSON.parse(readFileSync(path.resolve(String(flags["sessions-file"])), "utf8"))
+      : undefined;
+    return withDb(
+      dbPath,
+      (db) => checkDecisionBeforeAsking(db, parsed, { sessions }),
+      { readOnly: true },
+    );
+  }
+  if (command === "decision-claim") {
+    if (!flags.input) throw new ProjectStateError("decision-claim requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    const sessions = flags["sessions-file"]
+      ? JSON.parse(readFileSync(path.resolve(String(flags["sessions-file"])), "utf8"))
+      : undefined;
+    return withDb(dbPath, (db) => {
+      migrateProjectDb(db);
+      return claimPendingDecision(db, parsed, { sessions });
+    });
+  }
+  if (command === "decision-resolve") {
+    if (!flags.input) throw new ProjectStateError("decision-resolve requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    return withDb(dbPath, (db) => {
+      migrateProjectDb(db);
+      return resolveDecision(db, parsed);
+    });
+  }
+  if (command === "decision-supersede") {
+    if (!flags.input) throw new ProjectStateError("decision-supersede requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    return withDb(dbPath, (db) => {
+      migrateProjectDb(db);
+      return supersedeDecision(db, parsed);
+    });
+  }
+  if (command === "decision-revoke") {
+    if (!flags.input) throw new ProjectStateError("decision-revoke requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    return withDb(dbPath, (db) => {
+      migrateProjectDb(db);
+      return revokeDecision(db, parsed);
     });
   }
   throw new ProjectStateError(`Unknown command: ${command}`, "UNKNOWN_COMMAND");

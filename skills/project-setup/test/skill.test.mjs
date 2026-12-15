@@ -61,7 +61,11 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "ALTER TABLE project_queue ADD COLUMN",
     "update_project_memory",
     "pinning the coordinator itself to one steady model",
-    "Raise the `ask_user` bar:",
+    "Raise the `ask_user` bar",
+    "references/decisions-and-questions.md",
+    "decision-claim",
+    "approval_scope",
+    "preserve `request_id`",
     "ad-hoc side tables",
     "project_config",
     "project_queue",
@@ -124,6 +128,7 @@ test("evals cover PR default setup, local-main personal setup, re-run preservati
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",
     "upgrade-legacy-schema-safely",
+    "deduplicate-decisions-and-respect-approval-scope",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }
