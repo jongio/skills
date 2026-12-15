@@ -1153,6 +1153,83 @@ test("pending panel C opening and closing during panel A set_scope('projects') s
   assert.equal(fleetService.isPolling(), false);
 });
 
+test("panel A finishing refresh while panel B is still refreshing preserves fleet scope when B closes after A returns", async (t) => {
+  let refreshCall = 0;
+  let releaseRefreshA = () => {};
+  let releaseRefreshB = () => {};
+  let refreshAStarted = () => {};
+  let refreshBStarted = () => {};
+  const refreshAPromise = new Promise((r) => { refreshAStarted = r; });
+  const refreshBPromise = new Promise((r) => { refreshBStarted = r; });
+
+  const baseService = await createProgressService({
+    sessionId: "a-before-b-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
+  });
+  const progressService = {
+    ...baseService,
+    refresh: async () => {
+      refreshCall += 1;
+      if (refreshCall === 1) {
+        refreshAStarted();
+        await new Promise((r) => { releaseRefreshA = r; });
+        return baseService.snapshot();
+      }
+      if (refreshCall === 2) {
+        refreshBStarted();
+        await new Promise((r) => { releaseRefreshB = r; });
+        return baseService.snapshot();
+      }
+      return baseService.refresh();
+    },
+  };
+  const fleetService = createFleetService({
+    hostSessionId: "a-before-b-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "a-before-b-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Start opening panel A and panel B concurrently, both in fleet scope.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "a-before-b-host", agentId: null },
+  });
+  await refreshAPromise;
+
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "a-before-b-host", agentId: null },
+  });
+  await refreshBPromise;
+
+  // Release panel A's refresh while panel B is still refreshing; A must commit fleet scope instead of yielding to uncommitted B.
+  releaseRefreshA();
+  const panelA = await openA;
+
+  // Now close panel B before B's refresh finishes; A must remain open in projects scope with active fleet polling.
+  await runtime.closeInstance("panel-b");
+  releaseRefreshB();
+  await openB;
+
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+});
+
 test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
   const home = makeTempCopilotHome(t);
   const stateRoot = join(home, "session-state");

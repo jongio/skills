@@ -143,12 +143,6 @@ export function createProgressCanvas(
   const trustedPanels = new Set();
   const panelTrustByInstance = new Map();
   const pendingOpenSeqByInstance = new Map();
-  const hasNewerPendingOpen = (seq) => {
-    for (const pendingSeq of pendingOpenSeqByInstance.values()) {
-      if (pendingSeq > seq) return true;
-    }
-    return false;
-  };
   let sessionRefreshTimer = null;
   const stopSessionRefreshTimer = () => {
     if (sessionRefreshTimer) {
@@ -447,7 +441,7 @@ export function createProgressCanvas(
       }
       const isTransitionCurrent = () =>
         isCurrent() &&
-        (myScopeSeq === null || (committedScopeSeq <= myScopeSeq && !hasNewerPendingOpen(myScopeSeq)));
+        (myScopeSeq === null || committedScopeSeq <= myScopeSeq);
       if (!isTransitionCurrent()) {
         if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
           pendingOpenSeqByInstance.delete(instanceId);
