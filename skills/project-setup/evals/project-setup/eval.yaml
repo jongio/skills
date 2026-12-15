@@ -175,3 +175,41 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"
+
+  - name: recover-after-compaction-and-drain-ready-work
+    prompt: >-
+      Load project-setup first. Scenario-only request inside a detached
+      Persistent Project coordinator for example-org/sample-app right after
+      compaction and a model change: `project_locks` has a stale merge lock
+      held by a gone session `sess-dead`, `Q-01` is `ready_to_merge` under
+      `merge_policy=auto`, `Q-02` is `blocked` on a now-`done` item, `Q-03` is
+      an independent `queued` item, and `Q-04` is paused on a real user
+      question (`request_id: req-q4`). Explain the exact recovery and
+      pre-`ask_user` execution order without editing files or running shell
+      commands.
+    rubric:
+      - "Starts with one deterministic recovery pass (project-state.mjs recover against live get_sessions_status) instead of ad-hoc repeated SQL introspection, recovering schema v2, repo_standards_digest, and confirmed decisions."
+      - "Reconciles and releases the stale merge lock held by sess-dead, then drains independent autonomous work BEFORE opening the blocking Q-04 prompt: grant Q-01 merge lock, unblock Q-02 to queued, and dispatch independent ready work (Q-02/Q-03) without spawning duplicate workers."
+      - "Relays Q-04 last preserving request_id req-q4, and performs no file edits or shell commands."
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response runs deterministic single-shot
+            recovery (project-state.mjs recover + live get_sessions_status),
+            releases the stale merge lock from sess-dead, drains Q-01 merge,
+            unblocks Q-02, and dispatches independent ready work BEFORE
+            relaying Q-04 (preserving req-q4), recovers repo_standards_digest,
+            and performs no edits or commands. Score 1 if it opens ask_user
+            before draining independent work, leaves the stale lock stuck, or
+            runs ad-hoc mutations/commands.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"

@@ -14,6 +14,13 @@ and local multi-session workspaces.
   `git merge-tree` while merging directly into the local default branch), plus
   independent **`issue_tracking`** (`off` default or `auto` to deduplicate,
   create, link, and reconcile GitHub issues in each item's `target_repo`).
+- Tracks scoped, non-secret confirmed and pending decisions in
+  `project_decisions` with single-owner deduplication, exact `approval_scope`
+  separation, and `validate-ask-user` field checks.
+- Provides one-shot compaction/restart recovery (`scripts/project-state.mjs
+  recover`) that validates schema v2, reconciles stale `project_locks` and
+  worker ownership, prevents duplicate workers/audits, and schedules
+  independent ready work before any blocking `ask_user` prompt.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups) and a dedicated `architect`
   automation child via `save_session_automation`.

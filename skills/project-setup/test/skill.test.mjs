@@ -63,6 +63,10 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "pinning the coordinator itself to one steady model",
     "Raise the `ask_user` bar",
     "references/decisions-and-questions.md",
+    "references/recovery-and-scheduling.md",
+    "references/platform-limitations.md",
+    "repo_standards_digest",
+    "project-state.mjs recover",
     "decision-claim",
     "approval_scope",
     "preserve `request_id`",
@@ -129,6 +133,7 @@ test("evals cover PR default setup, local-main personal setup, re-run preservati
     "rerun-setup-preserves-queue-and-repo",
     "upgrade-legacy-schema-safely",
     "deduplicate-decisions-and-respect-approval-scope",
+    "recover-after-compaction-and-drain-ready-work",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }

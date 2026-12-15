@@ -72,25 +72,20 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      explicit integer cap (`2`, `4`, `8`). Allow one-step inline updates
      (`"set max_parallel_workers to auto"` / `"bump workers to 8"`) in place
      and drain ready work immediately.
-   - **`model_routing`** (optional): inspect live models, reasoning efforts,
-     and context tiers (`context_tier`: `default` vs. `long_context`) from the
-     host spawn schema (never hardcode model IDs) and store structured role
-     objects in `model_routing_json` (never bare model strings), for example:
-     `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"},`
-     `"architect":{...}}` (defaulting omitted fields to host defaults). Drop an
-     unsupported `reasoning_effort` or `context_tier` independently if the
-     chosen model is valid. Advise pinning the coordinator itself to one steady
-     model in the UI picker instead of Auto/Fusion (short wakeup notifications
-     misclassify, thrash models across turns, and drop cache/schema context),
-     and warn that children inherit the coordinator model unless
-     `model_routing_json` sets another model.
-   - **Host-unavailable UI platforms (when Step 1 finds a declared UI platform
-     with no live runner on this host):** Ask once whether to accept those
-     platforms as standing `Not verified (no local runner)` disclosures
-     (persisted in `accepted_unverified_ui_platforms_json`: workers still run
-     compile/unit checks, verify every available platform live, and disclose
-     unverified platforms without repeat `ask_user` prompts, tracking final
-     device/CI checks before release) or ask per worker (`ask` default).
+   - **`model_routing`** (optional): inspect live models, `reasoning_effort`,
+     and `context_tier` (`default`/`long_context`) from the host spawn schema
+     (never hardcode IDs) and store structured role objects in
+     `model_routing_json`
+     (`{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"},`
+     `"architect":{...}}`), dropping unsupported sub-fields independently. Advise pinning the
+     coordinator itself to one steady model instead of Auto/Fusion (short
+     wakeups thrash models and drop context), and note children inherit it
+     unless `model_routing_json` overrides.
+   - **Host-unavailable UI platforms (when Step 1 finds a platform with no
+     live runner):** Ask once whether to persist standing
+     `accepted_unverified_ui_platforms_json` disclosures (workers still run
+     compile/unit checks, verify available platforms live, and disclose
+     unverified ones without repeat `ask_user` prompts) or ask per worker.
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 30-60m, zero noise).
@@ -133,12 +128,20 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      whose real column is `requested_at`) read-only without blindly adding
      `queued_at`. Serialize shared devices via `project_queue` + `depends_on`
      or `project_locks` instead of ad-hoc side tables.
-   - **Sync Project Memory (Persistent Projects):** When `update_project_memory`
-     is available, write or refresh a compact digest of attached repos'
-     `AGENTS.md`/`CLAUDE.md`/ADR rules (detached Project chats do not auto-load
-     repo `AGENTS.md`), confirmed `project_config`, exact verified table column
-     names, and approved non-secret tool/release paths (never secrets) so they
-     survive compactions.
+   - **Sync Project Memory & deterministic recovery:** Save a compact
+     non-secret `repo_standards_digest` in `project_config` and, when
+     `update_project_memory` is available, refresh Project Memory with repo
+     `AGENTS.md`/ADR rules (detached chats do not auto-load them), confirmed
+     `project_config`, schema v2 tables, and approved non-secret paths. After
+     compaction, restart, or model change, run ONE `project-state.mjs recover
+     --format=compact` call against live `get_sessions_status` per
+     [recovery and scheduling](references/recovery-and-scheduling.md) to
+     validate schema, reconcile `project_locks` (releasing stale locks) and
+     task ownership, recover confirmed/pending decisions, prevent duplicate
+     workers/audits, and drain independent work before `ask_user` (never
+     re-injecting full schemas or histories). See
+     [platform limitations](references/platform-limitations.md) for host
+     runtime boundaries.
    - **Standing coordination rules for the coordinator:**
      - Never run `/queue` tasks inline; launch a dedicated worktree child per
        independent queued item (`worker_agent` via `kickoff.agent` when
@@ -170,47 +173,34 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        choose or route repos), record upstream -> downstream `depends_on`
        edges, and verify the integrated cross-repo outcome before marking the
        downstream item `done`.
-     - Keep branches small (spawn a fresh child after a committed deliverable
-       or >2 follow-ups). For read-only audits, reviews, or investigations on
-       the same topic, reuse the existing audit session instead of spawning a
-       second similarly named audit session (or fold concrete fixes directly
-       into an implementation worker); when switching session types (such as
-       from a chat scan to a repo worktree) is genuinely required, give the
-       new session a clearly distinct phase/scope name and archive the
-       superseded zero-edit inventory once its findings are consolidated so
-       overlapping audit sessions never confuse the user. Pre-check merges with
-       `git -C <main_repo_path>
+     - Keep branches small (fresh child after a deliverable or >2 follow-ups).
+       For same-topic audits or reviews, reuse the existing audit session
+       instead of spawning a second similarly named audit session (or fold
+       fixes into an implementation worker); if switching session type, give it
+       a distinct scope name and archive the superseded zero-edit inventory
+       once consolidated. Pre-check merges with `git -C <main_repo_path>
        merge-tree --write-tree`. Enforce single-writer serialization per repo
-       (one active merger at a time) by **reusing the existing worker session**
-       for single-branch merges instead of spawning a new merge session: once
-       gates clear, in `pr` mode resume that worker's head-pinned `pr` merge
-       stage (`gh pr merge --match-head-commit`); in `local-main` mode send the
-       worker the merge lock and expected base OID so it fetches
-       `origin/<default>`, integrates and re-runs every required CI check
-       covering touched paths if `<default>` moved (forbid skipping required
-       test, size, or provenance suites via partial flags; skip redundant
-       re-runs if `<default>` did not move since its verified `READY` commit),
-       and pushes `HEAD:refs/heads/<default>` with
+       via `project_locks` by **reusing the existing worker session** for
+       single-branch merges: once gates clear, resume `pr`'s head-pinned merge
+       (`gh pr merge --match-head-commit`), or in `local-main` grant the merge
+       lock + expected base OID so the worker fetches `origin/<default>`,
+       integrates and re-runs required CI checks if `<default>` moved (forbid
+       skipping required test, size, or provenance suites; skip redundant runs
+       when `<default>` is unchanged), pushes `HEAD:refs/heads/<default>` with
        `--force-with-lease=refs/heads/<default>:<expected_oid>` when
-       `local_push_policy` is `auto-push` (explicitly state user-confirmed
-       `local_push_policy=auto-push` and `merge_policy=auto` in the lock
-       handoff so the worker pushes directly without a duplicate `ask_user`
-       prompt; use `relay_user_message` whenever forwarding an explicit user
-       merge approval), and for **both** `auto-push` and `ask` policies safely
-       fast-forwards the        local `<default>` ref under the same lock (preserving dirty work,
-       stopping on divergence) so `<default>` stays synced for `architect`.
-       Spawn a separate merge session only for 2+ `local-main` batch merges or
-       if the worker is unavailable. On a confirmed merge defect, do not pause
-       on `ask_user` just for routing: fix localized in-scope defects directly
-       and re-verify, or exclude the faulty branch (merging clean branches and
-       returning the defect to its worker). Notify impacted workers on base
-       advances (rebase only for conflicts/freshness). Route coordinator
-       `architect` review only to high-impact triggers (public APIs, schemas,
-       auth/billing, publish/release security, major UI layout, or >200 net
-       production lines), capped at 1 revision pass on original findings
-       (escalate new concerns via `ask_user`); skip extra coordinator
+       `local_push_policy=auto-push` (state `local_push_policy=auto-push` and
+       `merge_policy=auto` in the handoff so it pushes without a duplicate
+       `ask_user` prompt; use `relay_user_message` to forward explicit user
+       approval), and safely fast-forwards local `<default>` (stopping on
+       divergence). Spawn a separate merge session only for 2+ `local-main`
+       batch merges or unavailable workers. On merge defects, fix localized
+       in-scope issues directly or exclude the faulty branch without pausing on
+       `ask_user`. Notify impacted workers on base advances. Route coordinator
+       `architect` review only to high-impact triggers (APIs, schemas,
+       auth/billing, release security, major UI layout, or >200 net lines),
+       capped at 1 revision pass on original findings; skip extra coordinator
        `architect` review for docs-only or small (<50-line) localized fixes
-       when repo CI/preflight and `ready` pass.
+       when CI/preflight and `ready` pass.
      - Always call `ask_user` (never plain text) for merge approvals in `ask`
        mode, genuine product/UX/scope/destructive decisions, or unanswered
        product questions in child handoffs/plans, even in `autopilot`, and
@@ -238,24 +228,22 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `ready_to_merge` locks, satisfied `depends_on`, idle workers, and ready
        `queued` items), check `get_sessions_status` for pending child input,
        and batch genuinely related decisions into one `ask_user` call.
-     - **Assertive backlog & continuous queue draining:** Treat the backlog as
-       a live pipeline to drive to zero. On every completion, merge, error,
-       cancellation, or `QUEUE-ADD` turn before idle: (1) promote `blocked`
+     - **Assertive backlog & continuous queue draining:** Drive the backlog to
+       zero on every completion, merge, error, cancellation, or `QUEUE-ADD`
+       turn before idle or `ask_user`: (1) process completed/errored child
+       handoffs; (2) saturate per-repo merges (`project_locks`, granting the
+       next `ready_to_merge` lock right after a push); (3) promote `blocked`
        items whose `depends_on` are all `done`/`cancelled` to `queued`, drop
        speculative non-file holds (bias toward parallel worktrees; rely on
-       `git merge-tree` for disjoint changes; split broad whole-repo passes
-       into disjoint slices or launch mostly-disjoint work with explicit
-       file-exclusion boundaries); (2) recover errored or silently-idle
-       children; (3) saturate the per-repo merge pipeline by granting the next
-       `ready_to_merge` lock right after a push; (4) resume unblocked idle
+       `git merge-tree` for disjoint changes; carve disjoint slices or launch
+       with explicit file-exclusion boundaries); (4) resume unblocked idle
        `owner_session_id` workers; (5) fill open slots up to
        `max_parallel_workers` (when `auto`, check CPU/RAM/disk health before
-       each launch, scale while healthy, and back off under pressure without
-       aborting active workers) with ready non-overlapping `queued` items by
-       priority then oldest-first (FIFO); and (6) keep `predicted_surfaces`
-       concrete, auto-drain held work on merge, and pull/propose ready items
-       from structured repo backlogs or triaged issues when `project_queue`
-       runs low.
+       launching and back off under pressure without killing active workers)
+       with ready non-overlapping `queued` items by priority then oldest-first
+       (FIFO); and (6) keep `predicted_surfaces` concrete, auto-drain held work
+       on merge, and pull/propose ready items from structured repo backlogs or
+       triaged issues when `project_queue` runs low.
      - **Assertive auto-archiving (strict 3-part gate):** Call `archive_session`
        **only** after `get_session` confirms the child is `idle` (never archive
        a `busy` child on an interim `handoff`) and (1) all code/assets are

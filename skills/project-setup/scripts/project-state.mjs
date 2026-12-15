@@ -1380,6 +1380,798 @@ export function validateAskUserSchema(payload) {
   return { ok: true, valid: issues.length === 0, issues };
 }
 
+// --- Single-writer locks & deterministic compaction recovery + scheduling ---
+
+function normalizeSessionEntry(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id ?? raw.session_id ?? raw.project_session_id ?? "").trim();
+  if (!id) return null;
+  const rawActivity =
+    typeof raw.activity === "string"
+      ? raw.activity
+      : typeof raw.activity?.status === "string"
+        ? raw.activity.status
+        : typeof raw.status === "string"
+          ? raw.status
+          : "unknown";
+  const activity = rawActivity.trim().toLowerCase();
+  const awaitingInputs = extractLiveAwaitingInputs([raw]);
+  const lastError = raw.last_error ?? raw.lastError ?? null;
+  const archived = Boolean(raw.archived || activity === "archived" || activity === "closed");
+  return {
+    id,
+    name: String(raw.name ?? raw.title ?? "").trim(),
+    repository: String(raw.repository ?? raw.target_repo ?? "").trim(),
+    activity,
+    archived,
+    awaitingInputs,
+    hasPendingInput: awaitingInputs.length > 0 || activity === "waiting",
+    hasError: Boolean(lastError) || activity === "error" || activity === "failed",
+    lastError: lastError ? String(lastError.message || lastError.type || lastError).slice(0, 160) : null,
+  };
+}
+
+function tokenizeTopic(text) {
+  const stop = new Set(["the", "and", "for", "with", "from", "into", "that", "this", "fix", "add", "run", "check", "update", "session"]);
+  return new Set(
+    String(text ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !stop.has(w)),
+  );
+}
+
+function topicSimilarity(textA, textB) {
+  const a = tokenizeTopic(textA);
+  const b = tokenizeTopic(textB);
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token)) shared += 1;
+  }
+  const union = a.size + b.size - shared;
+  const minSize = Math.min(a.size, b.size);
+  if (shared < Math.max(2, Math.ceil(minSize * 0.6))) return 0;
+  return union > 0 ? shared / union : 0;
+}
+
+function surfacesCollide(surfacesA, surfacesB) {
+  const listA = parseJsonArray(surfacesA).map((s) => s.toLowerCase());
+  const listB = parseJsonArray(surfacesB).map((s) => s.toLowerCase());
+  if (listA.length === 0 || listB.length === 0) return false;
+  for (const a of listA) {
+    const baseA = a.replace(/\*.*$/, "");
+    for (const b of listB) {
+      const baseB = b.replace(/\*.*$/, "");
+      if (a === b) return true;
+      if (baseA && baseB && (baseA.startsWith(baseB) || baseB.startsWith(baseA))) return true;
+    }
+  }
+  return false;
+}
+
+function isLockExpired(lock, nowStr) {
+  const exp = String(lock?.expires_at ?? "").trim();
+  if (!exp) return false;
+  const expMs = Date.parse(exp);
+  const nowMs = Date.parse(nowStr);
+  return Number.isFinite(expMs) && Number.isFinite(nowMs) && expMs <= nowMs;
+}
+
+function evaluateLockStaleness(lock, sessionMap, hasLiveSnapshot, queueById, nowStr) {
+  if (isLockExpired(lock, nowStr)) return "expired";
+  const qItem = lock.queue_item_id ? queueById.get(lock.queue_item_id) : null;
+  if (qItem && (qItem.status === "done" || qItem.status === "cancelled")) {
+    return `queue_item_${qItem.status}`;
+  }
+  if (hasLiveSnapshot) {
+    const holder = sessionMap.get(lock.holder_session_id);
+    if (!holder || holder.archived) return "holder_missing_or_archived";
+    if (holder.hasError) return "holder_errored";
+    if (holder.activity === "idle" && !holder.hasPendingInput) return "holder_idle";
+  }
+  return null;
+}
+
+export function listLocks(db) {
+  return db.prepare("SELECT * FROM project_locks ORDER BY acquired_at ASC, resource_key ASC").all();
+}
+
+export function reconcileLocks(db, options = {}) {
+  const ts = nowIso(options.now);
+  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const normalizedSessions = (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean);
+  const sessionMap = new Map(normalizedSessions.map((s) => [s.id, s]));
+  const queueById = new Map(listQueueItems(db).map((q) => [q.id, q]));
+
+  const locks = listLocks(db);
+  const activeLocks = [];
+  const staleLocks = [];
+  const released = [];
+
+  for (const lock of locks) {
+    const reason = evaluateLockStaleness(lock, sessionMap, hasLiveSnapshot, queueById, ts);
+    if (reason) {
+      staleLocks.push({ ...lock, stale_reason: reason });
+    } else {
+      activeLocks.push(lock);
+    }
+  }
+
+  if (options.releaseStale && staleLocks.length > 0) {
+    db.exec("BEGIN IMMEDIATE;");
+    try {
+      const del = db.prepare("DELETE FROM project_locks WHERE resource_key = ?");
+      for (const stale of staleLocks) {
+        del.run(stale.resource_key);
+        released.push({ resource_key: stale.resource_key, holder_session_id: stale.holder_session_id, reason: stale.stale_reason });
+      }
+      db.exec("COMMIT;");
+    } catch (error) {
+      try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+      throw error;
+    }
+  }
+
+  return { ok: true, activeLocks, staleLocks, released };
+}
+
+export function acquireLock(db, input, options = {}) {
+  const ts = nowIso(options.now);
+  const resourceKey = String(input?.resource_key ?? "").trim();
+  const holder = String(input?.holder_session_id ?? "").trim();
+  if (!resourceKey || !holder) {
+    throw new ProjectStateError("lock-acquire requires resource_key and holder_session_id", "INVALID_LOCK_INPUT");
+  }
+  const ttlSeconds = Number(input?.ttl_seconds ?? 0);
+  const expiresAt =
+    input?.expires_at !== undefined
+      ? String(input.expires_at ?? "").trim()
+      : Number.isFinite(ttlSeconds) && ttlSeconds > 0
+        ? new Date(Date.parse(ts) + ttlSeconds * 1000).toISOString()
+        : "";
+
+  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const sessionMap = new Map(
+    (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean).map((s) => [s.id, s]),
+  );
+  const queueById = new Map(listQueueItems(db).map((q) => [q.id, q]));
+
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const existing = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(resourceKey);
+    let replacedStaleLock = null;
+    if (existing && existing.holder_session_id !== holder) {
+      const staleReason = evaluateLockStaleness(existing, sessionMap, hasLiveSnapshot, queueById, ts);
+      if (!staleReason) {
+        db.exec("COMMIT;");
+        return { ok: true, acquired: false, held_by: existing };
+      }
+      replacedStaleLock = { ...existing, stale_reason: staleReason };
+      db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(resourceKey);
+    }
+
+    db.prepare(
+      `INSERT INTO project_locks (
+         resource_key, lock_kind, target_repo, queue_item_id, holder_session_id,
+         expected_base_oid, head_oid, acquired_at, heartbeat_at, expires_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(resource_key) DO UPDATE SET
+         lock_kind = excluded.lock_kind,
+         target_repo = excluded.target_repo,
+         queue_item_id = excluded.queue_item_id,
+         holder_session_id = excluded.holder_session_id,
+         expected_base_oid = excluded.expected_base_oid,
+         head_oid = excluded.head_oid,
+         heartbeat_at = excluded.heartbeat_at,
+         expires_at = excluded.expires_at`,
+    ).run(
+      resourceKey,
+      String(input.lock_kind ?? "merge").trim(),
+      String(input.target_repo ?? "").trim(),
+      String(input.queue_item_id ?? "").trim(),
+      holder,
+      String(input.expected_base_oid ?? "").trim(),
+      String(input.head_oid ?? "").trim(),
+      existing && existing.holder_session_id === holder ? existing.acquired_at : ts,
+      ts,
+      expiresAt,
+    );
+
+    const lock = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(resourceKey);
+    db.exec("COMMIT;");
+    return { ok: true, acquired: true, lock, replacedStaleLock };
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+    throw error;
+  }
+}
+
+export function releaseLock(db, { resource_key, holder_session_id = "", force = false }) {
+  const key = String(resource_key ?? "").trim();
+  if (!key) throw new ProjectStateError("lock-release requires resource_key", "INVALID_LOCK_INPUT");
+  const existing = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(key);
+  if (!existing) return { ok: true, released: false, reason: "not_found" };
+  if (!force && holder_session_id && existing.holder_session_id !== holder_session_id) {
+    throw new ProjectStateError(
+      `Lock "${key}" is held by "${existing.holder_session_id}", not "${holder_session_id}"`,
+      "LOCK_OWNER_MISMATCH",
+    );
+  }
+  db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(key);
+  return { ok: true, released: true, lock: existing };
+}
+
+function computeRecoveryPlan(state, options = {}) {
+  const ts = nowIso(options.now);
+  const config = state.config ?? {};
+  const queue = state.queue ?? [];
+  const decisions = state.decisions ?? [];
+  const activeLocks = state.activeLocks ?? [];
+  const staleLocks = state.staleLocks ?? [];
+  const releasedLocks = state.releasedLocks ?? [];
+  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const liveSessions = (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean);
+  const sessionMap = new Map(liveSessions.map((s) => [s.id, s]));
+  const activeLiveSessions = liveSessions.filter((s) => !s.archived);
+
+  const queueById = new Map(queue.map((q) => [q.id, q]));
+  const terminalStatuses = new Set(["done", "cancelled"]);
+  const activeItems = queue.filter((q) => !terminalStatuses.has(q.status));
+
+  // Release freeze check: active when release_freeze == 'on', or 'auto' (default) while a P0 item is active
+  const releaseFreezeSetting = String(config.release_freeze ?? "auto").trim().toLowerCase();
+  const hasActiveP0 = activeItems.some((q) => String(q.priority).toUpperCase() === "P0");
+  const releaseFreezeActive =
+    releaseFreezeSetting === "on" || (releaseFreezeSetting !== "off" && hasActiveP0);
+
+  // 1. Reconcile task ownership & completed/errored/orphaned in_progress workers
+  const processCompleted = [];
+  const orphanedTasks = [];
+  const activeSurfacesByRepo = new Map();
+  const recordActiveSurface = (repo, surfaces) => {
+    const key = normalizeRepo(repo);
+    const list = activeSurfacesByRepo.get(key) ?? [];
+    list.push(...parseJsonArray(surfaces));
+    activeSurfacesByRepo.set(key, list);
+  };
+
+  let busyWorkerCount = 0;
+  for (const item of activeItems) {
+    if (item.status !== "in_progress") continue;
+    const ownerId = String(item.owner_session_id ?? "").trim();
+    const sess = ownerId ? sessionMap.get(ownerId) : null;
+    if (!hasLiveSnapshot) {
+      busyWorkerCount += 1;
+      recordActiveSurface(item.target_repo, item.predicted_surfaces);
+      continue;
+    }
+    if (!ownerId || !sess || sess.archived) {
+      orphanedTasks.push({
+        id: item.id,
+        title: item.title,
+        target_repo: item.target_repo,
+        previous_owner_session_id: ownerId,
+        reason: !ownerId ? "missing_owner_session_id" : "owner_missing_or_archived",
+      });
+      continue;
+    }
+    if (sess.hasError) {
+      processCompleted.push({
+        id: item.id,
+        title: item.title,
+        target_repo: item.target_repo,
+        owner_session_id: ownerId,
+        action: "recover_errored_worker",
+        error: sess.lastError,
+      });
+      recordActiveSurface(item.target_repo, item.predicted_surfaces);
+      continue;
+    }
+    if (sess.activity === "idle" && !sess.hasPendingInput) {
+      processCompleted.push({
+        id: item.id,
+        title: item.title,
+        target_repo: item.target_repo,
+        owner_session_id: ownerId,
+        action: "inspect_handoff_or_resume",
+      });
+      recordActiveSurface(item.target_repo, item.predicted_surfaces);
+      continue;
+    }
+    busyWorkerCount += 1;
+    recordActiveSurface(item.target_repo, item.predicted_surfaces);
+  }
+
+  // 2. Drain eligible ready_to_merge items (single-writer per repo via project_locks)
+  const lockedMergeRepos = new Set(
+    activeLocks
+      .filter((l) => l.lock_kind === "merge" || String(l.resource_key).startsWith("merge:"))
+      .map((l) => normalizeRepo(l.target_repo || String(l.resource_key).replace(/^merge:/, ""))),
+  );
+  const mergePolicy = String(config.merge_policy ?? "ask").trim().toLowerCase();
+  const drainMerges = [];
+  const heldByReleaseFreeze = [];
+
+  for (const item of activeItems) {
+    if (item.status !== "ready_to_merge") continue;
+    const repoKey = normalizeRepo(item.target_repo);
+    if (releaseFreezeActive && String(item.priority).toUpperCase() !== "P0") {
+      heldByReleaseFreeze.push({ id: item.id, title: item.title, priority: item.priority, stage: "merge" });
+      continue;
+    }
+    if (lockedMergeRepos.has(repoKey)) continue;
+    lockedMergeRepos.add(repoKey);
+    drainMerges.push({
+      id: item.id,
+      title: item.title,
+      target_repo: item.target_repo,
+      owner_session_id: item.owner_session_id,
+      local_commit: item.local_commit,
+      lock_key: `merge:${item.target_repo}`,
+      merge_policy: mergePolicy,
+      action: mergePolicy === "auto" ? "grant_merge_lock" : "request_merge_approval_after_drain",
+    });
+  }
+
+  // 3. Unblock blocked items whose depends_on are all done/cancelled
+  const unblockDependencies = [];
+  const promotedIds = new Set();
+  for (const item of activeItems) {
+    if (item.status !== "blocked") continue;
+    const deps = parseJsonArray(item.depends_on);
+    const allSatisfied = deps.every((depId) => {
+      const dep = queueById.get(depId);
+      return dep && terminalStatuses.has(dep.status);
+    });
+    if (allSatisfied) {
+      unblockDependencies.push({
+        id: item.id,
+        title: item.title,
+        target_repo: item.target_repo,
+        satisfied_deps: deps,
+      });
+      promotedIds.add(item.id);
+    }
+  }
+
+  // 4 & 5. Resume idle workers & dispatch independent ready queued work
+  const maxWorkersRaw = String(config.max_parallel_workers ?? "auto").trim().toLowerCase();
+  const parsedCap = Number.parseInt(maxWorkersRaw, 10);
+  const workerCap =
+    maxWorkersRaw === "auto" || !Number.isInteger(parsedCap) || parsedCap <= 0 ? null : parsedCap;
+  let openSlots = workerCap === null ? Number.POSITIVE_INFINITY : Math.max(0, workerCap - busyWorkerCount);
+
+  const resumeIdleWorkers = [];
+  const dispatchReady = [];
+  const skippedDuplicates = [];
+  const heldBySurfaceOverlap = [];
+
+  const candidateReady = activeItems.filter(
+    (item) => item.status === "queued" || promotedIds.has(item.id),
+  );
+
+  for (const item of candidateReady) {
+    // Check unresolved dependencies even on queued items
+    const unresolvedDeps = parseJsonArray(item.depends_on).filter((depId) => {
+      const dep = queueById.get(depId);
+      return !dep || !terminalStatuses.has(dep.status);
+    });
+    if (unresolvedDeps.length > 0) continue;
+
+    if (releaseFreezeActive && String(item.priority).toUpperCase() !== "P0") {
+      heldByReleaseFreeze.push({ id: item.id, title: item.title, priority: item.priority, stage: "dispatch" });
+      continue;
+    }
+
+    const ownerId = String(item.owner_session_id ?? "").trim();
+    const ownerSess = ownerId ? sessionMap.get(ownerId) : null;
+
+    // Duplicate guard: never spawn a second worker if owner is already busy
+    if (ownerSess && !ownerSess.archived && ownerSess.activity === "busy") {
+      skippedDuplicates.push({
+        id: item.id,
+        title: item.title,
+        existing_session_id: ownerSess.id,
+        reason: "owner_already_busy",
+      });
+      continue;
+    }
+
+    // Resume eligible idle owner_session_id instead of spawning a new child
+    if (ownerSess && !ownerSess.archived && ownerSess.activity === "idle" && !ownerSess.hasPendingInput && !ownerSess.hasError) {
+      if (openSlots > 0) {
+        resumeIdleWorkers.push({
+          id: item.id,
+          title: item.title,
+          target_repo: item.target_repo,
+          owner_session_id: ownerSess.id,
+        });
+        recordActiveSurface(item.target_repo, item.predicted_surfaces);
+        openSlots -= 1;
+      }
+      continue;
+    }
+
+    // Duplicate audit/worker guard: pick best-scoring live active session by repo + topic/goal
+    let matchingLive = null;
+    let bestScore = 0;
+    for (const s of activeLiveSessions) {
+      if (s.id === ownerId) continue;
+      const sameRepo = !s.repository || !item.target_repo || normalizeRepo(s.repository) === normalizeRepo(item.target_repo);
+      if (!sameRepo) continue;
+      const score = topicSimilarity(s.name, `${item.title} ${item.description}`);
+      if (score >= 0.5 && score > bestScore) {
+        bestScore = score;
+        matchingLive = s;
+      }
+    }
+    if (matchingLive) {
+      skippedDuplicates.push({
+        id: item.id,
+        title: item.title,
+        existing_session_id: matchingLive.id,
+        existing_session_name: matchingLive.name,
+        reason: "active_session_same_topic",
+      });
+      continue;
+    }
+
+    // Surface overlap guard against active workers + already-selected dispatches in same repo
+    const repoSurfaces = activeSurfacesByRepo.get(normalizeRepo(item.target_repo)) ?? [];
+    if (surfacesCollide(item.predicted_surfaces, repoSurfaces)) {
+      heldBySurfaceOverlap.push({
+        id: item.id,
+        title: item.title,
+        target_repo: item.target_repo,
+        predicted_surfaces: item.predicted_surfaces,
+      });
+      continue;
+    }
+
+    if (openSlots > 0) {
+      dispatchReady.push({
+        id: item.id,
+        title: item.title,
+        priority: item.priority,
+        kind: item.kind,
+        target_repo: item.target_repo,
+        predicted_surfaces: item.predicted_surfaces,
+      });
+      recordActiveSurface(item.target_repo, item.predicted_surfaces);
+      openSlots -= 1;
+    }
+  }
+
+  // 6. Reconcile confirmed and pending user decisions (deduplicated, ordered AFTER autonomous drain)
+  const confirmedDecisions = [];
+  const pendingDecisions = [];
+  const staleDecisions = [];
+  const seenPendingKeys = new Set();
+
+  const liveInputs = extractLiveAwaitingInputs(options.sessions);
+  const liveRequestIds = new Set(liveInputs.map((i) => i.requestId).filter(Boolean));
+
+  for (const dec of decisions) {
+    if (dec.status === "resolved") {
+      if (!isDecisionExpired(dec, ts)) {
+        confirmedDecisions.push({
+          id: dec.id,
+          target_repo: dec.target_repo,
+          scope_key: dec.scope_key,
+          approval_scope: dec.approval_scope,
+          decision: dec.decision,
+          expires_at: dec.expires_at || null,
+        });
+      }
+      continue;
+    }
+    if (dec.status === "pending") {
+      if (hasLiveSnapshot && dec.request_id && !liveRequestIds.has(dec.request_id)) {
+        staleDecisions.push({
+          id: dec.id,
+          scope_key: dec.scope_key,
+          request_id: dec.request_id,
+          reason: "request_id_not_in_live_snapshot",
+        });
+        continue;
+      }
+      const dedupKey = `${normalizeRepo(dec.target_repo)}|${normalizeScopeKey(dec.scope_key)}|${String(dec.approval_scope).toLowerCase()}`;
+      if (seenPendingKeys.has(dedupKey)) continue;
+      seenPendingKeys.add(dedupKey);
+      pendingDecisions.push({
+        id: dec.id,
+        queue_item_id: dec.queue_item_id,
+        target_repo: dec.target_repo,
+        scope_key: dec.scope_key,
+        approval_scope: dec.approval_scope,
+        owner_session_id: dec.owner_session_id,
+        request_id: dec.request_id,
+        question: dec.question,
+        action: dec.request_id ? "relay_session_input" : "ask_user",
+      });
+    }
+  }
+
+  // Surface any live child awaiting_input not yet recorded in project_decisions
+  const trackedRequestIds = new Set(pendingDecisions.map((d) => d.request_id).filter(Boolean));
+  for (const inp of liveInputs) {
+    if (inp.requestId && trackedRequestIds.has(inp.requestId)) continue;
+    pendingDecisions.push({
+      id: null,
+      queue_item_id: "",
+      target_repo: inp.target_repo,
+      scope_key: "",
+      approval_scope: "task",
+      owner_session_id: inp.sessionId,
+      request_id: inp.requestId,
+      question: inp.prompt,
+      action: inp.requestId ? "claim_and_relay_session_input" : "inspect_child_input",
+    });
+  }
+
+  const autonomousActionsCount =
+    processCompleted.length +
+    drainMerges.filter((m) => m.action === "grant_merge_lock").length +
+    unblockDependencies.length +
+    resumeIdleWorkers.length +
+    dispatchReady.length;
+
+  return {
+    ok: true,
+    recovered_at: ts,
+    schema_version: state.schemaVersion ?? SCHEMA_VERSION,
+    config_summary: {
+      delivery_mode: config.delivery_mode ?? "pr",
+      merge_policy: mergePolicy,
+      local_push_policy: config.local_push_policy ?? "ask",
+      release_freeze: releaseFreezeSetting,
+      release_freeze_active: releaseFreezeActive,
+      max_parallel_workers: config.max_parallel_workers ?? "auto",
+      worker_agent: config.worker_agent ?? "jongio-skills:dev",
+      worker_mode: config.worker_mode ?? "autopilot",
+      pr_copilot_review: config.pr_copilot_review ?? "auto",
+      has_repo_standards_digest: Boolean(String(config.repo_standards_digest ?? "").trim()),
+    },
+    repo_standards_digest: String(config.repo_standards_digest ?? "").trim() || null,
+    queue_counts: {
+      total: queue.length,
+      active: activeItems.length,
+      in_progress: activeItems.filter((q) => q.status === "in_progress").length,
+      ready_to_merge: activeItems.filter((q) => q.status === "ready_to_merge").length,
+      queued: activeItems.filter((q) => q.status === "queued").length,
+      blocked: activeItems.filter((q) => q.status === "blocked").length,
+    },
+    locks: {
+      active: activeLocks.map((l) => ({
+        resource_key: l.resource_key,
+        holder_session_id: l.holder_session_id,
+        queue_item_id: l.queue_item_id,
+      })),
+      stale: staleLocks.map((l) => ({
+        resource_key: l.resource_key,
+        holder_session_id: l.holder_session_id,
+        reason: l.stale_reason,
+      })),
+      released: releasedLocks,
+    },
+    orphaned_tasks: orphanedTasks,
+    skipped_duplicates: skippedDuplicates,
+    held_by_surface_overlap: heldBySurfaceOverlap,
+    held_by_release_freeze: heldByReleaseFreeze,
+    confirmed_decisions: confirmedDecisions,
+    stale_decisions: staleDecisions,
+    // Ordered pre-idle / pre-ask_user execution plan
+    next_actions: {
+      drain_autonomous_before_ask_user: autonomousActionsCount > 0 && pendingDecisions.length > 0,
+      process_completed: processCompleted,
+      drain_merges: drainMerges,
+      unblock_dependencies: unblockDependencies,
+      resume_idle_workers: resumeIdleWorkers,
+      dispatch_ready: dispatchReady,
+      pending_user_decisions: pendingDecisions,
+    },
+  };
+}
+
+export function recoverProjectDb(db, options = {}) {
+  const apply = options.apply !== false;
+  const ts = nowIso(options.now);
+  let migration = null;
+  const validation = validateProjectDb(db);
+  if (!validation.valid) {
+    if (apply) {
+      migration = migrateProjectDb(db, { now: () => ts });
+    } else {
+      throw new ProjectStateError(
+        `Project database requires schema v${SCHEMA_VERSION} migration before recovery`,
+        "SCHEMA_MIGRATION_REQUIRED",
+        validation,
+      );
+    }
+  }
+
+  const lockReport = reconcileLocks(db, {
+    sessions: options.sessions,
+    now: () => ts,
+    releaseStale: apply,
+  });
+
+  const plan = computeRecoveryPlan(
+    {
+      schemaVersion: SCHEMA_VERSION,
+      config: getConfigMap(db),
+      queue: listQueueItems(db),
+      decisions: listDecisions(db),
+      activeLocks: lockReport.activeLocks,
+      staleLocks: lockReport.staleLocks,
+      releasedLocks: lockReport.released,
+    },
+    { sessions: options.sessions, now: () => ts },
+  );
+
+  // Apply safe deterministic state promotions when apply=true
+  if (apply) {
+    const toUnblock = plan.next_actions.unblock_dependencies;
+    const toRetire = plan.stale_decisions;
+    if (toUnblock.length > 0 || toRetire.length > 0) {
+      db.exec("BEGIN IMMEDIATE;");
+      try {
+        const promote = db.prepare(
+          "UPDATE project_queue SET status = 'queued', updated_at = ? WHERE id = ? AND status = 'blocked'",
+        );
+        for (const item of toUnblock) promote.run(ts, item.id);
+        const retire = db.prepare(
+          "UPDATE project_decisions SET status = 'revoked', rationale = 'Retired stale request during recovery', updated_at = ? WHERE id = ? AND status = 'pending'",
+        );
+        for (const stale of toRetire) retire.run(ts, stale.id);
+        db.exec("COMMIT;");
+      } catch (error) {
+        try { db.exec("ROLLBACK;"); } catch { /* ignore */ }
+        throw error;
+      }
+    }
+  }
+
+  return {
+    ...plan,
+    applied: apply,
+    migrated: Boolean(migration),
+    warnings: (migration?.validation ?? validation).warnings,
+  };
+}
+
+export function recoverJsonStateFile(filePath, options = {}) {
+  const apply = options.apply !== false;
+  const ts = nowIso(options.now);
+  let migrated = false;
+  const validation = validateJsonStateFile(filePath);
+  if (!validation.valid) {
+    if (apply) {
+      migrateJsonStateFile(filePath, { now: () => ts });
+      migrated = true;
+    } else {
+      throw new ProjectStateError(
+        `JSON state requires schema v${SCHEMA_VERSION} migration before recovery`,
+        "SCHEMA_MIGRATION_REQUIRED",
+        validation,
+      );
+    }
+  }
+
+  const raw = JSON.parse(readFileSync(filePath, "utf8"));
+  const config = {};
+  for (const [k, v] of Object.entries(raw.project_config ?? {})) {
+    config[k] = typeof v === "object" && v !== null && Object.hasOwn(v, "value") ? String(v.value) : String(v);
+  }
+  const queue = (raw.project_queue ?? []).map((item) => normalizeJsonQueueItem(item, ts));
+  const decisions = Array.isArray(raw.project_decisions) ? raw.project_decisions : [];
+  const allLocks = Array.isArray(raw.project_locks) ? raw.project_locks : [];
+
+  const hasLiveSnapshot = Array.isArray(options.sessions);
+  const sessionMap = new Map(
+    (options.sessions ?? []).map(normalizeSessionEntry).filter(Boolean).map((s) => [s.id, s]),
+  );
+  const queueById = new Map(queue.map((q) => [q.id, q]));
+
+  const activeLocks = [];
+  const staleLocks = [];
+  const releasedLocks = [];
+  for (const lock of allLocks) {
+    const reason = evaluateLockStaleness(lock, sessionMap, hasLiveSnapshot, queueById, ts);
+    if (reason) {
+      staleLocks.push({ ...lock, stale_reason: reason });
+      if (apply) {
+        releasedLocks.push({
+          resource_key: lock.resource_key,
+          holder_session_id: lock.holder_session_id,
+          reason,
+        });
+      }
+    } else {
+      activeLocks.push(lock);
+    }
+  }
+
+  const plan = computeRecoveryPlan(
+    {
+      schemaVersion: SCHEMA_VERSION,
+      config,
+      queue,
+      decisions,
+      activeLocks,
+      staleLocks,
+      releasedLocks,
+    },
+    { sessions: options.sessions, now: () => ts },
+  );
+
+  if (apply) {
+    const promotedSet = new Set(plan.next_actions.unblock_dependencies.map((u) => u.id));
+    const staleDecSet = new Set(plan.stale_decisions.map((d) => d.id));
+    if (releasedLocks.length > 0 || promotedSet.size > 0 || staleDecSet.size > 0) {
+      raw.project_locks = activeLocks;
+      raw.project_queue = queue.map((q) =>
+        promotedSet.has(q.id) ? { ...q, status: "queued", updated_at: ts } : q,
+      );
+      raw.project_decisions = decisions.map((d) =>
+        staleDecSet.has(d.id)
+          ? { ...d, status: "revoked", rationale: "Retired stale request during recovery", updated_at: ts }
+          : d,
+      );
+      writeJsonAtomic(filePath, raw);
+    }
+  }
+
+  return { ...plan, applied: apply, migrated, warnings: validation.warnings };
+}
+
+export function formatCompactRecovery(report) {
+  const lines = [
+    `Project Recovery (schema v${report.schema_version}, delivery=${report.config_summary.delivery_mode}, merge=${report.config_summary.merge_policy}, workers=${report.config_summary.max_parallel_workers}, freeze=${report.config_summary.release_freeze_active ? "ACTIVE" : "off"})`,
+    `Queue: ${report.queue_counts.active} active (${report.queue_counts.in_progress} in_progress, ${report.queue_counts.ready_to_merge} ready_to_merge, ${report.queue_counts.queued} queued, ${report.queue_counts.blocked} blocked)`,
+  ];
+  if (report.repo_standards_digest) {
+    lines.push(`Repo standards: ${report.repo_standards_digest}`);
+  }
+  if (report.locks.released.length > 0) {
+    lines.push(`Released stale locks: ${report.locks.released.map((l) => `${l.resource_key} (${l.reason})`).join(", ")}`);
+  }
+  if (report.orphaned_tasks.length > 0) {
+    lines.push(`Orphaned tasks: ${report.orphaned_tasks.map((t) => `${t.id} (${t.reason})`).join(", ")}`);
+  }
+  if (report.next_actions.drain_merges.length > 0) {
+    lines.push(`Drain merges: ${report.next_actions.drain_merges.map((m) => `${m.id} [${m.action}]`).join(", ")}`);
+  }
+  if (report.next_actions.unblock_dependencies.length > 0) {
+    lines.push(`Unblocked: ${report.next_actions.unblock_dependencies.map((u) => u.id).join(", ")}`);
+  }
+  if (report.next_actions.resume_idle_workers.length > 0) {
+    lines.push(`Resume idle: ${report.next_actions.resume_idle_workers.map((r) => `${r.id}->${r.owner_session_id}`).join(", ")}`);
+  }
+  if (report.next_actions.dispatch_ready.length > 0) {
+    lines.push(`Dispatch ready: ${report.next_actions.dispatch_ready.map((d) => `${d.id}(${d.priority})`).join(", ")}`);
+  }
+  if (report.skipped_duplicates.length > 0) {
+    lines.push(`Skipped duplicates: ${report.skipped_duplicates.map((d) => `${d.id}->${d.existing_session_id}`).join(", ")}`);
+  }
+  if (report.next_actions.pending_user_decisions.length > 0) {
+    const prefix = report.next_actions.drain_autonomous_before_ask_user
+      ? "Pending decisions (AFTER draining autonomous actions above)"
+      : "Pending decisions";
+    lines.push(
+      `${prefix}: ${report.next_actions.pending_user_decisions.map((p) => `${p.id || p.request_id || "child"} [${p.action}]`).join(", ")}`,
+    );
+  }
+  if (report.confirmed_decisions.length > 0) {
+    lines.push(
+      `Confirmed decisions (${report.confirmed_decisions.length}): ${report.confirmed_decisions.map((d) => `${d.id}:${d.scope_key}(${d.approval_scope})=${d.decision}`).join("; ")}`,
+    );
+  }
+  return lines.join("\n");
+}
+
 // --- CLI ---
 
 function parseArgs(argv) {
@@ -1435,6 +2227,11 @@ export function runCli(argv = process.argv.slice(2)) {
         "decision-resolve",
         "decision-supersede",
         "decision-revoke",
+        "lock-list",
+        "lock-acquire",
+        "lock-release",
+        "lock-reconcile",
+        "recover",
         "validate-ask-user",
       ],
       usage: "node project-state.mjs <command> (--db <session.db> | --json <project-state.json>) [options]",
@@ -1453,10 +2250,20 @@ export function runCli(argv = process.argv.slice(2)) {
     return validateAskUserSchema(JSON.parse(rawPayload));
   }
 
+  const sessions = flags["sessions-file"]
+    ? JSON.parse(readFileSync(path.resolve(String(flags["sessions-file"])), "utf8"))
+    : flags["sessions-json"]
+      ? JSON.parse(String(flags["sessions-json"]))
+      : undefined;
+
   if (flags.json) {
     const jsonPath = path.resolve(String(flags.json));
     if (command === "validate") return validateJsonStateFile(jsonPath);
     if (command === "migrate") return migrateJsonStateFile(jsonPath);
+    if (command === "recover") {
+      const report = recoverJsonStateFile(jsonPath, { sessions, apply: flags["dry-run"] !== true });
+      return flags.format === "compact" ? { ok: true, summary: formatCompactRecovery(report), report } : report;
+    }
     if (command === "config-get") {
       const data = JSON.parse(readFileSync(jsonPath, "utf8"));
       const out = {};
@@ -1473,6 +2280,10 @@ export function runCli(argv = process.argv.slice(2)) {
       const data = JSON.parse(readFileSync(jsonPath, "utf8"));
       return { ok: true, decisions: Array.isArray(data.project_decisions) ? data.project_decisions : [] };
     }
+    if (command === "lock-list") {
+      const data = JSON.parse(readFileSync(jsonPath, "utf8"));
+      return { ok: true, locks: Array.isArray(data.project_locks) ? data.project_locks : [] };
+    }
     throw new ProjectStateError(`Unsupported JSON CLI command: ${command}`, "UNSUPPORTED_COMMAND");
   }
 
@@ -1482,6 +2293,12 @@ export function runCli(argv = process.argv.slice(2)) {
   }
   if (command === "migrate") {
     return withDb(dbPath, (db) => migrateProjectDb(db));
+  }
+  if (command === "recover") {
+    return withDb(dbPath, (db) => {
+      const report = recoverProjectDb(db, { sessions, apply: flags["dry-run"] !== true });
+      return flags.format === "compact" ? { ok: true, summary: formatCompactRecovery(report), report } : report;
+    });
   }
   if (command === "config-get") {
     return withDb(dbPath, (db) => ({ ok: true, config: getConfigMap(db) }), { readOnly: true });
@@ -1514,9 +2331,6 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "decision-check") {
     if (!flags.input) throw new ProjectStateError("decision-check requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    const sessions = flags["sessions-file"]
-      ? JSON.parse(readFileSync(path.resolve(String(flags["sessions-file"])), "utf8"))
-      : undefined;
     return withDb(
       dbPath,
       (db) => checkDecisionBeforeAsking(db, parsed, { sessions }),
@@ -1526,9 +2340,6 @@ export function runCli(argv = process.argv.slice(2)) {
   if (command === "decision-claim") {
     if (!flags.input) throw new ProjectStateError("decision-claim requires --input '<json>'", "MISSING_ARGUMENT");
     const parsed = JSON.parse(String(flags.input));
-    const sessions = flags["sessions-file"]
-      ? JSON.parse(readFileSync(path.resolve(String(flags["sessions-file"])), "utf8"))
-      : undefined;
     return withDb(dbPath, (db) => {
       migrateProjectDb(db);
       return claimPendingDecision(db, parsed, { sessions });
@@ -1557,6 +2368,27 @@ export function runCli(argv = process.argv.slice(2)) {
       migrateProjectDb(db);
       return revokeDecision(db, parsed);
     });
+  }
+  if (command === "lock-list") {
+    return withDb(dbPath, (db) => ({ ok: true, locks: listLocks(db) }), { readOnly: true });
+  }
+  if (command === "lock-acquire") {
+    if (!flags.input) throw new ProjectStateError("lock-acquire requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    return withDb(dbPath, (db) => {
+      migrateProjectDb(db);
+      return acquireLock(db, parsed, { sessions });
+    });
+  }
+  if (command === "lock-release") {
+    if (!flags.input) throw new ProjectStateError("lock-release requires --input '<json>'", "MISSING_ARGUMENT");
+    const parsed = JSON.parse(String(flags.input));
+    return withDb(dbPath, (db) => releaseLock(db, parsed));
+  }
+  if (command === "lock-reconcile") {
+    return withDb(dbPath, (db) =>
+      reconcileLocks(db, { sessions, releaseStale: flags["release-stale"] === true }),
+    );
   }
   throw new ProjectStateError(`Unknown command: ${command}`, "UNKNOWN_COMMAND");
 }

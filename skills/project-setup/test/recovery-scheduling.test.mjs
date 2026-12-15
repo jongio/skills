@@ -1,0 +1,379 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+
+import {
+  acquireLock,
+  claimPendingDecision,
+  formatCompactRecovery,
+  listLocks,
+  listQueueItems,
+  migrateProjectDb,
+  reconcileLocks,
+  recoverJsonStateFile,
+  recoverProjectDb,
+  releaseLock,
+  resolveDecision,
+  setConfigEntries,
+  upsertQueueItem,
+} from "../scripts/project-state.mjs";
+
+const T0 = () => "2026-12-15T20:00:00.000Z";
+const T1 = () => "2026-12-15T20:30:00.000Z";
+
+function makeTempDir(t, prefix = "project-state-recover-") {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("compaction and model-change recovery restores schema, config, repo digest, locks, decisions, and prevents duplicate workers or audits", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: T0 });
+    setConfigEntries(
+      db,
+      {
+        delivery_mode: "local-main",
+        merge_policy: "auto",
+        max_parallel_workers: "4",
+        release_freeze: "off",
+        repo_standards_digest: "example-org/sample-app: ASCII punctuation only, pnpm test required, zero private refs.",
+      },
+      { now: T0 },
+    );
+
+    upsertQueueItem(db, {
+      id: "Q-01",
+      title: "Fix auth token refresh",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/auth.ts"],
+      priority: "P1",
+      status: "in_progress",
+      owner_session_id: "sess-auth-1",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-02",
+      title: "Security audit of auth token refresh",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/audit.md"],
+      priority: "P1",
+      status: "queued",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-03",
+      title: "Add metrics exporter",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/metrics.ts"],
+      priority: "P1",
+      status: "queued",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-04",
+      title: "Update auth helper docs",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/auth.ts"],
+      priority: "P2",
+      status: "queued",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-05",
+      title: "Orphaned billing fix",
+      target_repo: "example-org/sample-app",
+      predicted_surfaces: ["src/billing.ts"],
+      priority: "P1",
+      status: "in_progress",
+      owner_session_id: "sess-dead-99",
+    }, { now: T0 });
+
+    const dec = claimPendingDecision(db, {
+      id: "D-50",
+      target_repo: "example-org/sample-app",
+      scope_key: "ci:runner-image",
+      approval_scope: "repo",
+      question: "Use Ubuntu 24 runner?",
+    }, { now: T0 });
+    resolveDecision(db, { id: dec.decision.id, decision: "ubuntu-24.04" }, { now: T0 });
+
+    const liveSessions = [
+      { id: "sess-auth-1", name: "Fix auth token refresh", repository: "example-org/sample-app", activity: "busy" },
+      { id: "sess-audit-1", name: "Security audit auth token refresh", repository: "example-org/sample-app", activity: "busy" },
+    ];
+
+    // Recover after compaction / model change
+    const report = recoverProjectDb(db, { sessions: liveSessions, now: T1 });
+
+    // Detached coordinator recovers repo standards digest cleanly
+    assert.match(report.repo_standards_digest, /ASCII punctuation only/);
+    assert.equal(report.confirmed_decisions.length, 1);
+    assert.equal(report.confirmed_decisions[0].decision, "ubuntu-24.04");
+
+    // Duplicate audit Q-02 skipped because sess-audit-1 already covers same repo + topic
+    assert.ok(report.skipped_duplicates.some((d) => d.id === "Q-02" && d.existing_session_id === "sess-audit-1"));
+
+    // Surface-overlapping Q-04 held behind active src/auth.ts worker
+    assert.ok(report.held_by_surface_overlap.some((h) => h.id === "Q-04"));
+
+    // Independent Q-03 dispatches cleanly
+    assert.deepEqual(report.next_actions.dispatch_ready.map((d) => d.id), ["Q-03"]);
+
+    // Orphaned Q-05 identified without silently dropping it
+    assert.equal(report.orphaned_tasks.length, 1);
+    assert.equal(report.orphaned_tasks[0].id, "Q-05");
+
+    // Compact summary stays tight (< 1200 chars) so compaction prompts stay small
+    const compact = formatCompactRecovery(report);
+    assert.ok(compact.length < 1200, `compact recovery too large (${compact.length} chars)`);
+    assert.match(compact, /Dispatch ready: Q-03/);
+  } finally {
+    db.close();
+  }
+});
+
+test("pending user input does not block draining completed handoffs, merges, unblocks, idle resumes, and independent ready work", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: T0 });
+    setConfigEntries(
+      db,
+      { delivery_mode: "local-main", merge_policy: "auto", max_parallel_workers: "4", release_freeze: "off" },
+      { now: T0 },
+    );
+
+    upsertQueueItem(db, {
+      id: "Q-DONE",
+      title: "Upstream API contract",
+      target_repo: "example-org/sample-api",
+      status: "done",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-WAIT",
+      title: "Task blocked on user question",
+      target_repo: "example-org/sample-web",
+      predicted_surfaces: ["src/checkout.tsx"],
+      status: "in_progress",
+      owner_session_id: "sess-waiting",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-MERGE",
+      title: "Verified branch ready to merge",
+      target_repo: "example-org/sample-api",
+      status: "ready_to_merge",
+      owner_session_id: "sess-merge-1",
+      local_commit: "abc1234",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-UNBLOCK",
+      title: "Consumer waiting on Q-DONE",
+      target_repo: "example-org/sample-web",
+      predicted_surfaces: ["src/profile.tsx"],
+      status: "blocked",
+      depends_on: ["Q-DONE"],
+      owner_session_id: "sess-idle-consumer",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-INDEP",
+      title: "Independent telemetry task",
+      target_repo: "example-org/sample-web",
+      predicted_surfaces: ["src/telemetry.ts"],
+      status: "queued",
+    }, { now: T0 });
+
+    claimPendingDecision(db, {
+      id: "D-WAIT",
+      queue_item_id: "Q-WAIT",
+      target_repo: "example-org/sample-web",
+      scope_key: "checkout:tax-display",
+      approval_scope: "task",
+      owner_session_id: "sess-waiting",
+      requesting_session_id: "sess-waiting",
+      request_id: "req-checkout-1",
+      question: "Show tax-inclusive pricing?",
+    }, { now: T0 });
+
+    const liveSessions = [
+      {
+        id: "sess-waiting",
+        repository: "example-org/sample-web",
+        activity: "waiting",
+        awaiting_input: { request_id: "req-checkout-1", prompt: "Show tax-inclusive pricing?" },
+      },
+      { id: "sess-merge-1", repository: "example-org/sample-api", activity: "idle" },
+      { id: "sess-idle-consumer", repository: "example-org/sample-web", activity: "idle" },
+    ];
+
+    const report = recoverProjectDb(db, { sessions: liveSessions, now: T1 });
+
+    // Must drain autonomous actions BEFORE blocking on ask_user / relay
+    assert.equal(report.next_actions.drain_autonomous_before_ask_user, true);
+    assert.deepEqual(report.next_actions.drain_merges.map((m) => m.id), ["Q-MERGE"]);
+    assert.equal(report.next_actions.drain_merges[0].action, "grant_merge_lock");
+    assert.deepEqual(report.next_actions.unblock_dependencies.map((u) => u.id), ["Q-UNBLOCK"]);
+    assert.deepEqual(report.next_actions.resume_idle_workers.map((r) => r.id), ["Q-UNBLOCK"]);
+    assert.deepEqual(report.next_actions.dispatch_ready.map((d) => d.id), ["Q-INDEP"]);
+    assert.equal(report.next_actions.pending_user_decisions.length, 1);
+    assert.equal(report.next_actions.pending_user_decisions[0].request_id, "req-checkout-1");
+
+    // Q-UNBLOCK was promoted in DB from blocked -> queued
+    assert.equal(listQueueItems(db).find((i) => i.id === "Q-UNBLOCK").status, "queued");
+  } finally {
+    db.close();
+  }
+});
+
+test("stale merge locks are detected, released on recovery, and enforce single-writer serialization while live", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: T0 });
+    setConfigEntries(db, { merge_policy: "auto", release_freeze: "off" }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-M1",
+      title: "Merge 1",
+      target_repo: "example-org/sample-app",
+      status: "ready_to_merge",
+      owner_session_id: "sess-m1",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-M2",
+      title: "Merge 2",
+      target_repo: "example-org/sample-app",
+      status: "ready_to_merge",
+      owner_session_id: "sess-m2",
+    }, { now: T0 });
+
+    // Acquire live lock for sess-m1
+    const first = acquireLock(db, {
+      resource_key: "merge:example-org/sample-app",
+      target_repo: "example-org/sample-app",
+      queue_item_id: "Q-M1",
+      holder_session_id: "sess-m1",
+      ttl_seconds: 600,
+    }, { now: T0 });
+    assert.equal(first.acquired, true);
+
+    // Concurrent acquire by sess-m2 fails while sess-m1 is live & busy
+    const blocked = acquireLock(db, {
+      resource_key: "merge:example-org/sample-app",
+      target_repo: "example-org/sample-app",
+      queue_item_id: "Q-M2",
+      holder_session_id: "sess-m2",
+    }, { now: T0, sessions: [{ id: "sess-m1", activity: "busy" }] });
+    assert.equal(blocked.acquired, false);
+    assert.equal(blocked.held_by.holder_session_id, "sess-m1");
+
+    // Wrong owner cannot release
+    assert.throws(
+      () => releaseLock(db, { resource_key: "merge:example-org/sample-app", holder_session_id: "sess-m2" }),
+      (err) => err.code === "LOCK_OWNER_MISMATCH",
+    );
+
+    // After restart/timeout (T1 is +30m, past 10m TTL, and sess-m1 is gone), recovery releases stale lock and drains merge
+    const report = recoverProjectDb(db, {
+      sessions: [{ id: "sess-m2", activity: "idle" }],
+      now: T1,
+    });
+    assert.equal(report.locks.released.length, 1);
+    assert.equal(report.locks.released[0].resource_key, "merge:example-org/sample-app");
+    assert.equal(listLocks(db).length, 0);
+    assert.equal(report.next_actions.drain_merges.length, 1);
+
+    // Reconcile read-only on active lock leaves it untouched
+    acquireLock(db, {
+      resource_key: "merge:example-org/sample-app",
+      target_repo: "example-org/sample-app",
+      queue_item_id: "Q-M2",
+      holder_session_id: "sess-m2",
+    }, { now: T1 });
+    const rec = reconcileLocks(db, { sessions: [{ id: "sess-m2", activity: "busy" }], now: T1, releaseStale: true });
+    assert.equal(rec.activeLocks.length, 1);
+    assert.equal(rec.released.length, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test("release_freeze holds non-P0 dispatches and merges behind active P0 release work", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: T0 });
+    setConfigEntries(db, { release_freeze: "auto", merge_policy: "auto" }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-P0",
+      title: "Critical v2 release cut",
+      priority: "P0",
+      target_repo: "example-org/sample-app",
+      status: "in_progress",
+      owner_session_id: "sess-p0",
+    }, { now: T0 });
+    upsertQueueItem(db, {
+      id: "Q-P2",
+      title: "Optional docs polish",
+      priority: "P2",
+      target_repo: "example-org/sample-app",
+      status: "queued",
+    }, { now: T0 });
+
+    const report = recoverProjectDb(db, {
+      sessions: [{ id: "sess-p0", activity: "busy" }],
+      now: T1,
+    });
+    assert.equal(report.config_summary.release_freeze_active, true);
+    assert.deepEqual(report.next_actions.dispatch_ready, []);
+    assert.ok(report.held_by_release_freeze.some((h) => h.id === "Q-P2"));
+  } finally {
+    db.close();
+  }
+});
+
+test("repository-rooted JSON project-state.json coordinator supports full deterministic recovery", (t) => {
+  const dir = makeTempDir(t);
+  const jsonPath = path.join(dir, "project-state.json");
+  writeFileSync(
+    jsonPath,
+    JSON.stringify({
+      project_config: {
+        delivery_mode: "pr",
+        merge_policy: "ask",
+        release_freeze: "off",
+        repo_standards_digest: "example-org/sample-repo: run npm test before PR",
+      },
+      project_queue: [
+        { id: "Q-1", title: "Done prerequisite", target_repo: "example-org/sample-repo", status: "done" },
+        { id: "Q-2", title: "Follow-up task", target_repo: "example-org/sample-repo", status: "blocked", depends_on: ["Q-1"] },
+      ],
+      project_decisions: [
+        {
+          id: "D-OLD",
+          target_repo: "example-org/sample-repo",
+          scope_key: "ui:copy",
+          approval_scope: "task",
+          request_id: "req-withdrawn",
+          question: "Old question?",
+          status: "pending",
+        },
+      ],
+      project_locks: [
+        {
+          resource_key: "merge:example-org/sample-repo",
+          lock_kind: "merge",
+          target_repo: "example-org/sample-repo",
+          holder_session_id: "sess-gone",
+          acquired_at: T0(),
+          heartbeat_at: T0(),
+        },
+      ],
+    }),
+    "utf8",
+  );
+
+  const report = recoverJsonStateFile(jsonPath, { sessions: [], now: T1 });
+  assert.equal(report.migrated, true);
+  assert.equal(report.locks.released.length, 1);
+  assert.equal(report.stale_decisions.length, 1);
+  assert.deepEqual(report.next_actions.unblock_dependencies.map((u) => u.id), ["Q-2"]);
+  assert.deepEqual(report.next_actions.dispatch_ready.map((d) => d.id), ["Q-2"]);
+  assert.match(report.repo_standards_digest, /run npm test/);
+});
