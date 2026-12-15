@@ -12,9 +12,11 @@ and local multi-session workspaces.
   **`local-main`** (for early-stage personal projects that still enforce
   isolated worktrees, `ready == READY`, Completion Challenge, and
   `git merge-tree` while merging directly into the local default branch).
-- Optionally wires an inline Manager coordination sweep and a dedicated hourly
-  `architect` automation child via `save_session_automation`.
-- Initializes session SQLite `project_config` and `project_queue` tables
+- Optionally wires a timed coordinator sweep (default `off`, relying on
+  `notify_on_idle: "always"` event wakeups) and a dedicated `architect`
+  automation child via `save_session_automation`.
+- Initializes session SQLite `project_config` and `project_queue` tables (or
+  untracked `<git-common-dir>/project-state.json` on hosts without SQLite)
   without modifying tracked repository files unless explicitly approved.
 
 ## Use it
@@ -23,8 +25,9 @@ and local multi-session workspaces.
 /project-setup
 ```
 
-`manager` automatically detects when `project_config` is missing and offers to
-run `/project-setup` before starting coordinated work.
+Run `/project-setup` directly in a Persistent Project primary or local
+multi-session workspace to initialize or update `project_config` without
+touching existing `project_queue` entries.
 
 ## Development
 
