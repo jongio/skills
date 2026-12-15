@@ -569,7 +569,27 @@ export function migrateProjectDb(db, options = {}) {
       actions.push(`Recorded schema version ${SCHEMA_VERSION} (migrated_from=${migratedFrom})`);
     }
 
+    const validation = validateProjectDb(db);
+    if (!validation.valid) {
+      throw new ProjectStateError(
+        `Migrated schema failed v${SCHEMA_VERSION} validation: ${[
+          ...validation.wrongShapes,
+          ...validation.missingTables.map((t) => `missing table ${t}`),
+          ...Object.entries(validation.missingColumns).map(([t, c]) => `${t} missing ${c.join(",")}`),
+        ].join("; ")}`,
+        "MIGRATION_VALIDATION_FAILED",
+        validation,
+      );
+    }
+
     db.exec("COMMIT;");
+    return {
+      ok: true,
+      schemaVersion: SCHEMA_VERSION,
+      migratedFrom,
+      actions,
+      validation,
+    };
   } catch (error) {
     try {
       db.exec("ROLLBACK;");
@@ -582,15 +602,6 @@ export function migrateProjectDb(db, options = {}) {
       { migratedFrom, actionsAttempted: actions },
     );
   }
-
-  const validation = validateProjectDb(db);
-  return {
-    ok: true,
-    schemaVersion: SCHEMA_VERSION,
-    migratedFrom,
-    actions,
-    validation,
-  };
 }
 
 // --- JSON fallback backend (for Codex / plain CLI without session SQLite) ---
@@ -895,6 +906,7 @@ export function listQueueItems(db) {
         ratchet: Number(row.ratchet ?? 0),
         predicted_surfaces: parseJsonArray(row.predicted_surfaces),
         depends_on: depParsed.value,
+        depends_on_raw: depParsed.ok ? undefined : String(row.depends_on ?? ""),
         depends_on_malformed: !depParsed.ok,
       };
     });
@@ -1106,22 +1118,66 @@ function matchesDecisionScope(row, query) {
   return true;
 }
 
-export function normalizeSessionsInput(raw) {
+function extractSessionRepo(raw) {
+  return String(
+    raw?.repository ?? raw?.repo_full_name ?? raw?.project_repo ?? raw?.target_repo ?? "",
+  ).trim();
+}
+
+export function normalizeSessionsInput(raw, catalog = undefined) {
   if (raw === undefined || raw === null) return undefined;
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === "object") {
-    if (Array.isArray(raw.sessions)) return raw.sessions;
-    if (Array.isArray(raw.project_sessions) || Array.isArray(raw.chat_sessions)) {
-      return [
+  let list;
+  let embeddedCatalog = catalog;
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "object") {
+    if (raw.catalog !== undefined && embeddedCatalog === undefined) embeddedCatalog = raw.catalog;
+    if (Array.isArray(raw.sessions)) {
+      list = raw.sessions;
+    } else if (Array.isArray(raw.project_sessions) || Array.isArray(raw.chat_sessions)) {
+      list = [
         ...(Array.isArray(raw.project_sessions) ? raw.project_sessions : []),
         ...(Array.isArray(raw.chat_sessions) ? raw.chat_sessions : []),
       ];
+    } else {
+      throw new ProjectStateError(
+        "Sessions snapshot must be an array or an object with sessions / project_sessions arrays",
+        "INVALID_SESSIONS_SNAPSHOT",
+      );
     }
+  } else {
+    throw new ProjectStateError(
+      "Sessions snapshot must be an array or an object with sessions / project_sessions arrays",
+      "INVALID_SESSIONS_SNAPSHOT",
+    );
   }
-  throw new ProjectStateError(
-    "Sessions snapshot must be an array or an object with sessions / project_sessions arrays",
-    "INVALID_SESSIONS_SNAPSHOT",
-  );
+
+  if (!embeddedCatalog) return list;
+  const catList = Array.isArray(embeddedCatalog)
+    ? embeddedCatalog
+    : [
+        ...(Array.isArray(embeddedCatalog.sessions) ? embeddedCatalog.sessions : []),
+        ...(Array.isArray(embeddedCatalog.project_sessions) ? embeddedCatalog.project_sessions : []),
+        ...(Array.isArray(embeddedCatalog.chat_sessions) ? embeddedCatalog.chat_sessions : []),
+      ];
+  const byId = new Map();
+  for (const entry of catList) {
+    if (!entry || typeof entry !== "object") continue;
+    const cid = String(entry.id ?? entry.session_id ?? entry.project_session_id ?? "").trim();
+    if (cid) byId.set(cid, entry);
+  }
+  return list.map((sess) => {
+    if (!sess || typeof sess !== "object") return sess;
+    const sid = String(sess.id ?? sess.session_id ?? sess.project_session_id ?? "").trim();
+    const meta = sid ? byId.get(sid) : null;
+    if (!meta) return sess;
+    return {
+      ...meta,
+      ...sess,
+      name: sess.name || sess.title || meta.name || meta.title || "",
+      repository: extractSessionRepo(sess) || extractSessionRepo(meta),
+    };
+  });
 }
 
 function extractLiveAwaitingInputs(sessions) {
@@ -1129,19 +1185,20 @@ function extractLiveAwaitingInputs(sessions) {
   const out = [];
   for (const sess of list) {
     if (!sess || typeof sess !== "object") continue;
-    const sessionId = String(sess.id ?? sess.session_id ?? "").trim();
+    const sessionId = String(sess.id ?? sess.session_id ?? sess.project_session_id ?? "").trim();
+    const repo = extractSessionRepo(sess);
     const awaiting = sess.awaiting_input ?? sess.awaitingInput ?? null;
     if (awaiting && typeof awaiting === "object") {
       const requestId = String(awaiting.request_id ?? awaiting.requestId ?? "").trim();
       const prompt = String(awaiting.prompt ?? awaiting.question ?? awaiting.message ?? "").trim();
-      out.push({ sessionId, requestId, prompt, target_repo: String(sess.repository ?? sess.target_repo ?? "").trim() });
+      out.push({ sessionId, requestId, prompt, target_repo: repo });
     }
     if (Array.isArray(sess.awaiting_inputs)) {
       for (const item of sess.awaiting_inputs) {
         if (!item || typeof item !== "object") continue;
         const requestId = String(item.request_id ?? item.requestId ?? "").trim();
         const prompt = String(item.prompt ?? item.question ?? item.message ?? "").trim();
-        out.push({ sessionId, requestId, prompt, target_repo: String(sess.repository ?? sess.target_repo ?? "").trim() });
+        out.push({ sessionId, requestId, prompt, target_repo: repo });
       }
     }
   }
@@ -1261,6 +1318,13 @@ export function claimPendingDecision(db, input, options = {}) {
     );
   }
   const approvalScope = validateApprovalScope(input?.approval_scope ?? "task");
+  const queueItemId = String(input?.queue_item_id ?? "").trim();
+  if (approvalScope === "task" && !queueItemId) {
+    throw new ProjectStateError(
+      'Task-scoped decision-claim requires non-empty queue_item_id (or specify approval_scope: "repo"/"project"/"release"/"destructive")',
+      "MISSING_TASK_ID",
+    );
+  }
   const constraintsObj = parseConstraintsStrict(input?.constraints ?? input?.constraints_json).value;
   const constraintsJson = JSON.stringify(canonicalizeValue(constraintsObj));
   const expiresAt = validateExpiresAt(input?.expires_at);
@@ -1560,7 +1624,7 @@ function normalizeSessionEntry(raw) {
   return {
     id,
     name: String(raw.name ?? raw.title ?? "").trim(),
-    repository: String(raw.repository ?? raw.target_repo ?? "").trim(),
+    repository: extractSessionRepo(raw),
     activity,
     archived,
     awaitingInputs,
@@ -1568,6 +1632,12 @@ function normalizeSessionEntry(raw) {
     hasError: Boolean(lastError) || activity === "error" || activity === "failed",
     lastError: lastError ? String(lastError.message || lastError.type || lastError).slice(0, 160) : null,
   };
+}
+
+const AUDIT_PHASE_RE = /\b(audit|review|scan|inspect|xray|investigation|triage)\b/i;
+
+function isAuditLikeText(text, kind = "") {
+  return AUDIT_PHASE_RE.test(String(text ?? "")) || AUDIT_PHASE_RE.test(String(kind ?? ""));
 }
 
 function tokenizeTopic(text) {
@@ -1598,16 +1668,36 @@ function topicSimilarity(textA, textB) {
   return union > 0 ? shared / union : 0;
 }
 
+function globMatchesPath(pattern, target) {
+  if (pattern === target) return true;
+  if (pattern.endsWith("/")) return target.startsWith(pattern);
+  if (!pattern.includes("*")) return false;
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`^${escaped}$`).test(target);
+}
+
 function surfacesCollide(surfacesA, surfacesB) {
-  const listA = parseJsonArray(surfacesA).map((s) => s.toLowerCase());
-  const listB = parseJsonArray(surfacesB).map((s) => s.toLowerCase());
+  const listA = parseJsonArray(surfacesA).map((s) => s.replace(/\\/g, "/").toLowerCase());
+  const listB = parseJsonArray(surfacesB).map((s) => s.replace(/\\/g, "/").toLowerCase());
   if (listA.length === 0 || listB.length === 0) return false;
   for (const a of listA) {
-    const baseA = a.replace(/\*.*$/, "");
     for (const b of listB) {
-      const baseB = b.replace(/\*.*$/, "");
       if (a === b) return true;
-      if (baseA && baseB && (baseA.startsWith(baseB) || baseB.startsWith(baseA))) return true;
+      if (globMatchesPath(a, b) || globMatchesPath(b, a)) return true;
+      // Two globs with overlapping explicit directory prefixes
+      if ((a.includes("*") || a.endsWith("/")) && (b.includes("*") || b.endsWith("/"))) {
+        const dirA = a.replace(/\*.*$/, "");
+        const dirB = b.replace(/\*.*$/, "");
+        if (
+          dirA &&
+          dirB &&
+          ((dirA.endsWith("/") && dirB.startsWith(dirA)) ||
+            (dirB.endsWith("/") && dirA.startsWith(dirB)) ||
+            dirA === dirB)
+        ) {
+          return true;
+        }
+      }
     }
   }
   return false;
@@ -1806,6 +1896,12 @@ export function releaseLock(db, { resource_key, holder_session_id = "", force = 
   const key = String(resource_key ?? "").trim();
   const holder = String(holder_session_id ?? "").trim();
   if (!key) throw new ProjectStateError("lock-release requires resource_key", "INVALID_LOCK_INPUT");
+  if (!force && !holder) {
+    throw new ProjectStateError(
+      "lock-release requires holder_session_id unless force=true is explicitly set",
+      "MISSING_LOCK_HOLDER",
+    );
+  }
   db.exec("BEGIN IMMEDIATE;");
   try {
     const existing = db.prepare("SELECT * FROM project_locks WHERE resource_key = ?").get(key);
@@ -1813,17 +1909,16 @@ export function releaseLock(db, { resource_key, holder_session_id = "", force = 
       db.exec("COMMIT;");
       return { ok: true, released: false, reason: "not_found" };
     }
-    if (!force && holder && existing.holder_session_id !== holder) {
+    if (!force && existing.holder_session_id !== holder) {
       db.exec("COMMIT;");
       throw new ProjectStateError(
         `Lock "${key}" is held by "${existing.holder_session_id}", not "${holder}"`,
         "LOCK_OWNER_MISMATCH",
       );
     }
-    const res =
-      !force && holder
-        ? db.prepare("DELETE FROM project_locks WHERE resource_key = ? AND holder_session_id = ?").run(key, holder)
-        : db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(key);
+    const res = force
+      ? db.prepare("DELETE FROM project_locks WHERE resource_key = ?").run(key)
+      : db.prepare("DELETE FROM project_locks WHERE resource_key = ? AND holder_session_id = ?").run(key, holder);
     db.exec("COMMIT;");
     return { ok: true, released: Number(res?.changes ?? 0) > 0, lock: existing };
   } catch (error) {
@@ -1881,10 +1976,21 @@ function computeRecoveryPlan(state, options = {}) {
   };
 
   let busyWorkerCount = 0;
+  const countedBusyOwners = new Set();
   for (const item of activeItems) {
-    if (item.status !== "in_progress") continue;
     const ownerId = String(item.owner_session_id ?? "").trim();
     const sess = ownerId ? sessionMap.get(ownerId) : null;
+    if (item.status !== "in_progress") {
+      // Account for live busy owners even if their queue status has not transitioned to in_progress yet.
+      if (hasLiveSnapshot && sess && !sess.archived && sess.activity === "busy") {
+        if (!countedBusyOwners.has(ownerId)) {
+          countedBusyOwners.add(ownerId);
+          busyWorkerCount += 1;
+        }
+        recordActiveSurface(item.target_repo, item.predicted_surfaces);
+      }
+      continue;
+    }
     if (!hasLiveSnapshot) {
       busyWorkerCount += 1;
       recordActiveSurface(item.target_repo, item.predicted_surfaces);
@@ -1923,7 +2029,10 @@ function computeRecoveryPlan(state, options = {}) {
       recordActiveSurface(item.target_repo, item.predicted_surfaces);
       continue;
     }
-    busyWorkerCount += 1;
+    if (!countedBusyOwners.has(ownerId)) {
+      countedBusyOwners.add(ownerId);
+      busyWorkerCount += 1;
+    }
     recordActiveSurface(item.target_repo, item.predicted_surfaces);
   }
 
@@ -2078,13 +2187,18 @@ function computeRecoveryPlan(state, options = {}) {
       continue;
     }
 
-    // Duplicate audit/worker guard: pick best-scoring live active session by repo + topic/goal
+    // Duplicate audit/worker guard: require compatible phase (audit vs implementation) and exact repo match when repo is set
+    const itemIsAudit = isAuditLikeText(`${item.title} ${item.description}`, item.kind);
     let matchingLive = null;
     let bestScore = 0;
     for (const s of activeLiveSessions) {
       if (s.id === ownerId) continue;
-      const sameRepo = !s.repository || !item.target_repo || normalizeRepo(s.repository) === normalizeRepo(item.target_repo);
-      if (!sameRepo) continue;
+      if (item.target_repo) {
+        if (!s.repository || normalizeRepo(s.repository) !== normalizeRepo(item.target_repo)) continue;
+      } else if (s.repository) {
+        continue;
+      }
+      if (isAuditLikeText(s.name) !== itemIsAudit) continue;
       const score = topicSimilarity(s.name, `${item.title} ${item.description}`);
       if (score >= 0.5 && score > bestScore) {
         bestScore = score;
@@ -2130,10 +2244,12 @@ function computeRecoveryPlan(state, options = {}) {
       if (!isDecisionExpired(dec, ts)) {
         confirmedDecisions.push({
           id: dec.id,
+          queue_item_id: dec.queue_item_id || "",
           target_repo: dec.target_repo,
           scope_key: dec.scope_key,
           approval_scope: dec.approval_scope,
           decision: dec.decision,
+          constraints: parseConstraints(dec.constraints_json),
           expires_at: dec.expires_at || null,
         });
       }
@@ -2341,7 +2457,16 @@ export function recoverJsonStateFile(filePath, options = {}) {
   for (const [k, v] of Object.entries(raw.project_config ?? {})) {
     config[k] = typeof v === "object" && v !== null && Object.hasOwn(v, "value") ? String(v.value) : String(v);
   }
-  const queue = (raw.project_queue ?? []).map((item) => normalizeJsonQueueItem(item, ts));
+  const priorityRank = (p) => (p === "P0" ? 0 : p === "P1" ? 1 : p === "P2" ? 2 : 3);
+  const queue = (raw.project_queue ?? [])
+    .map((item) => normalizeJsonQueueItem(item, ts))
+    .sort((a, b) => {
+      const pr = priorityRank(a.priority) - priorityRank(b.priority);
+      if (pr !== 0) return pr;
+      const t = String(a.updated_at).localeCompare(String(b.updated_at));
+      if (t !== 0) return t;
+      return String(a.id).localeCompare(String(b.id));
+    });
   const decisions = Array.isArray(raw.project_decisions) ? raw.project_decisions : [];
   const allLocks = Array.isArray(raw.project_locks) ? raw.project_locks : [];
 
@@ -2418,6 +2543,11 @@ export function formatCompactRecovery(report) {
   if (report.orphaned_tasks.length > 0) {
     lines.push(`Orphaned tasks: ${report.orphaned_tasks.map((t) => `${t.id} (${t.reason})`).join(", ")}`);
   }
+  if (report.next_actions.process_completed.length > 0) {
+    lines.push(
+      `Process completed: ${report.next_actions.process_completed.map((c) => `${c.id}->${c.owner_session_id} [${c.action}]`).join(", ")}`,
+    );
+  }
   if (report.next_actions.drain_merges.length > 0) {
     lines.push(`Drain merges: ${report.next_actions.drain_merges.map((m) => `${m.id} [${m.action}]`).join(", ")}`);
   }
@@ -2438,12 +2568,24 @@ export function formatCompactRecovery(report) {
       ? "Pending decisions (AFTER draining autonomous actions above)"
       : "Pending decisions";
     lines.push(
-      `${prefix}: ${report.next_actions.pending_user_decisions.map((p) => `${p.id || p.request_id || "child"} [${p.action}]`).join(", ")}`,
+      `${prefix}: ${report.next_actions.pending_user_decisions.map((p) => {
+        const parts = [p.id || "unclaimed"];
+        if (p.owner_session_id) parts.push(`owner=${p.owner_session_id}`);
+        if (p.request_id) parts.push(`req=${p.request_id}`);
+        return `${parts.join(" ")} [${p.action}]`;
+      }).join(", ")}`,
     );
   }
   if (report.confirmed_decisions.length > 0) {
     lines.push(
-      `Confirmed decisions (${report.confirmed_decisions.length}): ${report.confirmed_decisions.map((d) => `${d.id}:${d.scope_key}(${d.approval_scope})=${d.decision}`).join("; ")}`,
+      `Confirmed decisions (${report.confirmed_decisions.length}): ${report.confirmed_decisions.map((d) => {
+        const scopeParts = [d.approval_scope];
+        if (d.target_repo) scopeParts.push(d.target_repo);
+        if (d.queue_item_id) scopeParts.push(`item=${d.queue_item_id}`);
+        const cStr = d.constraints && Object.keys(d.constraints).length > 0 ? ` constraints=${JSON.stringify(d.constraints)}` : "";
+        const expStr = d.expires_at ? ` exp=${d.expires_at}` : "";
+        return `${d.id}:${d.scope_key}(${scopeParts.join(",")})=${d.decision}${cStr}${expStr}`;
+      }).join("; ")}`,
     );
   }
   return lines.join("\n");
@@ -2511,11 +2653,12 @@ function isPidAlive(pid) {
 function withJsonFileLock(resolvedPath, fn) {
   const lockPath = `${resolvedPath}.lock`;
   mkdirSync(path.dirname(resolvedPath), { recursive: true });
+  const ownerToken = randomUUID();
   let lockFd = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       lockFd = openSync(lockPath, "wx");
-      writeFileSync(lockFd, JSON.stringify({ pid: process.pid, at: Date.now() }), "utf8");
+      writeFileSync(lockFd, JSON.stringify({ pid: process.pid, token: ownerToken, at: Date.now() }), "utf8");
       break;
     } catch (error) {
       if (error?.code !== "EEXIST" || attempt === 1) {
@@ -2524,16 +2667,21 @@ function withJsonFileLock(resolvedPath, fn) {
           "JSON_LOCK_BUSY",
         );
       }
-      // Recover stale lock left behind by a crashed writer (dead PID or >30s old).
+      // Treat fresh unreadable/empty locks (< 30s) as busy (concurrent writer mid-create), never stale.
       let stale = false;
       try {
         const info = statSync(lockPath);
-        const rawLock = JSON.parse(readFileSync(lockPath, "utf8"));
-        const ownerDead = Number.isInteger(rawLock?.pid) && !isPidAlive(rawLock.pid);
         const expired = Date.now() - info.mtimeMs > 30000;
+        let ownerDead = false;
+        try {
+          const rawLock = JSON.parse(readFileSync(lockPath, "utf8"));
+          ownerDead = Number.isInteger(rawLock?.pid) && !isPidAlive(rawLock.pid);
+        } catch {
+          ownerDead = false;
+        }
         stale = ownerDead || expired;
       } catch {
-        stale = true;
+        stale = false;
       }
       if (!stale) {
         throw new ProjectStateError(
@@ -2549,7 +2697,14 @@ function withJsonFileLock(resolvedPath, fn) {
   } finally {
     if (lockFd !== null) {
       try { closeSync(lockFd); } catch { /* ignore */ }
-      try { rmSync(lockPath, { force: true }); } catch { /* ignore */ }
+      try {
+        const current = JSON.parse(readFileSync(lockPath, "utf8"));
+        if (current?.token === ownerToken && current?.pid === process.pid) {
+          rmSync(lockPath, { force: true });
+        }
+      } catch {
+        /* do not unlink if another owner replaced the lock */
+      }
     }
   }
 }
@@ -2651,7 +2806,10 @@ function withJsonAsDb(jsonPath, fn, { readOnly = false } = {}) {
           schema_version: SCHEMA_VERSION,
           schema_history: history,
           project_config: cfgOut,
-          project_queue: listQueueItems(db).map(({ depends_on_malformed: _m, ...rest }) => rest),
+          project_queue: listQueueItems(db).map(({ depends_on_malformed, depends_on_raw, ...rest }) => ({
+            ...rest,
+            depends_on: depends_on_malformed ? depends_on_raw : rest.depends_on,
+          })),
           project_decisions: db.prepare("SELECT * FROM project_decisions ORDER BY updated_at DESC, id ASC").all(),
           project_locks: listLocks(db),
         };
@@ -2712,7 +2870,10 @@ export function runCli(argv = process.argv.slice(2)) {
     : flags["sessions-json"]
       ? JSON.parse(String(flags["sessions-json"]))
       : undefined;
-  const sessions = normalizeSessionsInput(rawSessions);
+  const rawCatalog = flags["catalog-file"]
+    ? JSON.parse(readFileSync(path.resolve(String(flags["catalog-file"])), "utf8"))
+    : undefined;
+  const sessions = normalizeSessionsInput(rawSessions, rawCatalog);
   const dryRun = parseBoolFlag(flags["dry-run"], "dry-run");
   const releaseStale = parseBoolFlag(flags["release-stale"], "release-stale");
 

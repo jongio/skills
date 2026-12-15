@@ -9,12 +9,14 @@ changes, or coordinator handoffs.
 
 After compaction, restart, model change (pinned or Auto/Fusion), or handoff:
 
-1. Call `get_sessions_status` once to obtain the live child session snapshot.
+1. Call `get_sessions_status` (and `list_sessions_and_chats` when session names
+   or repo slugs are omitted from status) to obtain the live child snapshot.
 2. Run ONE deterministic recovery call (replacing ad-hoc `PRAGMA` and multi-query
    state reconstruction):
    ```sh
    node <project-setup-dir>/scripts/project-state.mjs recover \
-     --db <session.db> --sessions-file <live-status.json> --format=compact
+     --db <session.db> --sessions-file <live-status.json> \
+     [--catalog-file <catalog.json>] --format=compact
    ```
    (Use `--json <git-common-dir>/project-state.json` on repository-rooted or
    non-SQLite hosts; pass `--dry-run` for a strictly read-only preview.)

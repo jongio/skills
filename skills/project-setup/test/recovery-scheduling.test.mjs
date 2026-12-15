@@ -513,3 +513,97 @@ test("recovery preserves non-dependency blocks, exempts P0 prerequisites from re
     db.close();
   }
 });
+
+test("review hardening: lock holder required, task claim requires queue_item_id, literal extension surfaces do not collide, audit does not block impl, catalog/repo aliases work, and compact output preserves all required fields", (t) => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateProjectDb(db, { now: T0 });
+    setConfigEntries(db, { release_freeze: "off", merge_policy: "auto", max_parallel_workers: "2" }, { now: T0 });
+
+    // Lock release without holder_session_id fails closed unless force=true
+    acquireLock(db, { resource_key: "merge:example-org/a", target_repo: "example-org/a", holder_session_id: "sess-a" }, { now: T0 });
+    assert.throws(
+      () => releaseLock(db, { resource_key: "merge:example-org/a" }),
+      (err) => err.code === "MISSING_LOCK_HOLDER",
+    );
+    assert.equal(releaseLock(db, { resource_key: "merge:example-org/a", force: true }).released, true);
+
+    // Task-scoped claim without queue_item_id fails closed
+    assert.throws(
+      () => claimPendingDecision(db, { target_repo: "example-org/a", scope_key: "x", approval_scope: "task", question: "Q?" }, { now: T0 }),
+      (err) => err.code === "MISSING_TASK_ID",
+    );
+
+    // Confirmed task decision with constraints & expiry preserved in report + compact summary
+    const dec = claimPendingDecision(db, {
+      id: "D-SCOPE",
+      queue_item_id: "Q-A",
+      target_repo: "example-org/a",
+      scope_key: "deploy:env",
+      approval_scope: "task",
+      constraints: { env: "staging" },
+      expires_at: "2026-12-20T00:00:00.000Z",
+      question: "Deploy staging?",
+    }, { now: T0 });
+    resolveDecision(db, { id: dec.decision.id, decision: "approved" }, { now: T0 });
+
+    // Pending child decision with id, owner, and request_id
+    claimPendingDecision(db, {
+      id: "D-PEND",
+      queue_item_id: "Q-B",
+      target_repo: "example-org/a",
+      scope_key: "ui:copy",
+      approval_scope: "task",
+      owner_session_id: "sess-child-b",
+      requesting_session_id: "sess-child-b",
+      request_id: "req-b-99",
+      question: "Pick copy?",
+    }, { now: T0 });
+
+    // Queue items testing: src/auth.ts vs src/auth.tsx (no collision!), live audit vs queued impl (no false dedup!), idle in_progress (process_completed!)
+    upsertQueueItem(db, { id: "Q-DONE-IDLE", title: "Done worker", target_repo: "example-org/a", predicted_surfaces: ["src/auth.ts"], status: "in_progress", owner_session_id: "sess-done" }, { now: T0 });
+    upsertQueueItem(db, { id: "Q-IMPL", title: "Implement auth token refresh", target_repo: "example-org/a", predicted_surfaces: ["src/auth.tsx"], status: "queued" }, { now: T0 });
+    upsertQueueItem(db, { id: "Q-BUSY-Q", title: "Queued with live busy owner", target_repo: "example-org/a", predicted_surfaces: ["src/busy.ts"], status: "queued", owner_session_id: "sess-live-q" }, { now: T0 });
+
+    const report = recoverProjectDb(db, {
+      sessions: {
+        sessions: [
+          { id: "sess-done", repo_full_name: "example-org/a", activity: "idle" },
+          { id: "sess-audit", project_repo: "example-org/a", activity: "busy" },
+          { id: "sess-live-q", repo_full_name: "example-org/a", activity: "busy" },
+          { id: "sess-child-b", repo_full_name: "example-org/a", activity: "waiting", awaiting_input: { request_id: "req-b-99", prompt: "Pick copy?" } },
+        ],
+        catalog: [{ id: "sess-audit", name: "Security audit auth token refresh" }],
+      },
+      now: T1,
+    });
+
+    // Q-IMPL dispatches: src/auth.tsx does NOT collide with src/auth.ts, and audit session does NOT suppress impl!
+    assert.deepEqual(report.next_actions.dispatch_ready.map((d) => d.id), ["Q-IMPL"]);
+    assert.equal(report.next_actions.process_completed.length, 1);
+    assert.equal(report.confirmed_decisions[0].queue_item_id, "Q-A");
+    assert.deepEqual(report.confirmed_decisions[0].constraints, { env: "staging" });
+
+    const compact = formatCompactRecovery(report);
+    assert.match(compact, /Process completed: Q-DONE-IDLE->sess-done/);
+    assert.match(compact, /D-PEND owner=sess-child-b req=req-b-99/);
+    assert.match(compact, /example-org\/a,item=Q-A.*constraints=\{"env":"staging"\}.*exp=2026-12-20T00:00:00\.000Z/);
+  } finally {
+    db.close();
+  }
+
+  // JSON priority sorting: P1 after P2 in file order still dispatches P1 first under 1-worker cap
+  const dir = makeTempDir(t);
+  const jsonPath = path.join(dir, "state.json");
+  writeFileSync(jsonPath, JSON.stringify({
+    project_config: { release_freeze: "off", max_parallel_workers: "1" },
+    project_queue: [
+      { id: "Q-LOW", title: "Low priority", priority: "P2", target_repo: "example-org/a", status: "queued" },
+      { id: "Q-HIGH", title: "High priority", priority: "P1", target_repo: "example-org/a", status: "queued" },
+    ],
+    project_decisions: [],
+    project_locks: [],
+  }));
+  const jsonReport = recoverJsonStateFile(jsonPath, { sessions: [], now: T1 });
+  assert.deepEqual(jsonReport.next_actions.dispatch_ready.map((d) => d.id), ["Q-HIGH"]);
+});
