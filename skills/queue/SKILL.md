@@ -58,13 +58,27 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      (avoiding duplicate launches), record upstream -> downstream `depends_on`
      edges, and verify the integrated cross-repo outcome before declaring the
      downstream item `done`.
-   - **Small-branch & audit-reuse discipline:** Once an active worker branch
-     already has a committed deliverable or >2 post-kickoff follow-up tweaks,
-     spawn a fresh next-wave child for new queued items instead of piling work
-     onto it. Conversely, for read-only audits or investigations on the same
-     topic, reuse the active audit session (or fold concrete fixes directly
-     into the implementation worker) instead of spawning a second overlapping
-     audit session with a similar name.
+   - **Small-branch, goal-dedup & audit-reuse discipline:** Before spawning any
+     new audit or fix session, check active sessions and `project_queue` by
+     topic/goal to avoid duplicates. Once an active worker branch already has a
+     committed deliverable or >2 post-kickoff follow-up tweaks, spawn a fresh
+     next-wave child for new queued items instead of piling work onto it.
+     Conversely, for read-only audits or investigations on the same topic,
+     reuse the active audit session (or fold concrete fixes directly into the
+     implementation worker) instead of spawning a second overlapping audit
+     session. Automatically mark superseded release queue items (such as Build
+     N once Build N+1 replaces it) as `cancelled` after confirming zero
+     uncommitted work remains.
+   - **Blocking defects vs. pre-existing hardening:** Separate blocking defects
+     (breaks the goal, risks data loss, or introduces a vulnerability in
+     touched code) from pre-existing environment/infrastructure hardening;
+     queue pre-existing hardening as optional `P2` follow-ups and never block a
+     targeted bug fix on provisioning new hosts, VMs, or accounts.
+   - **Release-freeze discipline:** Respect `release_freeze` in `project_config`
+     (`on`, or automatic freeze while a `P0` release item is active): hold
+     merges and heavy CI launches for lower-priority hardening or docs items
+     behind the active release cut until the release ships, keeping `<default>`
+     and shared runners clear.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for
@@ -128,7 +142,12 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        review, and `merge_policy` clear, reuse that same worker session under
        the per-repo single-writer lock to finish `pr`'s head-pinned GitHub PR
        merge in `pr` mode, or integrate and push directly in `local-main` mode,
-       rather than spawning a separate single-branch merge session).
+       rather than spawning a separate single-branch merge session). For
+       deterministic merge checks, use URL-aware confidentiality checks (so
+       public `https://` links never trip local-path regexes) and allow
+       read-only reuse of hash-verified local `.tools/` caches from the primary
+       checkout when offline or TLS-blocked, avoiding unnecessary
+       stop-and-reauthorize round-trips.
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, putting
        concrete provenance (`<repo or task ID / session>: <specific decision>`)

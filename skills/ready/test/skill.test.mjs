@@ -57,6 +57,7 @@ test("second look runs by default and READY requires it", () => {
   assert.match(skill, /\*\*READY\*\*: every applicable requirement passed with current evidence, including the second look/);
   assert.match(skill, /unrequested changes to shared behavior that existing callers rely on/);
   assert.match(skill, /Without a reviewer, reread the diff, disclose the fallback and give at most `READY WITH GAPS`/);
+  assert.match(skill, /docs-only changes and small \(<50-line\) localized bug fixes/);
 });
 
 test("shared review covers scope, contracts and bounded independent review", () => {

@@ -31,17 +31,21 @@ loaded `skill`.
 
 ## Pre-merge reviews, ratchets, and execution lanes
 
-- **Selective 1-turn review:** Review high-impact changes (public APIs,
-  schemas, auth/billing, shared assets, major UI layout/navigation, large
-  modules) against ADRs, simplicity, and surface parity; reply approved or with
-  exact `file:line` required changes.
-- **Permanent repo ratchets:** Convert recurring human-caught defects (copy,
-  tokens, parity, layout, schema, boundaries) into permanent deterministic repo
-  checks wired into an active live gate (CI, preflight, or E2E runner), beyond
-  mock-only unit tests.
+- **Selective 1-turn review (opt-in triggers, 1-revision cap):** Opt in only to
+  high-impact triggers (public APIs, schemas, auth/billing, publish/release
+  security, major UI layout/navigation, or >200 net production lines); skip
+  docs-only or small (<50-line) localized fixes when CI/preflight and `ready`
+  pass. Separate blocking defects (breaks the goal, data loss, or vulnerability
+  in touched code) from pre-existing env/infra hardening (queue as optional
+  `P2` follow-ups; never block a bug fix on new hosts, VMs, or accounts). Cap
+  review at 1 revision pass on original findings; escalate new concerns via
+  `ask_user`. Reply approved or with exact `file:line` changes.
+- **Permanent repo ratchets:** Convert recurring defects (copy, tokens, parity,
+  layout, schema, boundaries) into permanent deterministic checks wired into an
+  active live gate (CI, preflight, or E2E), beyond mock-only unit tests.
 - **Two lanes:** Handle ADRs, docs, or small surgical fixes on an isolated
-  branch verified with `ready` (`READY`); queue multi-file features, refactors,
-  or upstream cross-repo extraction waves via `queue`.
+  branch verified with `ready` (`READY`); queue multi-file work or cross-repo
+  extraction waves via `queue`.
 
 ## Safety
 

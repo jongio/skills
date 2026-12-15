@@ -91,7 +91,17 @@ stop and say which step and why.
    extra slices via `queue` for coordinated wave worktrees rather than bundling
    them into one branch. Outside the bootstrap exception, if
    `gut-check` is unavailable, stop and report the install command
-   (`npx skills add jongio/skills --skill gut-check`). After the design gate
+   (`npx skills add jongio/skills --skill gut-check`). **Lightweight fast path
+   for docs and small localized fixes:** For docs-only changes or small
+   (<50-line) localized bug fixes that touch no public API, schema, auth/release
+   boundary, or new source file, skip heavy `gut-check` and `test-doctor`
+   ceremony and run only the repo's required linters/tests plus one independent
+   review before `ready` and `pr`. **Blocking defects vs. pre-existing
+   hardening:** Separate blocking defects (breaks the goal, risks data loss, or
+   introduces a vulnerability in touched code) from pre-existing environment or
+   infrastructure hardening; queue pre-existing hardening as optional `P2`
+   follow-ups via `queue` instead of blocking a targeted fix on provisioning
+   new hosts, VMs, or accounts. After the design gate
    clears, state a short plan, expected production diff footprint (plus
    expected test footprint compared against comparable sibling code), and
    acceptance criteria in visible `assistant.message.content`. Justify or trim

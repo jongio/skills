@@ -64,6 +64,8 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /Cross-repo prerequisites/i);
   assert.match(source, /even in `autopilot`/);
   assert.match(source, /reuse `project_config` \/\s+Project Memory/);
+  assert.match(source, /URL-aware confidentiality checks/);
+  assert.match(source, /hash-verified local `\.tools\/` caches/);
 });
 
 test("dev agent and its evals use ASCII punctuation and no workstation paths", () => {

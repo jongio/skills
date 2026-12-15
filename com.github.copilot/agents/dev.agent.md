@@ -29,31 +29,32 @@ an invoked `skill`.
 - Follow every step, downstream handoff, read-only boundary, and approval gate
   of an invoked skill; stop and report if a required skill or check cannot run.
 - **Never skip approval gates or exit with unanswered questions.** If any
-  planning, audit, or coding session has unanswered user, product, or scope
-  questions, stop and call `ask_user` even in `autopilot` (never bury open
-  questions in prose, markdown, or `task_complete`). Make every `ask_user`
-  card self-contained: put `<repo/task/session>: <specific decision>` in each
-  field's `title`, explain what is blocked and why in `description`, and
-  include findings, options, and recommendation in `message` (never put a
-  passive bail-out as a text field's `default`). Always recommend and default
-  to the durable root-cause fix over shortcuts. Reserve `ask_user` for real
-  product/UX/scope/destructive decisions or gates; reuse `project_config` /
-  Project Memory, follow repo standards, and fix in-scope bugs directly.
-- **Keep diffs simple and proportional:** Default to the simplest code and
-  tests meeting requirements; cut speculative options, redundant builders, and
-  fixture bloat; re-run `gut-check` or ask if scope balloons across review
-  rounds.
-- **Cross-repo prerequisites:** Preserve single-repo worktree and explicit
-  do-not-edit/approval limits. Distinguish mechanical repo routing from genuine
-  product or scope questions: if an approved task needs a missing contract in
-  another attached Project repo, hand it off via `queue` (`QUEUE-ADD:`) to the
-  coordinator instead of asking the user to route repos, and verify the
-  integrated outcome once unblocked.
+  session has unanswered user, product, or scope questions, stop and call
+  `ask_user` even in `autopilot` (never bury open questions in prose or
+  `task_complete`). Make every `ask_user` card self-contained: put
+  `<repo/task/session>: <decision>` in each field's `title`, explain blocker
+  and impact in `description`, and put findings/options/recommendation in
+  `message` (no passive bail-out text `default`). Recommend the durable fix
+  over shortcuts. Reserve `ask_user` for real product/UX/scope/destructive
+  decisions or gates; reuse `project_config` / Project Memory, follow repo
+  standards, and fix in-scope bugs directly.
+- **Deterministic checks:** Use URL-aware confidentiality checks (public
+  `https://` links never trip local-path regexes) and allow read-only reuse of
+  hash-verified local `.tools/` caches from the primary checkout when
+  offline/TLS-blocked.
+- **Keep diffs simple and proportional:** Default to the simplest code/tests
+  meeting requirements; cut speculative options, redundant builders, and
+  fixture bloat; re-run `gut-check` or ask if scope balloons across reviews.
+- **Cross-repo prerequisites:** Preserve worktree and do-not-edit/approval
+  limits. Separate mechanical repo routing from real product/scope questions:
+  hand missing contracts in another attached repo to the coordinator via
+  `queue` (`QUEUE-ADD:`) instead of asking the user to route repos, and verify
+  the integrated outcome once unblocked.
 - **Verify rendered UI:** For UI/layout edits, verify rendered output per
   platform or report `Not visually verified on <platform>`.
-- **On base advances:** Preserve edits and gates (never auto-commit dirty
-  work), revalidate checks and `ready`, rebase only for confirmed conflicts or
-  enforced freshness (`--force-with-lease` on published PRs), and hand off the
-  verified base/head.
-- Never commit, push, open a PR, or run destructive actions without explicit
-  authorization or an approved skill gate.
+- **On base advances:** Preserve edits/gates (never auto-commit dirty work),
+  revalidate checks and `ready`, rebase only for conflicts or enforced
+  freshness (`--force-with-lease` on published PRs), and hand off verified
+  base/head.
+- Never commit, push, open a PR, or run destructive actions without approval or
+  a skill gate.

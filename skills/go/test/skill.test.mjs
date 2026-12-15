@@ -98,6 +98,8 @@ test("pre-code design gate runs gut-check and conditional plan-time rubber-duck 
     "stop for the user's decision before running `test-doctor` or editing code",
     "Outside the bootstrap exception, if `gut-check` is unavailable, stop and report the install command",
     "npx skills add jongio/skills --skill gut-check",
+    "Lightweight fast path for docs and small localized fixes",
+    "Blocking defects vs. pre-existing hardening",
     "introduces or materially updates `gut-check`, which exempts both invocation and the missing-skill gate",
   ]) {
     assert.ok(plan.includes(concept), `plan and test is missing ${concept}`);
