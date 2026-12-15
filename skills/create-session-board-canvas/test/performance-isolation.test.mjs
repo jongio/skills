@@ -1059,6 +1059,100 @@ test("stale fleet refresh from a prior viewer epoch cannot restore revoked proje
   assert.equal(finalSnap.sessions.some((s) => s.id === "reassigned-w1"), false);
 });
 
+test("pending panel C opening and closing during panel A set_scope('projects') still registers surviving panel B", async (t) => {
+  let blockThirdRefresh = false;
+  let releaseThirdRefresh = () => {};
+  let thirdRefreshStarted = () => {};
+  const thirdRefreshPromise = new Promise((r) => { thirdRefreshStarted = r; });
+
+  let scanCount = 0;
+  let releaseFirstScan = () => {};
+  let firstScanStarted = () => {};
+  const firstScanPromise = new Promise((r) => { firstScanStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "abc-scope-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      if (blockThirdRefresh) {
+        blockThirdRefresh = false;
+        thirdRefreshStarted();
+        await new Promise((r) => { releaseThirdRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "abc-scope-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: {
+      scan: async () => {
+        scanCount += 1;
+        if (scanCount === 1) {
+          firstScanStarted();
+          await new Promise((r) => { releaseFirstScan = r; });
+        }
+        return { sessions: [], stats: {} };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "abc-scope-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open A and B in default session scope.
+  const panelA = await runtime.openInstance({
+    instanceId: "panel-a",
+    input: {},
+    ctx: { sessionId: "abc-scope-host", agentId: null },
+  });
+  const panelB = await runtime.openInstance({
+    instanceId: "panel-b",
+    input: {},
+    ctx: { sessionId: "abc-scope-host", agentId: null },
+  });
+
+  // Switch A to projects (blocks in fleet discovery while activating A).
+  const actionUrlA = new URL("/action", panelA.url);
+  actionUrlA.search = new URL(panelA.url).search;
+  const switchPromise = fetch(actionUrlA, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actionName: "set_scope", input: { scope: "projects" } }),
+  });
+  await firstScanPromise;
+
+  // Start opening C (blocks in service.refresh), then close both A and C before discovery or refresh finishes.
+  blockThirdRefresh = true;
+  const openC = runtime.openInstance({
+    instanceId: "panel-c",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "abc-scope-host", agentId: null },
+  });
+  await thirdRefreshPromise;
+
+  await runtime.closeInstance("panel-a");
+  await runtime.closeInstance("panel-c");
+  releaseFirstScan();
+  releaseThirdRefresh();
+  await Promise.all([switchPromise.catch(() => {}), openC]);
+
+  // Surviving panel B must remain in projects scope with active fleet polling.
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlB = new URL("/state", panelB.url);
+  stateUrlB.search = new URL(panelB.url).search;
+  const stateB = await (await fetch(stateUrlB)).json();
+  assert.equal(stateB.activeScope, "projects");
+
+  await runtime.closeInstance("panel-b");
+  assert.equal(fleetService.isPolling(), false);
+});
+
 test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
   const home = makeTempCopilotHome(t);
   const stateRoot = join(home, "session-state");

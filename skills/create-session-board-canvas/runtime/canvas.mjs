@@ -237,8 +237,7 @@ export function createProgressCanvas(
         const viewerKey = ctx?.instanceId;
         const myScopeSeq = ++scopeTransitionSeq;
         committedScopeSeq = myScopeSeq;
-        const isSetScopeCurrent = () =>
-          committedScopeSeq === myScopeSeq && !hasNewerPendingOpen(myScopeSeq);
+        const isSetScopeCurrent = () => committedScopeSeq === myScopeSeq;
         if (input.scope === "session") {
           activeScope = "session";
           await fleetService.clearAllViewers();
@@ -249,7 +248,6 @@ export function createProgressCanvas(
           try {
             for (const panelId of [...openPanels]) {
               if (!isSetScopeCurrent() || activeScope === "session") break;
-              if (viewerKey && (!openPanels.has(viewerKey) || !trustedPanels.has(viewerKey))) break;
               if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
                 await fleetService.setViewerActive(panelId, true);
               }
@@ -258,7 +256,7 @@ export function createProgressCanvas(
             pendingViewerActivationCount -= 1;
           }
         }
-        if (!isSetScopeCurrent() || (viewerKey && !trustedPanels.has(viewerKey))) {
+        if (!isSetScopeCurrent() || openPanels.size === 0) {
           return { scope: activeScope, fleetRevision: fleetService.snapshot()?.revision ?? 0 };
         }
         const snapshot = composeSnapshot(operatorDomainId);
@@ -462,12 +460,13 @@ export function createProgressCanvas(
       }
       if (instanceId) openPanels.add(instanceId);
       const requested = input?.scope;
+      const isCommittedCurrent = () => myScopeSeq === null || committedScopeSeq === myScopeSeq;
       if (requested === "fleet" || requested === "projects" || requested === "inbox") {
         activeScope = requested === "inbox" ? "inbox" : "projects";
         pendingViewerActivationCount += 1;
         try {
           for (const panelId of [...openPanels]) {
-            if (!isTransitionCurrent() || activeScope === "session") return false;
+            if (!isCommittedCurrent() || activeScope === "session") return false;
             if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
               await fleetService.setViewerActive(panelId, true);
             }
@@ -475,12 +474,12 @@ export function createProgressCanvas(
         } finally {
           pendingViewerActivationCount -= 1;
         }
-        return isTransitionCurrent();
+        return isCurrent() && isCommittedCurrent();
       }
       const hadFleetScope = activeScope !== "session" || fleetService.isPolling();
       activeScope = "session";
       await fleetService.clearAllViewers();
-      return isTransitionCurrent() ? hadFleetScope : false;
+      return isCurrent() && isCommittedCurrent() ? hadFleetScope : false;
     },
     onCloseInstance: async (instanceId, { canMutatePanel = () => true } = {}) => {
       if (instanceId && canMutatePanel()) {
