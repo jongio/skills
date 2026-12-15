@@ -39,40 +39,30 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      (opt-in for early personal repos: isolated worktrees + `ready` == `READY`
      + Completion Challenge + read-only `git merge-tree`, then single-writer
      local merge without GitHub PRs). Never infer `local-main` silently.
-   - **`issue_tracking`** (separate from `delivery_mode`): `off` (default: do
-     not create GitHub issues automatically) or `auto` (deduplicate against
-     open issues in each item's `target_repo`, create and manage a tracked
-     issue when none exists, store `owner/repo#N` in `project_queue.issue_ref`,
-     auto-link PRs with `Fixes #N` or `Relates to` in `pr` mode, and close or
-     update the issue with the verified pushed `<default>` commit SHA in
-     `local-main` mode). Because `issue_tracking` is independent of
-     `delivery_mode`, teams can use PRs + Issues, `local-main` + Issues, PRs
-     without auto-created Issues, or `local-main` without Issues (and optional
-     per-repo overrides in `issue_tracking_repos_json`).
+   - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or
+     `auto` (deduplicate open issues in `target_repo`, create one if missing,
+     save `owner/repo#N` in `project_queue.issue_ref`, auto-link PRs with
+     `Fixes #N` / `Relates to`, or close/update with the pushed `<default>`
+     commit SHA in `local-main`; optional per-repo overrides in
+     `issue_tracking_repos_json`).
    - **`local_push_policy`** (only for `local-main`): `ask` (default) or
      `auto-push`.
-   - **`merge_policy`**: `ask` (default: call `ask_user` with merge/hold/review
-     options once a branch reaches `ready_to_merge`; note that an open
-     `ask_user` blocks coordinator notifications until answered, so prefer
-     `auto` for unattended multi-worker projects) or `auto` (explicit opt-in
-     once all gates pass with zero gaps or holds).
+   - **`merge_policy`**: `ask` (default: call `ask_user` on `ready_to_merge`;
+     note open `ask_user` blocks notifications, so prefer `auto` for unattended
+     multi-worker projects) or `auto` (explicit opt-in once all gates pass).
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
      `worker_agent` (`"jongio-skills:dev"` in Copilot) in `project_config` and
-     pass `kickoff.agent` whenever `create_session`'s live schema declares it.
-     When the host's spawn schema omits `kickoff.agent` (for example Persistent
-     Projects or Codex), begin every coding `kickoff.prompt` by explicitly
-     instructing the worker to invoke the matching workflow skill first (`go`
-     with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`, etc.).
-   - **`max_parallel_workers`**: default `auto` (health-gated: scale
-     non-overlapping workers up as long as the machine stays healthy - e.g.
-     comfortable free RAM >= 20% or >= 4 GB, CPU below saturation, and ample
-     free disk space on the worktree drive; pause extra launches under resource
-     pressure without killing running workers) or an explicit integer cap (such
-     as `2`, `4`, or `8`). Make updating it one step at any time: accept direct
-     requests (such as `"set max_parallel_workers to auto"` or `"bump workers
-     to 8"`) by updating `project_config` in place and immediately draining
-     ready non-overlapping work without requiring a full re-interview.
+     pass `kickoff.agent` when `create_session`'s schema declares it. When the
+     schema omits `kickoff.agent`, start `kickoff.prompt` by instructing the
+     worker to invoke the matching workflow skill first (`go` with confirmed
+     `delivery_mode`, `test-doctor`, `secops-doctor`, etc.).
+   - **`max_parallel_workers`**: default `auto` (health-gated: scale up while
+     host RAM >= 20% or >= 4 GB, CPU below saturation, and ample disk remain;
+     back off new launches under pressure without killing active workers) or an
+     explicit integer cap (`2`, `4`, `8`). Allow one-step inline updates
+     (`"set max_parallel_workers to auto"` / `"bump workers to 8"`) in place
+     and drain ready work immediately.
    - **`model_routing`** (optional): inspect live models, reasoning efforts,
      and context tiers (`context_tier`: `default` vs. `long_context`) from the
      host spawn schema (never hardcode model IDs) and store structured role
@@ -209,7 +199,19 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        mode, genuine user/product/UX/scope decisions, or unanswered product
        questions in child handoffs/plans, even in `autopilot`, and
        recommend/default to the right, durable fix (even if it takes longer)
-       instead of the shortest or least-conflict shortcut. Distinguish internal
+       instead of the shortest or least-conflict shortcut. **Make every
+       `ask_user` card self-contained in the field itself:** Copilot App's
+       pinned prompt card renders each field's `title`, `description`, and
+       choices/`default` without always showing `ask_user.message`, so always
+       include `<repo or task ID / session>: <specific decision>` in every
+       field's `title` (never a vague bare title like `"Approved config path"`
+       or `"Action"`) and state what is blocked, why it is needed, and the
+       impact of each choice in `description` (as well as `message` for CLI
+       relays). Never set `default` to a passive bail-out string on a freeform
+       text field (the UI renders `default` as `(Recommended)`), and always
+       check `project_config` and prior Project session history
+       (`session_store_sql`) before asking the user for a non-secret path or
+       setting already confirmed earlier in the Project. Distinguish internal
        workflow routing from genuine user decisions: when a child pauses on
        `ask_user` solely for an operational routing choice within coordinator
        authority (such as fixing a confirmed regression in a merge session vs.
@@ -255,27 +257,19 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        instant a blocking branch merges, and proactively pull or propose next
        ready items from discovered structured repo backlogs or triaged open
        issues when `project_queue` runs low.
-     - **Assertive auto-archiving (strict 3-part gate):** Archive a child
-       session via `archive_session` **only** when all three hold: (1) all code
-       and assets are verified merged to `<default>` (and pushed when required)
-       with clean `git status` (or the session was strictly read-only with zero
+     - **Assertive auto-archiving (strict 3-part gate):** Call `archive_session`
+       **only** when (1) all code/assets are merged to `<default>` (and pushed
+       when required) with clean `git status` (or strictly read-only with zero
        edits), (2) zero open work, unhanded-off deliverables, or unacted-on
-       findings/recommendations remain on that session, and (3) zero remaining
-       questions, open concerns, or attached automations exist. Whenever all
-       three hold for a merged worktree, immediately call `archive_session` in
-       the same turn as marking work `done` (and sweep verified-done stragglers
-       in `get_sessions_status`). **Do not auto-archive read-only audit,
-       review, planning, or research chats that returned actionable findings,
-       recommendations, or options:** publish/summarize the report, prompt the
-       user via `ask_user` (batching multi-repo audit findings once the batch
-       finishes), and keep those sessions open until the user reviews or
-       dispositions the findings (archive a read-only audit/plan/research chat
-       automatically only when it found zero actionable issues or after the
-       user explicitly dispositions its findings or asks to archive it). If any
-       check fails or is uncertain, retain the session. Before final handoff or
-       archiving, stop any worktree-local background build daemons or preview
-       servers started by that session so archived worktrees never leak RAM or
-       file locks.
+       findings remain, and (3) zero open questions, concerns, or attached
+       automations exist. Immediately archive merged worktrees when marking
+       work `done` (and sweep verified-done stragglers). **Do not auto-archive
+       read-only audit, review, planning, or research chats that returned
+       actionable findings, recommendations, or options:** publish/summarize
+       the report, prompt via `ask_user` (batching multi-repo audits), and keep
+       them open until dispositioned (auto-archive read-only chats only on zero
+       findings or after explicit disposition). Stop worktree-local background
+       build daemons or preview servers before handoff or archiving.
    - Reconcile managed automations idempotently using persisted IDs
      (`manager_automation_id`, `architect_session_id`,
      `architect_automation_id`): reuse or update via `save_session_automation`

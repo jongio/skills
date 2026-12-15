@@ -136,6 +136,7 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   assert.match(exit, /one line per workflow step with its outcome/);
   assert.match(exit, /report "not published" with the reason/);
   assert.match(skill, /Never finish with unanswered questions/i);
+  assert.match(skill, /in every field's `title`/);
   assert.match(skill, /even in `autopilot`/);
 });
 

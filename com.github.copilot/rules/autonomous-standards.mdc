@@ -1,5 +1,5 @@
 ---
-description: Repo standards, simplicity, dev spawns, Project coordination, UI checks, and gated archiving
+description: Repo standards, simplicity, dev spawns, Project coordination, UI checks, and archiving
 alwaysApply: true
 ---
 
@@ -19,9 +19,9 @@ Apply to matching work; keep plain questions simple.
   task (never `/queue` inline); before idle/`ask_user`, drain ready merges,
   unblock deps, resume idle workers, and launch ready queue (FIFO); keep
   branches small; pre-check via `merge-tree` and reuse workers for 1-branch
-  merges (CI checks before atomic push); notify workers on base advance; honor
-  `merge_policy`; always use `ask_user` for decisions/open questions even in
-  `autopilot`, defaulting to durable fixes; stay silent on no-op sweeps.
+  merges (CI before atomic push); notify on base advance; honor `merge_policy`;
+  always use `ask_user` even in `autopilot` (put repo/task context in field
+  `title`+`description`, default to durable fixes); stay silent on no-op sweeps.
 - **Verify rendered UI:** Run design/copy checks and inspect rendered UI per
   platform; disclose gaps.
 - **Auto-archive done children:** `archive_session` merged worktrees and clean

@@ -70,6 +70,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "accepted_unverified_ui_platforms_json",
     "drop the faulty branch back to its worker",
     "answer_session_input",
+    "in each field's `title`",
     "even in `autopilot`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

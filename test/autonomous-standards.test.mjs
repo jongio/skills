@@ -25,6 +25,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /drain ready merges/);
   assert.match(rule, /merge_policy/);
   assert.match(rule, /always use `ask_user`/);
+  assert.match(rule, /field\s+`title`\+`description`/);
   assert.match(rule, /stay silent on no-op/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);

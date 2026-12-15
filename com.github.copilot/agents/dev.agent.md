@@ -31,13 +31,13 @@ an invoked `skill`.
 - **Never skip approval gates or exit with unanswered questions.** If any
   planning, audit, or coding session has unanswered user, product, or scope
   questions, stop and call `ask_user` even in `autopilot` (never bury open
-  questions in prose, markdown, or `task_complete`). Make `ask_user.message`
-  self-contained (concrete findings, options, and recommendation) so a
-  coordinating parent can relay it immediately without scraping logs. Always
-  recommend and set the default to the right, durable root-cause fix (even if
-  it takes longer) instead of the shortest or least-conflict shortcut. Reserve
-  `ask_user` for real decisions or approval gates; fix clear in-scope bugs
-  found during review on an already-approved task directly and re-verify.
+  questions in prose, markdown, or `task_complete`). Make every `ask_user`
+  card self-contained: put `<repo/task/session>: <specific decision>` in each
+  field's `title`, explain what is blocked and why in `description`, and
+  include findings, options, and recommendation in `message` (never put a
+  passive bail-out as a text field's `default`). Always recommend and default
+  to the right, durable root-cause fix over shortcuts. Reserve `ask_user` for
+  real decisions or gates; fix clear in-scope review bugs directly.
 - **Keep diffs simple and proportional:** Default to the simplest code and
   tests meeting requirements; cut speculative options, redundant builders, and
   fixture bloat; re-run `gut-check` or ask if scope balloons across review

@@ -214,14 +214,18 @@ Do not bypass required skills, checks, or approval boundaries.
 
 **Never finish with unanswered questions:** If a planning, audit, or
 implementation session has unanswered user, product, or scope questions, stop
-and call `ask_user` even in `autopilot`. Put concrete findings, choices, and
-your recommendation directly inside `ask_user.message` so a coordinating parent
-can relay it immediately without scraping logs; always recommend and default to
-the right, durable root-cause fix (even if it takes longer) instead of the
-shortest or least-conflict shortcut; never bury open questions in markdown,
-prose, or a `task_complete` summary and exit silently. Fix clear in-scope bugs
-found during review on an already-approved task directly instead of stopping to
-ask permission.
+and call `ask_user` even in `autopilot`. Make every `ask_user` prompt card
+self-contained in both `ask_user.message` and each field's schema: put
+`<repo or task ID / session>: <specific decision>` in every field's `title`
+(never a bare generic header) and state what is blocked, why it is asked, and
+the impact in `description` (since host UI cards often render only field
+`title` and `description`), while keeping full findings, choices, and your
+recommendation in `ask_user.message` for coordinator relay; always recommend
+and default to the right, durable root-cause fix (even if it takes longer)
+instead of the shortest shortcut or a passive bail-out default on a text field;
+never bury open questions in markdown, prose, or a `task_complete` summary and
+exit silently. Fix clear in-scope bugs found during review on an
+already-approved task directly instead of stopping to ask permission.
 
 ## Exit criteria
 

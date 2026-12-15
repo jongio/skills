@@ -131,9 +131,13 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        rather than spawning a separate single-branch merge session).
      - Every worker must stop and call `ask_user` (or host prompt) if it hits
        unanswered user/product/scope questions even in `autopilot`, putting
-       findings, options, and recommendations directly inside
-       `ask_user.message` so the coordinator can relay via
-       `relay_session_input` immediately without scraping logs (fix clear
+       concrete provenance (`<repo or task ID / session>: <specific decision>`)
+       in each field's `title`, what is blocked and why in each field's
+       `description`, and full findings, options, and recommendations in
+       `ask_user.message` (never setting `default` on a text field to a passive
+       bail-out that the UI labels `(Recommended)`) so the pinned prompt card
+       is immediately clear on its own and the coordinator can relay via
+       `relay_session_input` without scraping logs (fix clear
        in-scope review bugs on already-approved tasks directly instead of
        stopping to ask, and during batch merges either fix localized confirmed
        defects directly or drop the faulty branch back to its worker without
