@@ -395,7 +395,7 @@ async function auditLayout(page, label) {
     }
 
     // 3. Visible interactive controls must stay within viewport and avoid unintentional clipping
-    const controls = [...document.querySelectorAll("button, a[href], summary, input, select")].filter(isVisible);
+    const controls = [...document.querySelectorAll("button, a[href], summary, input, select, textarea")].filter(isVisible);
     for (const ctrl of controls) {
       const r = ctrl.getBoundingClientRect();
       let scrollAncestor = null;
@@ -455,6 +455,25 @@ async function auditLayout(page, label) {
       }
       if ((cs.overflowY === "hidden" || cs.overflowY === "clip") && el.scrollHeight > el.clientHeight + 2) {
         issues.push(`${viewLabel}: text clipped vertically ${describe(el)} (scrollHeight=${el.scrollHeight} > clientHeight=${el.clientHeight})`);
+      }
+      const r = el.getBoundingClientRect();
+      let parent = el.parentElement;
+      while (parent && parent !== document.documentElement) {
+        const ps = getComputedStyle(parent);
+        const clipsX = ps.overflowX === "hidden" || ps.overflowX === "clip";
+        const clipsY = ps.overflowY === "hidden" || ps.overflowY === "clip";
+        if (clipsX || clipsY) {
+          const pr = parent.getBoundingClientRect();
+          if (!allowsEllipsis && clipsX && (r.left < pr.left - 2 || r.right > pr.right + 2)) {
+            issues.push(`${viewLabel}: text horizontally clipped by ${describe(parent)} -> ${describe(el)}`);
+            break;
+          }
+          if (clipsY && (r.top < pr.top - 2 || r.bottom > pr.bottom + 2)) {
+            issues.push(`${viewLabel}: text vertically clipped by ${describe(parent)} -> ${describe(el)}`);
+            break;
+          }
+        }
+        parent = parent.parentElement;
       }
     }
 
@@ -531,7 +550,7 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
           velocitySvg: document.querySelectorAll(".ov-vel-svg").length,
           cadences: document.querySelectorAll(".ov-cadence-row").length,
           settings: document.querySelectorAll(".ov-setting-cell").length,
-          errorNotices: document.querySelectorAll(".ck-notice-danger, .error-banner").length,
+          errorNotices: document.querySelectorAll(".ck-callout.ck-error, .error-notice").length,
         }));
         assert.ok(overviewStats.kpis >= 4, `${vp.name}/overview: expected >=4 KPI cards, got ${overviewStats.kpis}`);
         assert.ok(overviewStats.releases >= 1, `${vp.name}/overview: expected populated release tracks`);
@@ -596,6 +615,15 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
       title.style.cssText = "width: 24px; white-space: nowrap; overflow: hidden; text-overflow: clip;";
     }
 
+    const clipHost = document.createElement("div");
+    clipHost.id = "ratchet-ancestor-clip";
+    clipHost.style.cssText = "width: 40px; overflow: hidden;";
+    const clippedHeading = document.createElement("h3");
+    clippedHeading.textContent = "Heading intentionally clipped by narrow ancestor";
+    clippedHeading.style.cssText = "width: 200px; white-space: nowrap;";
+    clipHost.appendChild(clippedHeading);
+    document.body.appendChild(clipHost);
+
     return { origMargin, origSegMargin, origTitleStyle };
   });
   const syntheticAudit = await auditLayout(page, "negative-control");
@@ -619,9 +647,14 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
     syntheticAudit.issues.some((msg) => msg.includes("text clipped horizontally")),
     `Expected clipped text detection, got: ${syntheticAudit.issues.join(" | ")}`,
   );
+  assert.ok(
+    syntheticAudit.issues.some((msg) => msg.includes("text horizontally clipped by")),
+    `Expected ancestor-clipped text detection, got: ${syntheticAudit.issues.join(" | ")}`,
+  );
   await page.evaluate(({ origMargin, origSegMargin, origTitleStyle }) => {
     document.getElementById("ratchet-negative-control")?.remove();
     document.getElementById("ratchet-clipped-btn")?.remove();
+    document.getElementById("ratchet-ancestor-clip")?.remove();
     const tabs = [...document.querySelectorAll(".scope-nav .scope-tab")];
     if (tabs[1]) tabs[1].style.marginLeft = origMargin;
     const segBtns = [...document.querySelectorAll(".ov-segmented button")];
