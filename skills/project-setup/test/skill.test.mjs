@@ -117,8 +117,10 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "git worktree prune",
     '--reason "not planned"',
     "spawned without `notify_on_idle`",
+    "pass the coordinator session ID and require `send_session_message` for findings, errors, or needed decisions",
     "including read-only research, audit, and triage sessions",
     "Never block a single-owner coordinator on `relay_session_input`",
+    "no independent in-flight workers, active merge locks, `ready_to_merge` branches, or autonomous sweeps need service",
     "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

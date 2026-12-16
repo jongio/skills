@@ -101,9 +101,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        workers to audit live child diffs/overlap silently, zero noise).
      - `architect_automation`: default `off` (opt-in dedicated `architect`
        child spawned without `notify_on_idle` so unchanged-OID sweeps cause
-       zero coordinator wakeups; it compares the selected target ref's OID
-       against the last successfully swept target ref OID, short-circuits
-       silently when unchanged, and saves the new OID only after completing).
+       zero coordinator wakeups; pass the coordinator session ID and require
+       `send_session_message` for findings, errors, or needed decisions in its
+       kickoff/schedule prompt while keeping clean sweeps silent; it compares
+       the selected target ref's OID against the last successfully swept target
+       ref OID, short-circuits silently when unchanged, and saves the new OID
+       only after completing).
      - `session_board`: `on-request` (default) or `auto`; open with explicit
        `input: { scope: "fleet" }` reading `project_queue` directly.
 
@@ -237,7 +240,9 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        in the child session): post a concise notice with the child's session
        link and needed decision, then return to idle so merges and sweeps keep
        draining; in Persistent Projects, call `relay_session_input` only when
-       no active merge locks or `ready_to_merge` branches are waiting.
+       no independent in-flight workers, active merge locks, `ready_to_merge`
+       branches, or autonomous sweeps need service (otherwise post the
+       child-link notice and return to idle).
      - **Assertive backlog & continuous queue draining:** On every completion,
        merge, error, cancellation, `QUEUE-ADD`, or `manager_sweep` before idle:
        (1) promote `blocked` items whose `depends_on` are `done`/`cancelled` to

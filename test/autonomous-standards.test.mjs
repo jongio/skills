@@ -34,9 +34,9 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /only `idle`, verified-merged/);
   assert.match(rule, /keep\s+audits\/plans with findings open/);
   assert.match(rule, /no open work\/questions\/schedules/);
-  assert.match(rule, /omit on scheduled\s+`architect`/);
+  assert.match(rule, /omit on scheduled\s+`architect`;\s+require `send_session_message` for findings\/errors/);
   assert.match(rule, /`delivery_mode`\/handoff\s+rules on all kickoffs/);
-  assert.match(rule, /never\s+block\s+on\s+`relay_session_input` in single-owner coordinators/);
+  assert.match(rule, /never\s+block\s+on\s+`relay_session_input` in single-owner coordinators or while workers\/sweeps\s+run/);
 });
 
 test("canonical global rule loader exposes autonomous-standards cleanly", () => {

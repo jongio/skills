@@ -97,6 +97,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     '--reason "not planned"',
     "including read-only research, audit, and triage sessions",
     "never blocks a single-owner coordinator on `relay_session_input`",
+    "no independent in-flight workers, active merge locks, `ready_to_merge` items, or autonomous sweeps need service",
     "Never call `create_session` to spawn an uncoordinated grandchild worktree",
     "delivery-mode drift",
   ]) {

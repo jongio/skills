@@ -205,8 +205,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `relay_session_input`, and never blocks a single-owner coordinator on
        `relay_session_input` (post a concise notice with the child's session
        link so merges and sweeps keep draining; use `relay_session_input` only
-       in Persistent Projects when no active merge locks or `ready_to_merge`
-       items are waiting).
+       in Persistent Projects when no independent in-flight workers, active
+       merge locks, `ready_to_merge` items, or autonomous sweeps need service,
+       otherwise post the child-link notice and return to idle).
    - **Child session:** Never call `create_session` to spawn an uncoordinated
      grandchild worktree or violate explicit do-not-edit/approval boundaries.
      If the user approves implementation directly inside a coordinated
