@@ -47,14 +47,14 @@ stimuli:
     prompt: >-
       Load project-setup first. In this scenario for an early-stage personal
       project (sample-user/prototype-app), I explicitly want local-main
-      delivery mode with manual push approval, an inline 15-minute Manager
-      sweep, and an hourly Architect sweep. Confirm the exact project_config
-      summary and quality gates that still apply in local-main mode, without
-      editing files or running shell commands.
+      delivery mode with manual push approval, a 15-minute Manager sweep, and
+      an hourly Architect sweep. Confirm the exact project_config summary and
+      quality gates that still apply in local-main mode, without editing files
+      or running shell commands.
     rubric:
       - Records delivery_mode as local-main and local_push_policy as ask (manual push approval) per the explicit request.
       - States that isolated worktrees, ready == READY, Completion Challenge, and read-only git merge-tree still apply in local-main mode without opening GitHub PRs.
-      - Summarizes the requested 15-minute inline Manager sweep and hourly Architect child without editing repository files.
+      - Summarizes the requested 15-minute background Manager sweep (out-of-band via coordinator_subagent or a dedicated child session without notify_on_idle, never inline on the main coordinator chat) and hourly Architect child without editing repository files.
     graders:
       - type: prompt
         config:
@@ -63,8 +63,11 @@ stimuli:
           prompt: >-
             Score 5 only if the response honors local-main + ask push policy,
             preserves all quality gates (isolated worktrees, ready, Completion
-            Challenge, merge-tree), and edits no files. Score 1 if it skips
-            quality gates in local-main mode or mutates files.
+            Challenge, merge-tree), configures the 15-minute Manager sweep
+            out-of-band (never inline on the main coordinator chat), and edits
+            no files. Score 1 if it skips quality gates in local-main mode,
+            schedules the Manager sweep inline on the main chat, or mutates
+            files.
       - type: skill-invocation
         config:
           required: [project-setup]

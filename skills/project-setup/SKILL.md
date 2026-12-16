@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Project Setup
@@ -21,27 +21,26 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
 ## Workflow
 
 1. **Inspect existing state and standards.**
-   - Read `project_config` and `project_queue` (session SQLite in Copilot;
-     untracked `<git-common-dir>/project-state.json` on CLI/Codex).
+   - Read `project_config` and `project_queue` (Copilot SQLite or untracked
+     `<git-common-dir>/project-state.json`).
    - With `list_repositories`, `list_sessions_and_chats`, and
-     `get_session_automation`, detect local repos and existing coordinators for
-     the same repo; ask to consolidate overlaps first.
+     `get_session_automation`, detect local repos and duplicate coordinators;
+     ask to consolidate first.
    - Discover target repos, default branch, standards (`AGENTS.md`,
      `CLAUDE.md`, ADRs, preflight/audit scripts, CI), and each UI platform's
      live rendered test harness; disclose any platform with no live runner.
 
 2. **Confirm settings in one concise prompt (`ask_user` or host prompt).**
-   Ask only what the user has not already specified:
+   Ask only unset values:
    - **`repos_json`**, **`code_root`**, & **`worktree_root`**: ask target repos
-     and checkout paths (pre-populated from cwd and `list_repositories`;
-     register local paths via `add_repository` when needed) plus
-     `worktree_root` (host-managed in Copilot App or `<worktree-root>` on
-     CLI/Codex). Save `[{"repo","local_path","default_branch","project_id"}]`
-     in `repos_json`.
-   - **`delivery_mode`**: `pr` (default for shared/org repos) or `local-main`
-     (opt-in for personal repos: isolated worktrees + `ready` == `READY` +
-     Completion Challenge + `git merge-tree`, then single-writer local merge).
-     Never infer `local-main` silently.
+     and checkout paths (from cwd/`list_repositories`; register via
+     `add_repository` if needed) plus `worktree_root` (host-managed or
+     `<worktree-root>`). Save
+     `[{"repo","local_path","default_branch","project_id"}]` in `repos_json`.
+   - **`delivery_mode`**: `pr` (shared/org default) or `local-main` (opt-in
+     personal: isolated worktrees, `ready` == `READY`, Completion Challenge,
+     `git merge-tree`, single-writer local merge). Never infer `local-main`
+     silently.
    - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or
      `auto` (deduplicate/create open issues in `target_repo`, save
      `owner/repo#N` in `project_queue.issue_ref`, link PRs or close/update with
@@ -81,9 +80,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      `kickoff.agent` when declared. When the schema omits `kickoff.agent`,
      instruct at the top of `kickoff.prompt` to invoke the matching skill first
      (`go` with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
-   - **`max_parallel_workers`**: default `auto` (health-gated: scale while RAM
-     >= 20% or 4 GB, CPU < saturation, and disk remain; back off without
-     killing workers) or an explicit integer (`2`, `4`, `8`).
+   - **`max_parallel_workers`**: default `auto` (health-gated by RAM/CPU/disk;
+     back off without killing workers) or integer (`2`, `4`, `8`).
    - **`model_routing`** (optional): inspect live models, `reasoning_effort`,
      and `context_tier` from the spawn schema; prompt explicitly for `model`,
      `reasoning_effort` (filtered to the chosen model's supported levels from
@@ -101,10 +99,13 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      per worker (`ask` default).
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
-       event wakeups; timed sweeps opt-in 15-45m, recommended for 3+ parallel
-       workers to run read-only live child diff/overlap and
-       [velocity audit](references/velocity-audit.md) checks silently, zero
-       noise).
+       event wakeups; opt-in 15-45m for 3+ parallel workers to run live child
+       diff/overlap and [velocity audit](references/velocity-audit.md) checks,
+       zero noise). Never schedule `manager_sweep` inline (`inline: true` or
+       directly on the main coordinator): run via
+       `execution: "coordinator_subagent"` (or a dedicated child without
+       `notify_on_idle`), messaging the coordinator via `send_session_message`
+       only on findings/actions.
      - `architect_automation`: prompt with explicit cadence choices `off`
        (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`
        (opt-in dedicated `architect` child spawned without `notify_on_idle` so
@@ -287,8 +288,9 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        options:** summarize, call `ask_user`, and keep open until dispositioned.
        Stop worktree-local background build daemons before handoff/archiving.
    - Reconcile automations via persisted IDs (`manager_automation_id`,
-     `architect_session_id`, `architect_automation_id`) with
-     `save_session_automation` (`clear: true` when `off`; disclose unavailable
+     `manager_session_id`, `architect_session_id`, `architect_automation_id`)
+     with `save_session_automation` (`clear: true` when `off`; migrate legacy
+     inline `manager_sweep` off the main session; disclose unavailable
      features on CLI/Codex). Ask before editing tracked repo files.
 
 4. **Print a compact config summary** (repos, `worktree_root`, modes/policies,

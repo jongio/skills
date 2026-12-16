@@ -185,6 +185,37 @@ test("evals cover PR default setup, local-main personal setup, re-run preservati
   }
 });
 
+test("manager_sweep runs out-of-band and forbids inline main-chat scheduling", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Never schedule `manager_sweep` inline (`inline: true` or directly on the main coordinator)",
+    'execution: "coordinator_subagent"',
+    "dedicated child without `notify_on_idle`",
+    "messaging the coordinator via `send_session_message` only on findings/actions",
+    "`manager_session_id`",
+    "migrate legacy inline `manager_sweep` off the main session",
+  ]) {
+    assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing background manager_sweep contract: ${phrase}`);
+  }
+
+  for (const phrase of [
+    'execution: "coordinator_subagent"',
+    "dedicated child session without `notify_on_idle`",
+    "never `inline: true` on the main coordinator chat",
+  ]) {
+    assert.ok(normalizedReadme.includes(phrase), `README.md missing background manager_sweep note: ${phrase}`);
+  }
+
+  assert.doesNotMatch(
+    evalSpec,
+    /inline 15-minute Manager sweep|15-minute inline Manager sweep/i,
+    "eval.yaml must not request an inline Manager sweep on the main chat",
+  );
+  assert.match(evalSpec, /coordinator_subagent/, "eval.yaml must cover out-of-band Manager sweep execution");
+});
+
 test("execution velocity and bottleneck audit covers signals, ask_user proposals, and measurable switch timestamps", async () => {
   const normalizedSkill = skill.replace(/\s+/g, " ");
   const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");

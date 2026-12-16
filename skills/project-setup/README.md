@@ -20,7 +20,9 @@ and local multi-session workspaces.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups; opt-in 15-45m to audit live child
   worktree diffs, root-cause overlaps, and execution velocity/bottlenecks
-  silently alongside event-driven consolidation) and a dedicated `architect`
+  silently out-of-band via `execution: "coordinator_subagent"` on Persistent
+  Projects or a dedicated child session without `notify_on_idle`, never
+  `inline: true` on the main coordinator chat) and a dedicated `architect`
   automation child (`off`, `1h` hourly, `daily`, or `weekly`) via
   `save_session_automation`.
 - Supports read-only execution velocity and bottleneck audits
