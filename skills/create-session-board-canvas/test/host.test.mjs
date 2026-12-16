@@ -673,9 +673,41 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     tracker.resolveOpenContext({ sessionId: "s1", instanceId: "panel-1", agentId: "explicit-sub" }, "s1"),
     { sessionId: "s1", instanceId: "panel-1", agentId: "explicit-sub" },
   );
-  // Observed open_canvas missing invocation.agentId fails closed across TTL and unmatched callbacks until completion.
+  // Real Copilot SDK root/primary hook omits input.agentId and passes only { sessionId } in invocation -> primary (agentId: null).
   tracker.observePreToolUse(
-    { toolCallId: "tc-unattr-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "unattr-panel" } },
+    { sessionId: "s1", toolCallId: "tc-sdk-root", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sdk-root-panel" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sdk-root-panel" }, "s1"),
+    { sessionId: "s1", instanceId: "sdk-root-panel", agentId: null },
+  );
+  tracker.observePostToolUse(
+    { sessionId: "s1", toolCallId: "tc-sdk-root", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sdk-root-panel" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+
+  // Real Copilot SDK subagent hook passes agentId on input (not invocation) -> restricted to that subagent.
+  tracker.observePreToolUse(
+    { sessionId: "s1", agentId: "sdk-sub-7", toolCallId: "tc-sdk-sub", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sdk-sub-panel" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+  assert.deepEqual(
+    tracker.resolveOpenContext({ sessionId: "s1", instanceId: "sdk-sub-panel" }, "s1"),
+    { sessionId: "s1", instanceId: "sdk-sub-panel", agentId: "sdk-sub-7" },
+  );
+  tracker.observePostToolUse(
+    { sessionId: "s1", agentId: "sdk-sub-7", toolCallId: "tc-sdk-sub", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "sdk-sub-panel" } },
+    { sessionId: "s1" },
+    "s1",
+  );
+
+  // Unattributed subagent open (parentAgentId or child sessionId without agentId) fails closed across TTL and unmatched callbacks until completion.
+  tracker.observePreToolUse(
+    { sessionId: "child-s2", parentAgentId: "primary", toolCallId: "tc-unattr-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "unattr-panel" } },
     { sessionId: "s1" },
     "s1",
   );
@@ -689,7 +721,7 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     false,
   );
   tracker.observePostToolUse(
-    { toolCallId: "tc-unattr-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "unattr-panel" } },
+    { sessionId: "child-s2", parentAgentId: "primary", toolCallId: "tc-unattr-1", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "unattr-panel" } },
     { sessionId: "s1" },
     "s1",
   );
@@ -777,19 +809,19 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
 
   // Late postToolUse for an already-cleared toolCallId must not delete a newer unattributed open on the same panel.
   tracker.observePreToolUse(
-    { toolCallId: "tc-old", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "child-old", parentAgentId: "primary", toolCallId: "tc-old", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
     { sessionId: "s1" },
     "s1",
   );
   tracker.observeEvent({ type: "abort" });
   time += 30001;
   tracker.observePreToolUse(
-    { toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "child-new", parentAgentId: "primary", toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
     { sessionId: "s1" },
     "s1",
   );
   tracker.observePostToolUse(
-    { toolCallId: "tc-old", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "child-old", parentAgentId: "primary", toolCallId: "tc-old", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
     { sessionId: "s1" },
     "s1",
   );
@@ -799,7 +831,7 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     "stale toolCallId completion must not clear newer unattributed open or grant primary attribution",
   );
   tracker.observePostToolUse(
-    { toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
+    { sessionId: "child-new", parentAgentId: "primary", toolCallId: "tc-new", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-race" } },
     { sessionId: "s1" },
     "s1",
   );

@@ -57,13 +57,36 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
       : "__default__";
   }
 
+  function resolveHookAgentId(input, invocation, sessionId) {
+    // Copilot SDK BaseHookInput supplies agentId on input (absent for root/primary hooks);
+    // invocation only carries { sessionId } on real hosts (optional invocation.agentId supported for shims).
+    const rawAgentId =
+      (typeof input?.agentId === "string" && input.agentId) ||
+      (typeof invocation?.agentId === "string" && invocation.agentId) ||
+      null;
+    if (rawAgentId) return rawAgentId;
+    if (
+      (typeof input?.parentAgentId === "string" && input.parentAgentId) ||
+      (typeof input?.sessionId === "string" && input.sessionId && input.sessionId !== sessionId)
+    ) {
+      return UNATTRIBUTED;
+    }
+    if (
+      (input && Object.hasOwn(input, "agentId") && input.agentId !== null && input.agentId !== undefined) ||
+      (invocation && Object.hasOwn(invocation, "agentId") && invocation.agentId !== null && invocation.agentId !== undefined)
+    ) {
+      return UNATTRIBUTED;
+    }
+    return null;
+  }
+
   return {
     observePreToolUse(input, invocation, sessionId) {
       if (!input || !invocation || invocation.sessionId !== sessionId) return;
       if (input.toolName !== "open_canvas" || input.toolArgs?.canvasId !== "session-progress") return;
       prune();
       const key = instanceKey(input);
-      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
+      const agentId = resolveHookAgentId(input, invocation, sessionId);
       const toolCallId =
         (typeof input.toolCallId === "string" && input.toolCallId) ||
         (typeof invocation.toolCallId === "string" && invocation.toolCallId) ||
@@ -85,7 +108,7 @@ export function createCanvasOpenerTracker({ now = Date.now, ttlMs = 30000 } = {}
         restrictedTombstones.delete(callKey);
         return;
       }
-      const agentId = Object.hasOwn(invocation, "agentId") ? (invocation.agentId ?? null) : UNATTRIBUTED;
+      const agentId = resolveHookAgentId(input, invocation, sessionId);
       for (const [callKey, entry] of activeCalls.entries()) {
         if (entry.key === key && entry.agentId === agentId) {
           activeCalls.delete(callKey);
