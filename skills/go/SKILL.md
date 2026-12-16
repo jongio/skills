@@ -190,9 +190,11 @@ stop and say which step and why.
    silently), skip GitHub PR creation after `READY` passes while still invoking
    `pr` with publication disabled so `doc-doctor`, any required `ready`
    refresh, and verified staging/commit still run on this worktree branch; then
-   hand off cleanly to the coordinating Project primary (passing the verified
-   base/head commit OID and `READY` evidence; once the coordinator grants the
-   per-repo single-writer merge lock for an exact verified head and base OID,
+   hand off cleanly to the coordinating Project primary via
+   `send_session_message` before calling `task_complete` (never leave the
+   handoff only in `task_complete`; pass the verified base/head commit OID and
+   `READY` evidence; once the coordinator grants the per-repo single-writer
+   merge lock for an exact verified head and base OID,
    reuse this same worker session to fetch `origin/<default>`, integrate and
    re-run required CI checks on the merged tree if `<default>` moved, push
    `HEAD:refs/heads/<default>` with
