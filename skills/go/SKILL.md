@@ -63,13 +63,18 @@ stop and say which step and why.
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is
    off before tests or edits; stop if it stays on.
 2. **Plan and test.** First check whether the **Lightweight fast path for docs
-   and small localized fixes** applies: for docs-only changes or small
-   (<50-line) localized bug fixes that touch no public API, schema,
-   auth/release boundary, or new source file, state the short plan and skip
-   `gut-check` (including its missing-skill stop gate) and `test-doctor fix`,
-   running the repo's required linters/tests plus one independent review before
-   `ready` and carrying `fast_path: true` in the `pr` handoff so `pr` preflight
-   reuses those verified checks without re-running Test Doctor. **Blocking
+   and small localized fixes** applies: for docs-only changes, small (<50-line)
+   localized bug fixes, or routine `<=200`-line single-repo changes with a
+   clear confirmed caller that touch no high-risk auth/billing/schema/release
+   boundary and introduce no speculative framework or scope creep, state the
+   short plan and skip `gut-check` (including its missing-skill stop gate),
+   plan-time `rubber-duck`, and `test-doctor fix` reloads; write focused
+   branch/edge-case regression tests, verify sibling docs parity and repo
+   linters/tests, run one independent review before `ready`, and carry
+   `fast_path: true` in the `pr` handoff so `pr` preflight reuses those
+   verified checks without re-running Test Doctor (still invoke `gut-check`
+   whenever a request proposes speculative infrastructure, multi-module
+   redesign, or >200 net production lines). **Blocking
    defects vs. pre-existing hardening:** Separate blocking defects (breaks the
    goal, risks data loss, or introduces a vulnerability in touched code) from
    pre-existing environment or infrastructure hardening; queue pre-existing

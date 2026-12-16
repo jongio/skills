@@ -109,6 +109,7 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
 
 test("review and monitoring reference preserves current-head gates and feedback handling", () => {
   assert.match(skill, /references\/review-and-monitoring\.md/);
+  assert.match(normalizedSkill, /zero CI workflows\/checks on the current head .* proceed straight to stage 7/);
   assert.match(normalizedMonitoring, /retain prior human reviewers across pushes/);
   assert.match(normalizedMonitoring, /By default, request Copilot/);
   assert.match(normalizedMonitoring, /Private visibility alone is not enough/i);

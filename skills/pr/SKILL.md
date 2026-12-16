@@ -36,8 +36,9 @@ support never blocks delivery.
 2. **Preflight.** Check equivalent user journeys, including direct `pr` use.
    Reuse matching `go` or Test Doctor evidence; otherwise invoke `test-doctor`
    on the touched scope, fix material test gaps, and run code review. A
-   verified `go` `fast_path: true` handoff for docs-only or small `<50`-line
-   localized fixes with passing repo linters/tests and independent review
+   verified `go` `fast_path: true` handoff for docs-only, small localized
+   fixes, or routine `<=200`-line single-repo changes with focused
+   branch/edge-case tests, passing repo linters/tests, and independent review
    satisfies this evidence without re-running `test-doctor`. Use
    `code-review` or one bounded read-only cross-model review when no matching
    review evidence exists; forbid the reviewer from editing or running commands.
@@ -107,7 +108,13 @@ support never blocks delivery.
    review inventory, CI repair, feedback, and current-head verification; never
    substitute ad-hoc polling loops (`Start-Sleep`, `gh pr checks`) or
    unpaginated `reviewThreads(last: N)` queries, and never downgrade to partial
-   polling if the watcher exits early. Print visible progress updates and a
+   polling if the watcher exits early. Exception: when the repository has zero
+   CI workflows/checks on the current head (`.github/workflows/` absent or empty
+   and 0 live checks/runs) and zero expected reviewers (`--no-copilot` and 0
+   pending or configured human reviewers), verify the full head OID,
+   `autoMergeRequest: null`, `mergeStateStatus` (`CLEAN`/`HAS_HOOKS`), and 0
+   unresolved threads once and proceed straight to stage 7 without waiting on
+   `pr-watch-daemon.mjs watch`. Print visible progress updates and a
    timestamped PR status table in `assistant.message.content` (outside
    `<thought>`) on launch, relaunch, and every poll/wait. Keep checks and
    reviews pinned to the full PR head. Never stop monitoring, call

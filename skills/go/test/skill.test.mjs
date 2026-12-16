@@ -99,6 +99,7 @@ test("pre-code design gate runs gut-check and conditional plan-time rubber-duck 
     "Outside the bootstrap and lightweight fast-path exceptions, if `gut-check` is unavailable, stop and report the install command",
     "npx skills add jongio/skills --skill gut-check",
     "Lightweight fast path for docs and small localized fixes",
+    "routine `<=200`-line single-repo changes",
     "fast_path: true",
     "Blocking defects vs. pre-existing hardening",
     "introduces or materially updates `gut-check`, which exempts both invocation and the missing-skill gate",
