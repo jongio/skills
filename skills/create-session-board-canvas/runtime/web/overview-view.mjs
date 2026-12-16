@@ -34,13 +34,6 @@ function priorityTone(priority) {
   return "muted";
 }
 
-function kindTone(kind) {
-  if (kind === "bug") return "danger";
-  if (kind === "feature") return "accent";
-  if (kind === "ratchet") return "attention";
-  return "muted";
-}
-
 function queueStatusBadge(status) {
   if (status === "in_progress") return { label: "Doing", tone: "accent" };
   if (status === "ready_to_merge") return { label: "Ready", tone: "attention" };
@@ -95,7 +88,7 @@ function WorkstreamDonutCard({ workstream }) {
 
   return html`<article class="ck-card ov-kpi-card" aria-label="Workstream progress">
     <div class="ov-kpi-head">
-      <${Icon} name="layers" size=${15} />
+      <${Icon} name="layers" size=${16} />
       <h2>Workstream</h2>
     </div>
     <div class="ov-donut-layout">
@@ -152,7 +145,7 @@ function WorkersCapacityCard({ workers, onInspectSession }) {
 
   return html`<article class="ck-card ov-kpi-card" aria-label="Workers and capacity">
     <div class="ov-kpi-head">
-      <${Icon} name="users" size=${15} />
+      <${Icon} name="users" size=${16} />
       <h2>Workers & capacity</h2>
     </div>
     <div class="ov-capacity-headline">
@@ -197,7 +190,7 @@ function CiHealthCard({ ci }) {
 
   return html`<article class="ck-card ov-kpi-card" aria-label="CI and build health">
     <div class="ov-kpi-head">
-      <${Icon} name="activity" size=${15} />
+      <${Icon} name="activity" size=${16} />
       <h2>CI & build health</h2>
     </div>
     <div class="ov-ci-body">
@@ -255,7 +248,7 @@ function ReleaseGateCard({ releaseGate }) {
 
   return html`<article class="ck-card ov-kpi-card" aria-label="Release gate">
     <div class="ov-kpi-head">
-      <${Icon} name=${rg.frozen ? "shield-alert" : "shield-check"} size=${15} />
+      <${Icon} name=${rg.frozen ? "shield-alert" : "shield-check"} size=${16} />
       <h2>Release gate</h2>
     </div>
     <div class="ov-release-gate">
@@ -291,14 +284,14 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
       <div class="ov-section-title">
         <${Icon} name="rocket" size=${16} />
         <h2 id="ov-releases-heading">Active releases & child sessions</h2>
-        <span class="count">${active.length}</span>
+        <span class="ov-count">${active.length}</span>
       </div>
     </div>
 
     ${active.length === 0 ? html`
       <div class="ck-empty compact-empty">
-        <${Icon} name="rocket" size=${18} />
-        <span>No in-progress releases detected yet. Queue items with kind "release", sessions/branches referencing a build or release (for example Build 12), or GitHub draft releases appear here automatically.</span>
+        <${Icon} name="rocket" size=${20} />
+        <span>No active releases detected.</span>
       </div>
     ` : html`
       <div class="ov-release-tracks">
@@ -315,11 +308,11 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
                 <${Icon} name="tag" size=${14} />
                 <h3>${track.label}</h3>
                 <${Badge} tone=${st.tone}>${st.label}</${Badge}>
-                ${list(track.repos).map((repo) => html`<span key=${repo} class="ov-repo-tag"><${Icon} name="folder-git-2" size=${11} /> ${repo}</span>`)}
+                ${list(track.repos).map((repo) => html`<span key=${repo} class="ov-repo-tag"><${Icon} name="folder-git-2" size=${12} /> ${repo}</span>`)}
                 ${track.githubRelease && (
                   ghUrl
-                    ? html`<a class="ov-release-pill" href=${ghUrl} target="_blank" rel="noopener noreferrer">${track.githubRelease.isDraft ? "Draft" : track.githubRelease.isPrerelease ? "Pre-release" : "Release"} · ${track.githubRelease.tagName}</a>`
-                    : html`<span class="ov-release-pill">${track.githubRelease.tagName}</span>`
+                    ? html`<a class="ov-tag" href=${ghUrl} target="_blank" rel="noopener noreferrer">${track.githubRelease.isDraft ? "Draft" : track.githubRelease.isPrerelease ? "Pre-release" : "Release"} · ${track.githubRelease.tagName}</a>`
+                    : html`<span class="ov-tag">${track.githubRelease.tagName}</span>`
                 )}
               </div>
               <div class="ov-release-track-prog">
@@ -328,7 +321,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
                   <div class="progress-track ov-mini-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${prog.percent ?? 0}>
                     <span style=${{ width: `${prog.percent ?? 0}%` }}></span>
                   </div>
-                ` : html`<span class="ck-caption">No tracked tasks yet</span>`}
+                ` : html`<span class="ck-caption">No tracked tasks</span>`}
               </div>
             </div>
 
@@ -343,12 +336,12 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
                       <span class=${`status-dot tone-${dotTone}`}></span>
                       <button type="button" class="session-title-btn" onClick=${() => onInspectSession(s.id)}>${s.title}</button>
                       <${Badge} tone=${dotTone}>${s.awaitingOperator ? "Needs attention" : pretty(s.activity)}</${Badge}>
-                      ${s.branch && html`<code class="branch-pill">${s.branch}</code>`}
+                      ${s.branch && html`<code class="ov-tag">${s.branch}</code>`}
                     </div>
                     <div class="ov-release-session-meta">
                       ${tp.total > 0 && html`
                         <span class="ov-session-prog">
-                          <span class="ck-caption">${tp.done}/${tp.total} tasks</span>
+                          <span class="ck-caption">${tp.done}/${tp.total}</span>
                           <span class="progress-track ov-tiny-track"><span style=${{ width: `${tp.percent ?? 0}%` }}></span></span>
                         </span>
                       `}
@@ -362,23 +355,17 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
                         </span>`;
                       })}
                       <button type="button" class="ck-btn ck-btn-sm" onClick=${() => onInspectSession(s.id)}>Inspect</button>
-                      ${safeOpen && html`<a class="ck-btn ck-btn-sm" href=${safeOpen} target="_blank" rel="noopener noreferrer" title="Open session"><${Icon} name="arrow-up-right" size=${12} /></a>`}
+                      ${safeOpen && html`<a class="ck-btn ck-btn-sm ck-btn-icon" href=${safeOpen} target="_blank" rel="noopener noreferrer" title="Open session" aria-label=${`Open ${s.title}`}><${Icon} name="arrow-up-right" size=${12} /></a>`}
                     </div>
                   </div>`;
                 })}
               </div>
-            ` : html`<p class="ck-caption ov-release-empty-sessions">No child sessions mapped to ${track.label} yet.</p>`}
+            ` : html`<p class="ck-caption ov-release-empty-sessions">No child sessions mapped yet.</p>`}
 
             ${qItems.length > 0 && html`
-              <div class="ov-release-queue-chips">
-                ${qItems.map((q) => {
-                  const qst = queueStatusBadge(q.status);
-                  return html`<span key=${q.id} class="ov-release-qchip" title=${`${q.title}${q.viaDependency ? " (upstream dependency)" : ""}`}>
-                    <code>${q.id}</code>
-                    <span>${q.title}</span>
-                    <${Badge} tone=${qst.tone}>${qst.label}</${Badge}>
-                  </span>`;
-                })}
+              <div class="ov-release-queue-summary">
+                <span class="ck-caption">Queue:</span>
+                ${qItems.map((q) => html`<code key=${q.id} class="ov-tag" title=${`${q.title} (${q.status})`}>${q.id}</code>`)}
               </div>
             `}
           </article>`;
@@ -444,14 +431,15 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
       <div class="ov-section-title">
         <${Icon} name="layout-list" size=${16} />
         <h2 id="ov-queue-heading">Active workstream & queue</h2>
+        <span class="ov-count">${nonCancelled.length}</span>
         ${queue?.truncated && html`<${Badge} tone="attention">Truncated</${Badge}>`}
       </div>
-      <div class="ov-filter-pills" role="group" aria-label="Filter queue items">
+      <div class="ov-segmented" role="group" aria-label="Filter queue items">
         ${filters.map((f) => html`
           <button
             key=${f.id}
             type="button"
-            class=${`ov-pill ${filter === f.id ? "ov-pill-active" : ""}`}
+            class=${`ov-seg-btn ${filter === f.id ? "ov-seg-active" : ""}`}
             aria-pressed=${filter === f.id}
             onClick=${() => setFilter(f.id)}
           >${f.label}</button>
@@ -486,7 +474,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
     ${!queue?.hasTable ? html`
       <div class="ck-empty compact-empty">
         <${Icon} name="inbox" size=${20} />
-        <span>No project_queue table found on this Project owner. Run /project-setup or /queue to track coordinated work.</span>
+        <span>No project_queue table found.</span>
       </div>
     ` : visibleItems.length === 0 ? html`
       <div class="ck-empty compact-empty">
@@ -514,24 +502,24 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
               const safeIssueUrl = safeHttpsUrl(item.issueUrl);
               return html`<tr key=${item.id}>
                 <td><code class="ov-qid">${item.id}</code></td>
-                <td><${Badge} tone=${priorityTone(item.priority)}>${item.priority}</${Badge}></td>
+                <td><span class=${`ov-priority tone-${priorityTone(item.priority)}`}>${item.priority}</span></td>
                 <td>
                   <div class="ov-kind-cell">
-                    <${Badge} tone=${kindTone(item.kind)}>${item.kind}</${Badge}>
-                    ${item.ratchet && item.kind !== "ratchet" && html`<${Badge} tone="attention">ratchet</${Badge}>`}
+                    <span class="ov-kind-text">${item.kind}</span>
+                    ${item.ratchet && item.kind !== "ratchet" && html`<span class="ov-tag">ratchet</span>`}
                   </div>
                 </td>
                 <td class="ov-item-cell">
                   <div class="ov-item-title">${item.title}</div>
                   <div class="ov-item-sub">
-                    ${item.targetRepo && html`<span class="ov-repo-tag"><${Icon} name="folder-git-2" size=${11} /> ${item.targetRepo}</span>`}
-                    ${item.localCommit && html`<code><${Icon} name="git-commit-horizontal" size=${11} /> ${item.localCommit.slice(0, 8)}</code>`}
+                    ${item.targetRepo && html`<span class="ov-repo-tag"><${Icon} name="folder-git-2" size=${12} /> ${item.targetRepo}</span>`}
+                    ${item.localCommit && html`<span class="ov-repo-tag"><${Icon} name="git-commit-horizontal" size=${12} /> <code>${item.localCommit.slice(0, 8)}</code></span>`}
                   </div>
                 </td>
                 <td>
                   <div class="ov-deps-cell">
                     ${list(item.dependencyStates).length > 0 ? list(item.dependencyStates).map((dep) => html`
-                      <span key=${dep.id} class=${`ov-dep-chip ${dep.resolved ? "ov-dep-done" : "ov-dep-wait"}`} title=${`${dep.id}: ${dep.status}`}>
+                      <span key=${dep.id} class=${`ov-tag ${dep.resolved ? "ov-dep-done" : "ov-dep-wait"}`} title=${`${dep.id}: ${dep.status}`}>
                         ${dep.id}
                       </span>
                     `) : html`<span class="ck-muted">-</span>`}
@@ -569,21 +557,21 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
   </section>`;
 }
 
-function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo, onInspectSession }) {
+function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo }) {
   const items = list(repos);
   return html`<section class="ck-card ov-section-card" aria-labelledby="ov-repos-heading">
     <div class="ov-section-head">
       <div class="ov-section-title">
         <${Icon} name="folder-git-2" size=${16} />
         <h2 id="ov-repos-heading">Repositories, builds & releases</h2>
-        <span class="count">${items.length}</span>
+        <span class="ov-count">${items.length}</span>
       </div>
     </div>
 
     ${items.length === 0 ? html`
       <div class="ck-empty compact-empty">
         <${Icon} name="folder-git-2" size=${20} />
-        <span>No repositories attached to this Project scope yet.</span>
+        <span>No repositories attached.</span>
       </div>
     ` : html`
       <div class="ov-repo-grid">
@@ -609,17 +597,17 @@ function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo, onInspectSession 
           return html`<article class="ov-repo-card" key=${repo.key}>
             <div class="ov-repo-head">
               <div class="ov-repo-name">
-                <${Icon} name="folder-git-2" size=${15} />
+                <${Icon} name="folder-git-2" size=${14} />
                 ${safeRepoUrl
                   ? html`<a href=${safeRepoUrl} target="_blank" rel="noopener noreferrer">${repo.name}</a>`
                   : html`<strong>${repo.name}</strong>`}
               </div>
               <div class="ov-repo-badges">
-                <${Badge} tone="success"><${Icon} name="git-branch" size=${10} /> ${git.branch || repo.defaultBranch}</${Badge}>
+                <span class="ov-tag"><${Icon} name="git-branch" size=${12} /> ${git.branch || repo.defaultBranch}</span>
                 ${repo.repo && html`
                   <button
                     type="button"
-                    class="ov-icon-btn"
+                    class="ck-btn ck-btn-sm ck-btn-icon"
                     disabled=${isFetchingThis}
                     title="Fetch GitHub Actions & Releases for this repository"
                     aria-label=${`Fetch GitHub CI and Releases for ${repo.name}`}
@@ -685,7 +673,7 @@ function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo, onInspectSession 
               ` : builds.status === "fetched" ? html`
                 <p class="ck-caption">No recent runs on ${repo.defaultBranch}.</p>
               ` : html`
-                <p class="ck-caption">Not fetched yet - use Fetch GitHub CI & Releases.</p>
+                <p class="ck-caption">Not fetched yet.</p>
               `}
             </div>
 
@@ -714,25 +702,19 @@ function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo, onInspectSession 
                   <span class="ck-caption tone-danger" title=${releases.error}>Release fetch failed</span>
                 ` : latestReleaseTag ? (
                   latestReleaseUrl
-                    ? html`<a class="ov-release-pill" href=${latestReleaseUrl} target="_blank" rel="noopener noreferrer">${latestReleaseTag}</a>`
-                    : html`<span class="ov-release-pill">${latestReleaseTag}</span>`
+                    ? html`<a class="ov-tag ov-release-pill" href=${latestReleaseUrl} target="_blank" rel="noopener noreferrer">${latestReleaseTag}</a>`
+                    : html`<span class="ov-tag ov-release-pill">${latestReleaseTag}</span>`
                 ) : html`<span class="ck-caption">-</span>`}
               </div>
             </div>
 
-            <div class="ov-repo-actions">
-              ${list(repo.sessions).slice(0, 2).map((s) => html`
-                <button key=${s.id} type="button" class="ck-btn ck-btn-sm" onClick=${() => onInspectSession(s.id)} title=${`Inspect ${s.title}`}>
-                  <span class=${`status-dot tone-${s.activity === "busy" ? "accent" : s.activity === "waiting" ? "attention" : "muted"}`}></span>
-                  <span>${s.title}</span>
-                </button>
-              `)}
-              ${safeNewSession && html`
+            ${safeNewSession && html`
+              <div class="ov-repo-actions">
                 <a class="ck-btn ck-btn-sm" href=${safeNewSession} target="_blank" rel="noopener noreferrer">
                   <${Icon} name="plus" size=${12} /> Session
                 </a>
-              `}
-            </div>
+              </div>
+            `}
           </article>`;
         })}
       </div>
@@ -748,7 +730,7 @@ function CadencesCard({ cadences, newAutomationDeepLink, onInspectSession }) {
       <div class="ov-section-title">
         <${Icon} name="calendar" size=${16} />
         <h2 id="ov-cadences-heading">Cadences & automations</h2>
-        <span class="count">${items.length}</span>
+        <span class="ov-count">${items.length}</span>
       </div>
       ${safeNewAuto && html`
         <a class="ck-btn ck-btn-sm" href=${safeNewAuto} target="_blank" rel="noopener noreferrer">
@@ -759,27 +741,23 @@ function CadencesCard({ cadences, newAutomationDeepLink, onInspectSession }) {
 
     ${items.length === 0 ? html`
       <div class="ck-empty compact-empty">
-        <${Icon} name="clock" size=${18} />
-        <span>No scheduled sweeps or automations active for this Project.</span>
+        <${Icon} name="clock" size=${20} />
+        <span>No scheduled automations.</span>
       </div>
     ` : html`
       <ul class="ov-cadence-list">
         ${items.map((item) => {
-          const iconName = item.kind === "project_automation" ? "settings" : item.kind === "app_workflow" ? "rocket" : "file-text";
           const statusTone = item.status === "enabled" ? "success" : item.status === "configured" ? "accent" : "muted";
           const dots = list(item.recentRuns);
           return html`<li key=${item.id} class="ov-cadence-row">
-            <div class="ov-cadence-main">
-              <span class="ov-cadence-icon"><${Icon} name=${iconName} size=${15} /></span>
-              <div class="ov-cadence-copy">
-                <div class="ov-cadence-title">
-                  ${item.sessionId ? html`
-                    <button type="button" class="session-title-btn" onClick=${() => onInspectSession(item.sessionId)}>${item.name}</button>
-                  ` : html`<strong>${item.name}</strong>`}
-                  <${Badge} tone=${statusTone}>${pretty(item.status)}</${Badge}>
-                </div>
-                <span class="ck-caption">${item.cadenceLabel}${item.source === "project_config" ? " · project_config" : ""}</span>
+            <div class="ov-cadence-copy">
+              <div class="ov-cadence-title">
+                ${item.sessionId ? html`
+                  <button type="button" class="session-title-btn" onClick=${() => onInspectSession(item.sessionId)}>${item.name}</button>
+                ` : html`<strong>${item.name}</strong>`}
+                <${Badge} tone=${statusTone}>${pretty(item.status)}</${Badge}>
               </div>
+              <span class="ck-caption">${item.cadenceLabel}${item.source === "project_config" ? " · project_config" : ""}</span>
             </div>
             <div class="ov-cadence-meta">
               <div class="ov-cadence-time">
@@ -789,7 +767,7 @@ function CadencesCard({ cadences, newAutomationDeepLink, onInspectSession }) {
               <div class="ov-cadence-dots" aria-label="Recent runs">
                 ${dots.length > 0 ? dots.map((run, idx) => html`
                   <span key=${idx} class=${`ov-run-dot tone-${runOutcomeTone(run.outcome)}`} title=${run.outcome}></span>
-                `) : html`<span class="ck-caption">No runs</span>`}
+                `) : html`<span class="ck-caption">-</span>`}
               </div>
             </div>
           </li>`;
@@ -814,14 +792,14 @@ function ProjectSettingsCard({ settings, identity, hostSessionId, invoke }) {
       ? (identity.coordinatorTitle || identity.coordinatorId)
       : "this session";
   const cells = [
-    { icon: "git-merge", label: "Delivery mode", value: v.deliveryMode || "Not set" },
-    { icon: "git-pull-request", label: "Merge policy", value: v.mergePolicy || "Not set" },
-    { icon: "circle-alert", label: "Issue tracking", value: v.issueTracking || "Not set" },
-    { icon: "bot", label: "Copilot review", value: v.prCopilotReview || "Not set" },
-    { icon: "users", label: "Parallel workers", value: v.maxParallelWorkers || "Not set" },
-    { icon: "shield-check", label: "Release freeze", value: v.releaseFreeze || "Not set" },
-    { icon: "rocket", label: "Push policy", value: v.localPushPolicy || "Not set" },
-    { icon: "sliders-horizontal", label: "Worker mode", value: v.workerMode || "Not set" },
+    { label: "Delivery mode", value: v.deliveryMode || "Not set" },
+    { label: "Merge policy", value: v.mergePolicy || "Not set" },
+    { label: "Issue tracking", value: v.issueTracking || "Not set" },
+    { label: "Copilot review", value: v.prCopilotReview || "Not set" },
+    { label: "Parallel workers", value: v.maxParallelWorkers || "Not set" },
+    { label: "Release freeze", value: v.releaseFreeze || "Not set" },
+    { label: "Push policy", value: v.localPushPolicy || "Not set" },
+    { label: "Worker mode", value: v.workerMode || "Not set" },
   ];
 
   async function handleRerunSetup() {
@@ -868,30 +846,27 @@ function ProjectSettingsCard({ settings, identity, hostSessionId, invoke }) {
 
     ${!configured ? html`
       <div class="ck-empty compact-empty">
-        <${Icon} name="sliders-horizontal" size=${18} />
-        <span>No project_config found on this Project owner. Run /project-setup to configure delivery, merge, and routing policies.</span>
+        <${Icon} name="sliders-horizontal" size=${20} />
+        <span>No project_config found.</span>
       </div>
     ` : html`
-      <div class="ov-settings-grid">
+      <dl class="ov-settings-grid">
         ${cells.map((cell) => html`
           <div class="ov-setting-cell" key=${cell.label}>
-            <span class="ov-setting-icon"><${Icon} name=${cell.icon} size=${14} /></span>
-            <div>
-              <span class="ck-caption">${cell.label}</span>
-              <strong>${cell.value}</strong>
-            </div>
+            <dt class="ck-caption">${cell.label}</dt>
+            <dd>${cell.value}</dd>
           </div>
         `)}
-      </div>
+      </dl>
 
       ${routingEntries.length > 0 && html`
         <div class="ov-settings-extra">
           <span class="ck-caption">Model routing</span>
           <div class="ov-chip-row">
             ${routingEntries.map(([role, spec]) => html`
-              <${Badge} key=${role} tone="accent">
+              <span key=${role} class="ov-tag">
                 ${role}: ${spec.model || "default"}${spec.reasoningEffort ? ` (${spec.reasoningEffort})` : ""}
-              </${Badge}>
+              </span>
             `)}
           </div>
         </div>
@@ -901,7 +876,7 @@ function ProjectSettingsCard({ settings, identity, hostSessionId, invoke }) {
         <div class="ov-settings-extra">
           <span class="ck-caption">PR reviewers</span>
           <div class="ov-chip-row">
-            ${list(v.prReviewers).map((rev) => html`<${Badge} key=${rev} tone="muted">${rev}</${Badge}>`)}
+            ${list(v.prReviewers).map((rev) => html`<span key=${rev} class="ov-tag">${rev}</span>`)}
           </div>
         </div>
       `}
@@ -959,12 +934,12 @@ function VelocityCard({ velocity }) {
         <${Icon} name="chart-column" size=${16} />
         <h2 id="ov-velocity-heading">Velocity & activity</h2>
       </div>
-      <div class="ov-filter-pills" role="group" aria-label="Velocity window">
+      <div class="ov-segmented" role="group" aria-label="Velocity window">
         ${[7, 14, 30].map((d) => html`
           <button
             key=${d}
             type="button"
-            class=${`ov-pill ${range === d ? "ov-pill-active" : ""}`}
+            class=${`ov-seg-btn ${range === d ? "ov-seg-active" : ""}`}
             aria-pressed=${range === d}
             onClick=${() => setRange(d)}
           >${d}D</button>
@@ -980,8 +955,8 @@ function VelocityCard({ velocity }) {
 
     ${!velocity?.hasData ? html`
       <div class="ck-empty compact-empty">
-        <${Icon} name="chart-column" size=${18} />
-        <span>No timestamped completions or fetched build runs in the last ${range} days yet.</span>
+        <${Icon} name="chart-column" size=${20} />
+        <span>No activity in the last ${range} days.</span>
       </div>
     ` : html`
       <svg class="ov-vel-svg" viewBox=${`0 0 ${width} ${height}`} role="img" aria-label=${`Activity over the last ${range} days`}>
@@ -1075,7 +1050,7 @@ export function OverviewWorkspace({
     ${signals.attentionCount > 0 && html`
       <div class="ck-card ov-attention-bar" role="region" aria-label="Operator attention alert">
         <div class="ov-attention-copy">
-          <${Icon} name="alert-triangle" size=${15} class="tone-attention" />
+          <${Icon} name="alert-triangle" size=${16} class="tone-attention" />
           <strong>${signals.attentionCount} ${signals.attentionCount === 1 ? "item needs" : "items need"} operator attention</strong>
         </div>
         <button type="button" class="ck-btn ck-btn-sm" onClick=${() => onSelectScope("inbox")}>
@@ -1102,7 +1077,6 @@ export function OverviewWorkspace({
           repos=${overview.repos}
           fetchingRepo=${fetchingBuilds ? fetchingRepo : null}
           onRefreshRepo=${(repo) => onFetchBuilds(repo)}
-          onInspectSession=${inspectSession}
         />
       </div>
       <aside class="ov-right-col" aria-label="Cadences, settings, and velocity">

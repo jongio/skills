@@ -275,7 +275,7 @@ export function SessionDrillDown({ session, recoveryHistory = [], invoke, onClos
         <${Badge}>${surfaceLabel(session.surface)}</${Badge}>
         <${Badge}>${pretty(session.mode || "interactive")}</${Badge}>
         <h2>${session.title}</h2>
-        ${session.branch && html`<code><${Icon} name="git-branch" size=${11} /> ${session.branch}</code>`}
+        ${session.branch && html`<code><${Icon} name="git-branch" size=${12} /> ${session.branch}</code>`}
       </div>
       <div class="inbox-links">
         ${safeOpen && html`<a class="ck-btn ck-btn-sm" href=${safeOpen} target="_blank" rel="noopener noreferrer">
@@ -546,7 +546,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
                         </span>`;
                       })}
                       <button type="button" class="ck-btn ck-btn-sm" onClick=${() => inspectSession(session.id)}>Inspect</button>
-                      ${safeOpen && html`<a class="ck-btn ck-btn-sm" href=${safeOpen} target="_blank" rel="noopener noreferrer" title="Open session">
+                      ${safeOpen && html`<a class="ck-btn ck-btn-sm ck-btn-icon" href=${safeOpen} target="_blank" rel="noopener noreferrer" title="Open session" aria-label=${`Open ${session.title}`}>
                         <${Icon} name="arrow-up-right" size=${12} />
                       </a>`}
                     </div>
