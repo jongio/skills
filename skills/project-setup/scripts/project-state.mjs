@@ -701,36 +701,7 @@ function writeJsonAtomic(filePath, data, failStep = null) {
   }
 }
 
-export function validateJsonStateFile(filePath) {
-  if (!existsSync(filePath)) {
-    return {
-      ok: true,
-      valid: false,
-      schemaVersion: 0,
-      expectedVersion: SCHEMA_VERSION,
-      missingTables: Object.keys(CANONICAL_COLUMNS),
-      missingColumns: {},
-      wrongShapes: [],
-      legacyTables: [],
-      warnings: [],
-      counts: {
-        project_schema_meta: 0,
-        project_config: 0,
-        project_queue: 0,
-        project_decisions: 0,
-        project_locks: 0,
-      },
-    };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(readFileSync(filePath, "utf8"));
-  } catch (error) {
-    throw new ProjectStateError(
-      `Invalid JSON in ${filePath}: ${error.message}`,
-      "INVALID_JSON_STATE",
-    );
-  }
+function validateJsonStateObject(parsed) {
   const schemaVersion = Number.isInteger(parsed?.schema_version) ? parsed.schema_version : 1;
   const missingTables = [];
   const wrongShapes = [];
@@ -749,7 +720,9 @@ export function validateJsonStateFile(filePath) {
     const seenIds = new Set();
     for (const row of parsed.project_queue) {
       const qid = String(row?.id ?? "").trim();
-      if (qid) {
+      if (!qid) {
+        wrongShapes.push("project_queue contains an item with an empty identifier");
+      } else {
         if (seenIds.has(qid)) wrongShapes.push(`project_queue contains duplicate identifier "${qid}"`);
         seenIds.add(qid);
       }
@@ -787,6 +760,39 @@ export function validateJsonStateFile(filePath) {
       project_locks: Array.isArray(parsed?.project_locks) ? parsed.project_locks.length : 0,
     },
   };
+}
+
+export function validateJsonStateFile(filePath) {
+  if (!existsSync(filePath)) {
+    return {
+      ok: true,
+      valid: false,
+      schemaVersion: 0,
+      expectedVersion: SCHEMA_VERSION,
+      missingTables: Object.keys(CANONICAL_COLUMNS),
+      missingColumns: {},
+      wrongShapes: [],
+      legacyTables: [],
+      warnings: [],
+      counts: {
+        project_schema_meta: 0,
+        project_config: 0,
+        project_queue: 0,
+        project_decisions: 0,
+        project_locks: 0,
+      },
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (error) {
+    throw new ProjectStateError(
+      `Invalid JSON in ${filePath}: ${error.message}`,
+      "INVALID_JSON_STATE",
+    );
+  }
+  return validateJsonStateObject(parsed);
 }
 
 export function migrateJsonStateFile(filePath, options = {}) {
@@ -852,13 +858,25 @@ export function migrateJsonStateFile(filePath, options = {}) {
     };
   }
 
+  const candidateValidation = validateJsonStateObject(state);
+  if (!candidateValidation.valid) {
+    throw new ProjectStateError(
+      `Migrated JSON state failed v${SCHEMA_VERSION} validation: ${[
+        ...candidateValidation.wrongShapes,
+        ...candidateValidation.missingTables.map((t) => `missing ${t}`),
+      ].join("; ")}`,
+      "MIGRATION_VALIDATION_FAILED",
+      candidateValidation,
+    );
+  }
+
   writeJsonAtomic(filePath, state, options._failAfterStep ?? null);
   return {
     ok: true,
     schemaVersion: SCHEMA_VERSION,
     migratedFrom,
     actions,
-    validation: validateJsonStateFile(filePath),
+    validation: candidateValidation,
   };
 }
 
@@ -1654,7 +1672,11 @@ function normalizeSessionEntry(raw) {
         : typeof raw.status === "string"
           ? raw.status
           : "unknown";
-  const activity = rawActivity.trim().toLowerCase();
+  const rawNorm = rawActivity.trim().toLowerCase();
+  const activity =
+    rawNorm === "working" || rawNorm === "running" || rawNorm === "in_progress"
+      ? "busy"
+      : rawNorm;
   const awaitingInputs = extractLiveAwaitingInputs([raw]);
   const lastError = raw.last_error ?? raw.lastError ?? null;
   const archived = Boolean(
