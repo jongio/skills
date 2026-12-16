@@ -294,6 +294,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQ
       const anyBlockedQueue = activeQ.some((q) => q.status === "blocked");
       const anyWaitingSession = childSessions.some((s) => s.awaitingOperator);
       const anyFailingCi = childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN" && pr.ciStatus === "failed"));
+      const anyUnverifiedOpenPr = childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN" && pr.ciStatus !== "passed"));
       const anyBusySession = childSessions.some((s) => s.activity === "busy");
       const anyIncompleteSession = childSessions.some(
         (s) => s.taskProgress.truncated || (s.taskProgress.total > 0 && s.taskProgress.done < s.taskProgress.total),
@@ -310,16 +311,16 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQ
       if (!queueEvidenceTrusted) {
         status = anyBlockedQueue || anyWaitingSession || anyFailingCi
           ? "blocked"
-          : anyInProgressQueue || anyBusySession || anyIncompleteSession
+          : anyInProgressQueue || anyBusySession || anyIncompleteSession || anyUnverifiedOpenPr
             ? "in_progress"
             : "unknown";
       } else if (allCancelledQueue) {
         status = "cancelled";
       } else if (anyBlockedQueue || anyWaitingSession || anyFailingCi) {
         status = "blocked";
-      } else if (allParticipatingReposPublished && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession) {
+      } else if (allParticipatingReposPublished && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession && !anyUnverifiedOpenPr) {
         status = "shipped";
-      } else if (anyInProgressQueue || anyBusySession || anyIncompleteSession) {
+      } else if (anyInProgressQueue || anyBusySession || anyIncompleteSession || anyUnverifiedOpenPr) {
         status = "in_progress";
       } else if (anyReadyQueue) {
         status = "ready_to_ship";

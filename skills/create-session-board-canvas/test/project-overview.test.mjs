@@ -793,6 +793,27 @@ test("releaseTracks maps active builds/releases across queue items, upstream dep
   const lockedBuild9 = lockedRelOv.releaseTracks.find((t) => t.id === "example-org/repo-a::build:9");
   assert.equal(lockedBuild9.status, "unknown");
   assert.equal(lockedBuild9.progress.percent, null);
+
+  // Ready-to-merge release with a mapped open PR whose CI is pending or unknown stays in_progress
+  const pendingCiRelOv = buildProjectOverview({
+    ownership: { mode: "self", dbStatus: "ok" },
+    projectQueue: {
+      hasTable: true,
+      truncated: false,
+      items: [{ id: "Q-ci", title: "Cut Build 14", kind: "release", targetRepo: "example-org/repo-a", status: "ready_to_merge", ownerSessionId: "s-ci", dependsOn: [] }],
+    },
+    sessions: [{
+      id: "s-ci",
+      title: "Build 14 worker",
+      repo: "example-org/repo-a",
+      branch: "release/build-14",
+      activity: "idle",
+      taskProgress: { done: 2, total: 2, percent: 100, truncated: false },
+      prs: [{ url: "https://github.com/example-org/repo-a/pull/77", reference: "example-org/repo-a#77", state: "OPEN", ciStatus: "pending" }],
+    }],
+    now: () => nowMs,
+  });
+  assert.equal(pendingCiRelOv.releaseTracks.find((t) => t.id === "example-org/repo-a::build:14").status, "in_progress");
 });
 
 test("canonical Project owner resolution reads verified coordinator DB directly, scopes child views, and gates refresh_builds over HTTP", async (t) => {
