@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Queue
@@ -102,36 +102,32 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      (`on`, or automatic freeze while a `P0` release item is active): freeze
      only `<default>` branch merges, live prod deploys, and heavy shared-runner
      CI contention for lower-priority items behind the active release cut until
-     the release ships, keeping `<default>` and shared runners clear. **Never
-     halt non-overlapping worktree launches during a freeze:** keep launching
-     non-overlapping queued items asynchronously in isolated `worktree`
-     sessions (gated by host CPU/RAM/disk health and file-overlap boundaries)
-     so they implement, verify, and stop cleanly at pre-merge handoff
-     (`ready_to_merge`), ready to merge immediately when the freeze lifts.
-     **Prefix active-release session names:** whenever spawning or designating
-     a session that belongs to the active release cut (release session or
-     release-blocking fix required before the cut), prefix its session name
-     within the 40-char limit (for example `[Release] ...` or `[Build N] ...`)
-     via `create_session.name` or by having an existing session call
-     `rename_session(force: true)` so active release work stands out
-     immediately in the sidebar from post-release async worktrees. When
-     a new `/queue` item arrives during an active freeze and the user did not
-     specify whether it belongs in the current release, ask via `ask_user`
-     (with `<item>: Include in current release or wait?` in `title`) whether to
-     include it in the current release or wait until after the release (never
-     silently stall ready items in To Do or downgrade repo tasks to read-only
-     chats, and clear the freeze once the release ships). When opt-in
-     `release_orchestration=auto` is configured in `project_config` (never
-     inferred silently), automatically audit all merged-since-last-release,
-     `in_progress`, `ready_to_merge`, and `queued` sessions across attached
-     repos after a release ships (or when a coherent cluster of related items
-     forms) to build a next-release plan grouping related non-breaking work,
-     call `ask_user` for contentious or risky scope calls (breaking
-     API/schema/DNS/secrets cutovers, speed-vs-scope trade-offs, or external
-     gates), persist locked scope in `active_release_scope` (with `updated_at`),
-     prefix included sessions, drain them onto `<default>`, and launch the
-     repo's release cut automatically once all locked items and gates pass
-     before clearing `release_freeze` and `active_release_scope`.
+     the release ships. **Never halt non-overlapping worktree launches during a
+     freeze:** keep launching non-overlapping queued items asynchronously in
+     isolated `worktree` sessions (health- and file-overlap-gated) so they
+     implement, verify, and stop cleanly at `ready_to_merge` until unfrozen.
+     **Prefix active-release session names:** prefix sessions belonging to the
+     active release cut within 40 chars (e.g. `[Release] ...` or `[Build N]
+     ...`) via `create_session.name` or `rename_session(force: true)` so they
+     stand out from post-release worktrees. When a new `/queue` item arrives
+     during a freeze without a release target, ask via `ask_user` (`<item>:
+     Include in current release or wait?` in `title`) whether to include it in
+     the current release or wait until after the release, and clear the freeze
+     once shipped. **Explicit release-hold linkage & auto-drain:** when a
+     `ready_to_merge` branch is deferred past an active release scope (even
+     when `release_freeze` is `off`), require explicit release-hold linkage (or
+     `depends_on` on the release-cut item), preserve those hold edges during
+     promotion, auto-drain it once the linked release-cut item reaches terminal
+     `done`/`cancelled` (and any `active_release_scope` clears), and report
+     held `ready_to_merge` items plus blocked downstream counts in sweeps when
+     non-zero. When opt-in
+     `release_orchestration=auto` is set in `project_config` (never inferred
+     silently), audit merged-since-last-release, `in_progress`,
+     `ready_to_merge`, and `queued` sessions across attached repos to draft a
+     next-release plan, call `ask_user` for risky scope calls, persist
+     `active_release_scope` (`updated_at`), prefix included sessions, drain
+     them onto `<default>`, and cut the release once gates pass before clearing
+     `release_freeze` and `active_release_scope`.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for
@@ -149,120 +145,101 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      (dispatch parallel worktree subagents only when 2+ disjoint items run
      concurrently).
    - **Coordinator session:** Save into canonical `project_queue` (session
-     SQLite in Copilot; untracked `<git-common-dir>/project-state.json` on
-     hosts without SQLite such as Codex; do not duplicate into `todos`). Open
-     `session-progress` with `input: { scope: "fleet" }` only if configured.
-     On every intake (including `QUEUE-ADD` batches from feedback/intake
-     sessions) and every worker completion or error, assertively drive the
-     backlog down to zero: promote `blocked` rows whose `depends_on` are all
-     `done`/`cancelled` to `queued` (dropping speculative same-repo holds while
-     keeping concrete file, contract, and active outage/upstream holds),
-     inspect idle non-archived `in_progress` worktrees (excluding
-     `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
-     matches a merged PR) for unhanded-off commits or delivery-mode drift (such
-     as open PRs in a `local-main` project) and immediately retry/recover
-     errored or drifted workers, keep the
-     single-writer merge pipeline moving across `ready_to_merge` branches,
-     resume any parked `owner_session_id` whose upstream merged, and
-     immediately launch/drain ready non-overlapping `queued` items up to
-     `max_parallel_workers` (when `auto`, check host CPU/RAM/disk health before
-     each launch and keep scaling non-overlapping workers while the machine
-     stays healthy; honor inline updates like `"set max_parallel_workers to
-     auto"` or `"bump workers to 8"` by updating `project_config` atomically
-     with matching millisecond UTC `updated_at`/`changed_at` and a
-     `velocity_tuning_history_json` `{changed_at,key,before,after,reason}`
-     record, then draining immediately; order by priority, then oldest-first
-     FIFO so earlier
-     user feedback is never starved; when `project_queue` runs low, proactively
-     pull or propose ready items from discovered structured repo backlogs or
-     triaged issues) unless the user asked to defer or requested a
-     scenario-only preview:
-     - In Copilot: read `project_config` before spawning, and when an `origin`
-       remote exists fetch `origin/<default>` (fast-forwarding clean local
-       `<default>` when behind so new worktrees start from the latest
-       `origin/<default>`, else use local `<default>`), and call
-       `create_session` with `workspace_type: "worktree"` (never `branch` for
-       code/audit workers), `kickoff.agent` from `worker_agent`
-       (`"jongio-skills:dev"` default for code work) whenever `create_session`
-       declares `kickoff.agent`, `kickoff.mode` from `worker_mode` (`autopilot`
-       default), `notify_on_idle: "always"`, and validated
-       `model_routing_json.worker` (structured `{ model, reasoning_effort,
-       context_tier }` object). When the host spawn schema omits
-       `kickoff.agent` (such as Persistent Projects or Codex), start
-       `kickoff.prompt` by explicitly instructing the worker to invoke the
-       matching workflow skill first (`go` with confirmed `delivery_mode` for
-       implementation, or `test-doctor` / `secops-doctor` for specialist
-       audits) so quality gates still run consistently.
+     SQLite in Copilot; untracked `<git-common-dir>/project-state.json` without
+     SQLite; do not duplicate into `todos`). Open `session-progress` with
+     `input: { scope: "fleet" }` only if configured. On every intake (including
+     `QUEUE-ADD` batches), worker completion, error, or `manager_sweep`,
+     assertively drive the backlog down to zero:
+     - Promote `blocked` rows whose `depends_on` are all `done`/`cancelled` to
+       `queued` (dropping speculative same-repo holds while keeping concrete
+       file, contract, and outage/upstream holds).
+     - Inspect idle non-archived `in_progress` worktrees (excluding
+       `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
+       matches a merged PR) for unhanded-off commits or delivery-mode drift
+       (such as open PRs in `local-main`) and recover errored/drifted workers.
+     - Outside `/queue` intake (on completion wakeups and `manager_sweep`),
+       reconcile all unarchived coordinated children (from
+       `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue`
+       row is `done` or `cancelled` (excluding scheduled automation sessions)
+       instead of excluding `done` rows from sweep checks, verify the 3-part
+       archive gate (`idle`, clean `git status` + `origin/<default>..HEAD == 0`
+       or local `<default>..HEAD == 0` / merged exact-HEAD PR / zero-edit
+       dispositioned audit with zero unmerged commits, zero pending
+       inputs/automations), and call `archive_session` immediately. Never mark
+       an audit or planning row `done` while actionable findings still await
+       user disposition via `ask_user`; once all actionable findings are
+       dispositioned and the 3-part archive gate passes (`idle`, clean
+       `git status`, zero unmerged commits, zero pending inputs/automations),
+       mark the row `done` (or `cancelled`) and trigger immediate
+       `archive_session` (and enforce during `manager_sweep`).
+     - Keep the single-writer merge pipeline moving across `ready_to_merge`
+       branches (auto-draining release-held branches once the linked
+       release-cut item reaches terminal `done`/`cancelled` and any
+       `active_release_scope` clears, reporting held `ready_to_merge` +
+       blocked downstream counts when non-zero), resume any parked `owner_session_id` whose upstream
+       merged, launch ready non-overlapping `queued` items up to
+       `max_parallel_workers` (when `auto`, check host CPU/RAM/disk health
+       before each launch; honor inline updates like `"set max_parallel_workers
+       to auto"` by updating `project_config` atomically with matching
+       millisecond UTC `updated_at`/`changed_at` and a
+       `velocity_tuning_history_json` `{changed_at,key,before,after,reason}`
+       record, then draining immediately; order by priority then oldest-first
+       FIFO; pull ready items from repo backlogs when low), and flag stale
+       `queued` items requiring manual/human action (such as physical-device
+       checks) in `manager_sweep` so they do not sit silently unlaunched
+       (unless the user asked to defer or requested a scenario-only preview):
+     - In Copilot: read `project_config`, and when an `origin` remote exists
+       fetch `origin/<default>` (fast-forwarding clean local `<default>` so new
+       worktrees start from the latest `origin/<default>`, else use local
+       `<default>`), and call `create_session` with `workspace_type:
+       "worktree"` (never `branch` for code/audit workers), `kickoff.agent`
+       from `worker_agent` (`"jongio-skills:dev"` default) when declared,
+       `kickoff.mode` from `worker_mode` (`autopilot` default),
+       `notify_on_idle: "always"`, and validated `model_routing_json.worker`.
+       When the spawn schema omits `kickoff.agent`, start `kickoff.prompt` by
+       instructing the worker to invoke the matching skill first (`go` with
+       confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
      - In Codex/other hosts without `create_session`: resolve each item's
        `target_repo` checkout from `project_config.repos_json` (or `code_root`),
        fetch `origin/<default>` when an `origin` remote exists, and create
        isolated `git worktree` checkouts from `origin/<default>` (or local
-       `<default>` in local-only repos) under `worktree_root`;
-       dispatch parallel worktree subagents only when 2+ disjoint items run
-       concurrently, and after `queue` finishes intake, hand off serialized
-       single-slot items directly to `go` in their isolated worktree without
-       wrapper subagent ping-pong. After each ephemeral worktree's exact head
-       is verified merged to `<default>` with clean `git status`, remove the
-       worktree, run `git worktree prune`, and delete its merged local branch.
-     - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
-       when selected), `merge_policy`, `local_push_policy`, `issue_tracking`
-       and any linked `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`,
-       `post_rebase_checks` (`full` default, or `touched-path` for fast
-       touched-path verification when `<default>` moved only on verified
-       disjoint files, failing closed to full suites for overlapping files,
-       schemas, manifests/lockfiles, shared contracts, or unverified
-       disjointness), any user-confirmed `accepted_unverified_ui_platforms_json`,
-       and the no-grandchild-spawn / coordinator-gated merge handoff rule from
-       `project_config` in **every worker kickoff - including read-only
-       research, audit, and triage sessions** (so workers disclose
-       host-unavailable UI platforms honestly without repeat `ask_user` prompts
-       and preserve Project delivery and handoff rules if the user approves
-       implementation directly inside that child). When `issue_tracking` is
-       `auto` (globally or for the item's
-       `target_repo` in `issue_tracking_repos_json`) on live intake (never on
-       scenario-only previews), preserve any verified `issue_ref` already
-       supplied by an incoming `QUEUE-ADD:` or `architect` sweep message, or
-       search existing open issues in `target_repo` first to deduplicate and
-       reuse any matching issue; otherwise create one concise issue in
-       `target_repo` (verify repo visibility first so private context never
-       enters a public repo, use `create_issue` or `--body-file`, and assign
-       when applicable), persist `owner/repo#N` in `project_queue.issue_ref`,
-       and pass `issue_ref` into the worker kickoff
-       so `pr` automatically links the PR (`Fixes #N` / `Relates to`),
-       `local-main` closes/updates the issue with the verified pushed
-       `<default>` commit SHA once merged, or declined speculative/out-of-scope
-       audit issues close with `--reason "not planned"` (`NOT_PLANNED`). Keep merge execution
-       coordinator-gated (never pass
-       `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
-       pinned to the exact head OID; once `merge-tree`, required `architect`
-       review, and `merge_policy` clear, reuse that same worker session under
-       the per-repo single-writer lock to finish `pr`'s head-pinned GitHub PR
-       merge in `pr` mode, or integrate and push directly in `local-main` mode,
-       rather than spawning a separate single-branch merge session). For
-       deterministic merge checks, use URL-aware confidentiality checks (so
-       public `https://` links never trip local-path regexes) and allow
-       read-only reuse of hash-verified local `.tools/` caches from the primary
-       checkout when offline or TLS-blocked, avoiding unnecessary
-       stop-and-reauthorize round-trips.
-     - Every worker must stop and call `ask_user` (or host prompt) if it hits
-       unanswered user/product/scope questions even in `autopilot`, putting
-       concrete provenance (`<repo or task ID / session>: <specific decision>`)
-       in each field's `title`, what is blocked and why in each field's
-       `description`, and full findings, options, and recommendations in
-       `ask_user.message` (never setting `default` on a text field to a passive
-       bail-out that the UI labels `(Recommended)`) so the pinned prompt card
-       is immediately clear on its own without scraping logs (fix clear
-       in-scope review bugs on already-approved tasks directly instead of
-       stopping to ask, and during batch merges either fix localized confirmed
-       defects directly or drop the faulty branch back to its worker without
-       pausing on `ask_user`). The coordinator resolves internal operational
-       routing prompts directly via `answer_session_input`, drains ready merges
-       and queue launches before its own `ask_user`, and **never calls
-       `relay_session_input` or bubbles a child session's `ask_user` up to the
-       main coordinator** (each child asks the user directly in its own session
-       so the main session never hangs waiting; leave the prompt in the child,
-       post at most a brief one-line child-link notice, and return to idle so
-       merges and sweeps keep draining).
+       `<default>`) under `worktree_root`; dispatch parallel subagents only for
+       2+ disjoint items, and after `queue` finishes intake, hand off
+       serialized single-slot items directly to `go` in their isolated worktree.
+       After verified merge with clean `git status`, remove the worktree, run
+       `git worktree prune`, and delete its merged local branch.
+     - Include confirmed `delivery_mode` (`--delivery=local-main` when set),
+       `merge_policy`, `local_push_policy`, `issue_tracking`, `issue_ref`,
+       `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks` (`full`
+       default, or `touched-path` on verified disjoint rebases, failing closed
+       to full suites for overlapping files, schemas, manifests/lockfiles,
+       shared contracts, or unverified disjointness),
+       `accepted_unverified_ui_platforms_json`, and the no-grandchild-spawn /
+       coordinator-gated handoff rule from `project_config` in **every worker
+       kickoff - including read-only research, audit, and triage sessions**.
+       When `issue_tracking=auto` on live intake (never scenario-only
+       previews), preserve any verified `issue_ref` already supplied by an
+       incoming `QUEUE-ADD:` or `architect` sweep message, or search open
+       issues first to deduplicate and reuse any matching issue; otherwise
+       create one concise issue in `target_repo` (verify visibility first;
+       `create_issue` or `--body-file`), persist `owner/repo#N` in
+       `project_queue.issue_ref`, and reconcile (`Fixes #N`, pushed SHA, or
+       `--reason "not planned"`). Keep merge execution coordinator-gated (never
+       pass `--merge=auto`: reuse that same worker session under the per-repo
+       single-writer lock once `merge-tree`, required `architect` review, and
+       `merge_policy` clear). Use URL-aware confidentiality checks and
+       read-only reuse of hash-verified local `.tools/` caches when offline.
+     - Every worker stops and calls `ask_user` on unanswered user/product/scope
+       questions even in `autopilot`, putting `<repo or task ID / session>:
+       <specific decision>` in each field's `title`, impact in `description`,
+       and options/recommendation in `ask_user.message` (fix clear in-scope
+       review bugs directly; during batch merges fix localized defects or drop
+       the faulty branch back to its worker). The coordinator resolves internal
+       routing prompts via `answer_session_input`, drains ready merges/launches
+       before its own `ask_user`, and **never calls `relay_session_input` or
+       bubbles a child session's `ask_user` up to the main coordinator** (each
+       child asks the user directly in its own session so the main session
+       never hangs waiting).
    - **Child session:** Never call `create_session` to spawn an uncoordinated
      grandchild worktree or violate explicit do-not-edit/approval boundaries.
      If the user approves implementation directly inside a coordinated

@@ -18,13 +18,15 @@ and local multi-session workspaces.
   `model`, supported `reasoning_effort` levels from the live spawn schema, and
   context window (`context_tier`: `default` vs. `long_context`, when supported).
 - Optionally wires a timed coordinator sweep (default `off`, relying on
-  `notify_on_idle: "always"` event wakeups; opt-in 15-45m to audit live child
-  worktree diffs, root-cause overlaps, and execution velocity/bottlenecks
-  silently out-of-band via `execution: "coordinator_subagent"` on Persistent
-  Projects or a dedicated child session without `notify_on_idle`, never
-  `inline: true` on the main coordinator chat) and a dedicated `architect`
-  automation child (`off`, `1h` hourly, `daily`, or `weekly`) via
-  `save_session_automation`.
+  `notify_on_idle: "always"` event wakeups; opt-in 15-45m runs the canonical
+  [manager-sweep.md](references/manager-sweep.md) checklist covering
+  overlap/velocity checks, `ready_to_merge` drain and release-hold verification
+  with held/blocked counts, `done`/`cancelled` unarchived-child straggler and
+  post-disposition audit cleanup, and flagging stale manual-only `queued` items
+  out-of-band via `execution: "coordinator_subagent"` on Persistent Projects or
+  a dedicated child session without `notify_on_idle`, never `inline: true` on
+  the main coordinator chat) and a dedicated `architect` automation child
+  (`off`, `1h` hourly, `daily`, or `weekly`) via `save_session_automation`.
 - Supports read-only execution velocity and bottleneck audits
   ([velocity-audit.md](references/velocity-audit.md)) covering
   `reasoning_effort` turn drag, `context_tier` compaction pressure,

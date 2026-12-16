@@ -10,6 +10,9 @@ const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8")
 const velocityAudit = (
   await readFile(new URL("../references/velocity-audit.md", import.meta.url), "utf8")
 ).replace(/\r\n/g, "\n");
+const managerSweep = (
+  await readFile(new URL("../references/manager-sweep.md", import.meta.url), "utf8")
+).replace(/\r\n/g, "\n");
 const evalSpec = await readFile(
   new URL("../evals/project-setup/eval.yaml", import.meta.url),
   "utf8",
@@ -174,12 +177,13 @@ test("step 2 explicitly prompts for 1h architect cadence and model reasoning_eff
   }
 });
 
-test("evals cover PR default setup, local-main personal setup, re-run preservation, and velocity audit", () => {
+test("evals cover PR default setup, local-main personal setup, re-run preservation, velocity audit, and manager_sweep", () => {
   for (const name of [
     "setup-org-repo-pr-mode",
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",
     "velocity-bottleneck-audit-recommendations",
+    "manager-sweep-stragglers-release-hold-and-stale-manual",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }
@@ -291,6 +295,7 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
     ["../SKILL.md", skill],
     ["../README.md", readme],
     ["../references/velocity-audit.md", velocityAudit],
+    ["../references/manager-sweep.md", managerSweep],
   ]) {
     for (const [, target] of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
       if (/^(?:https?:|#)/.test(target)) continue;
@@ -298,5 +303,65 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
       assert.ok(url.href.startsWith(root.href), `Link escapes skill: ${target}`);
       await readFile(url);
     }
+  }
+});
+
+test("manager_sweep checklist, done straggler archiving, post-disposition audits, and release-hold auto-drain", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+
+  assert.ok(
+    Math.max(...managerSweep.split("\n").map((line) => line.length)) <= 120,
+    "wrap manager-sweep.md lines to <= 120 chars",
+  );
+  assert.doesNotMatch(managerSweep, /[\u2013\u2014]/, "use ASCII hyphens in manager-sweep.md");
+  assert.doesNotMatch(
+    managerSweep,
+    /[A-Za-z]:\\Users\\|\/Users\/[A-Za-z]/,
+    "no workstation paths in manager-sweep.md",
+  );
+
+  for (const phrase of [
+    "[manager sweep](references/manager-sweep.md)",
+    "even when `release_freeze` is `off`",
+    "explicit release-hold linkage (or `depends_on` on the release-cut item)",
+    "auto-drain it once the linked release-cut item reaches terminal `done`/`cancelled` (and any `active_release_scope` clears)",
+    "report held `ready_to_merge` items plus blocked downstream counts in sweeps when non-zero",
+    "reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation sessions)",
+    "instead of excluding `done` rows from sweep checks",
+    "never mark an audit or planning row `done` while actionable findings still await user disposition via `ask_user`",
+    "once all actionable findings are dispositioned (follow-ups queued, implemented, or declined) and the 3-part gate passes (`idle`, clean `git status`, zero unmerged commits, zero pending inputs/automations), mark the row `done` (or `cancelled`), call `archive_session` immediately, and enforce during `manager_sweep`",
+    "when `archive_session` is unavailable and all 3 checks pass, remove verified merged worktrees",
+    "flag stale `queued` items requiring manual/human action (such as physical-device checks) so they do not sit silently unlaunched",
+    "staying silent with zero noise on clean no-op sweeps",
+  ]) {
+    assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing lifecycle/sweep contract: ${phrase}`);
+  }
+
+  for (const phrase of [
+    "## 1. Overlap and Execution Velocity Checks",
+    "## 2. `ready_to_merge` Drain and Release-Hold Verification",
+    "## 3. `done`/`cancelled` Straggler Cleanup and Post-Disposition Audit Archiving",
+    "## 4. Stale Manual-Only `queued` Items",
+    "[velocity audit](velocity-audit.md)",
+    "`<default>...HEAD` in local-only repos",
+    "First inspect open audit/planning sessions whose actionable findings have all been dispositioned",
+    "even when `release_freeze` is `off` or `release_orchestration` is `manual`",
+    "preserving active release-hold `depends_on` edges",
+    "explicit release-hold linkage",
+    "only after the linked release-cut item reaches terminal `done`/`cancelled`",
+    "blocked downstream queue counts",
+    "excluding scheduled automation sessions",
+    "local `<default>` in local-only repos",
+    "verify the 3-part archive gate",
+    "zero-edit dispositioned audit/planning session with `git rev-list --count <base>..HEAD == 0`",
+    "Keep an audit or planning row open (do not mark it `done`) while any actionable finding still awaits user disposition via `ask_user` (including partial dispositions)",
+    "mark the row `done` (or `cancelled` if declined) and call `archive_session` immediately",
+    "physical-device verification",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing required checklist guidance: ${phrase}`,
+    );
   }
 });

@@ -122,7 +122,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   }
 });
 
-test("evals cover overlap holding, ratchet tagging, child-session handoff, and cross-repo routing", () => {
+test("evals cover overlap holding, ratchet tagging, child-session handoff, cross-repo routing, and release-hold/audit lifecycle", () => {
   for (const name of [
     "queue-overlapping-ux-regression-with-ratchet",
     "queue-from-child-forwards-to-project",
@@ -130,7 +130,26 @@ test("evals cover overlap holding, ratchet tagging, child-session handoff, and c
     "queue-cross-repo-initial-intake",
     "queue-cross-repo-midtask-discovery",
     "queue-consolidates-shared-root-cause-overlap",
+    "queue-release-hold-and-audit-disposition",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
+  }
+});
+
+test("workflow covers done straggler archiving, post-disposition audits, release-hold auto-drain, and stale manual queued items", () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  for (const phrase of [
+    "Explicit release-hold linkage & auto-drain:",
+    "even when `release_freeze` is `off`",
+    "explicit release-hold linkage (or `depends_on` on the release-cut item)",
+    "preserve those hold edges during promotion, auto-drain it once the linked release-cut item reaches terminal `done`/`cancelled` (and any `active_release_scope` clears)",
+    "report held `ready_to_merge` items plus blocked downstream counts in sweeps when non-zero",
+    "Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation sessions) instead of excluding `done` rows from sweep checks",
+    "verify the 3-part archive gate",
+    "Never mark an audit or planning row `done` while actionable findings still await user disposition via `ask_user`",
+    "once all actionable findings are dispositioned and the 3-part archive gate passes (`idle`, clean `git status`, zero unmerged commits, zero pending inputs/automations), mark the row `done` (or `cancelled`) and trigger immediate `archive_session` (and enforce during `manager_sweep`)",
+    "flag stale `queued` items requiring manual/human action (such as physical-device checks) in `manager_sweep` so they do not sit silently unlaunched",
+  ]) {
+    assert.ok(normalized.includes(phrase), `missing queue lifecycle contract: ${phrase}`);
   }
 });
