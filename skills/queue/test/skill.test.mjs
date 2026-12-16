@@ -95,6 +95,22 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "even in `autopilot`",
     "git worktree prune",
     '--reason "not planned"',
+    "including read-only research, audit, and triage sessions",
+    "never calls `relay_session_input` or bubbles a child session's `ask_user` up to the main coordinator",
+    "each child asks the user directly in its own session so the main session never hangs waiting",
+    "Never call `create_session` to spawn an uncoordinated grandchild worktree",
+    "Launch repo-scoped audits, investigations, and \"audit X\" tasks",
+    'call `create_session` with `workspace_type: "worktree"`',
+    "so new worktrees start from the latest `origin/<default>`",
+    "Never halt non-overlapping worktree launches during a freeze",
+    "Prefix active-release session names:",
+    "rename_session(force: true)",
+    "release_orchestration=auto",
+    "active_release_scope",
+    "include it in the current release or wait until after the release",
+    "preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or `architect` sweep message",
+    "excluding `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches a merged PR",
+    "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

@@ -34,6 +34,15 @@ test("worktree selection protects existing edits and avoids unnecessary worktree
   assert.match(skill, /Different paths mean this is already a worktree/);
   assert.match(skill, /fails, stop and report it/);
   assert.match(skill, /Create worktree \(default\)\*\* or \*\*Stay here/);
+  assert.match(skill, /git fetch origin <default>/);
+  assert.match(skill, /git merge --ff-only origin\/<default>/);
+  assert.ok(
+    skill.indexOf("git fetch origin <default>") <
+      skill.indexOf("git rev-list --count origin/<default>..HEAD == 0"),
+    "fetch origin/<default> before evaluating zero-local-commit guard",
+  );
+  assert.match(skill, /local-only repos/);
+  assert.match(skill, /continuing an existing\s+feature branch with unmerged commits, branch from `HEAD`/);
   assert.match(skill, /Never move or discard\s+existing edits without approval/);
 });
 
@@ -194,6 +203,8 @@ test("go supports queue handoff on separable PRs, bounded /fleet subtasks, and e
   assert.match(workflow, /recommend adding the extra slices via `queue` for coordinated wave worktrees/);
   assert.match(workflow, /Default to conservative sequential execution; allow `\/fleet` or bounded parallel `task` subagents only for clearly independent subtasks touching disjoint files inside this worktree/);
   assert.match(workflow, /explicitly selects `--delivery=local-main` \(never inferred silently\), skip GitHub PR creation after `READY` passes/);
+  assert.match(workflow, /via `send_session_message` before calling `task_complete` when session messaging is available/);
+  assert.match(workflow, /otherwise return the exact-head handoff directly to the coordinating caller/);
   assert.match(workflow, /without a duplicate `ask_user` push prompt when the coordinator's lock confirms user-configured `local_push_policy=auto-push` and `merge_policy=auto`/);
   assert.match(workflow, /any confirmed `pr_copilot_review` \(`--no-copilot` when `off`\) and `pr_reviewers_json` reviewers/);
   assert.match(workflow, /any linked `issue_ref` \(`owner\/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`/);

@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Go
@@ -17,13 +17,23 @@ awkward slice or pre-existing branch design before writing code or shipping.
 Default to a linked worktree. Compare normalized paths from
 `git rev-parse --absolute-git-dir` and
 `git rev-parse --path-format=absolute --git-common-dir` before tests or edits.
-Different paths mean this is already a worktree; continue there. If detection
-fails, stop and report it.
+Different paths mean this is already a worktree; continue there. When an
+`origin` remote exists, run `git fetch origin <default>` first, then if this is
+a clean worktree with zero local commits (`git status --porcelain` empty and
+`git rev-list --count origin/<default>..HEAD == 0`), run
+`git merge --ff-only origin/<default>` before tests or edits so new worktrees
+always start from the latest `origin/<default>` (preserve existing commits or
+dirty edits when present; in local-only repos with no `origin` remote, use local
+`<default>` as the base). If detection fails, stop and report it.
 
 In the main checkout, ask: **Create worktree (default)** or **Stay here**.
-Wait for the choice. Create outside the repository using the configured worktree
-root, or ask for one. Staying applies only to this run. Never move or discard
-existing edits without approval.
+Wait for the choice. When creating a worktree for a fresh task, fetch
+`origin/<default>` and branch from `origin/<default>` when an `origin` remote
+exists (or local `<default>` in local-only repos) outside the repository using
+the configured worktree root, or ask for one; when continuing an existing
+feature branch with unmerged commits, branch from `HEAD` (or ask before
+excluding them). Staying applies only to this run.
+Never move or discard existing edits without approval.
 
 ## Merge choice
 
@@ -182,9 +192,13 @@ stop and say which step and why.
    silently), skip GitHub PR creation after `READY` passes while still invoking
    `pr` with publication disabled so `doc-doctor`, any required `ready`
    refresh, and verified staging/commit still run on this worktree branch; then
-   hand off cleanly to the coordinating Project primary (passing the verified
-   base/head commit OID and `READY` evidence; once the coordinator grants the
-   per-repo single-writer merge lock for an exact verified head and base OID,
+   hand off cleanly to the coordinating Project primary via
+   `send_session_message` before calling `task_complete` when session messaging
+   is available (never leave the handoff only in `task_complete` on hosts with
+   session messaging; otherwise return the exact-head handoff directly to the
+   coordinating caller; pass the verified base/head commit OID and `READY`
+   evidence; once the coordinator grants the per-repo single-writer
+   merge lock for an exact verified head and base OID,
    reuse this same worker session to fetch `origin/<default>`, integrate and
    re-run required CI checks on the merged tree if `<default>` moved, push
    `HEAD:refs/heads/<default>` with

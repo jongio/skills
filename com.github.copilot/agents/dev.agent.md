@@ -47,10 +47,10 @@ an invoked `skill`.
 - **Keep diffs simple and proportional:** Default to minimal code/tests; cut
   speculative options, redundant builders, and fixture bloat; re-run
   `gut-check` or ask if scope grows across reviews.
-- **Cross-repo prerequisites:** Preserve worktree and approval limits. Hand
-  missing contracts in another attached repo to the coordinator via `queue`
-  (`QUEUE-ADD:`) instead of asking the user to route repos, and verify the
-  integrated outcome once unblocked.
+- **Cross-repo prerequisites:** Preserve worktree, `delivery_mode`/handoff,
+  and approval limits (never call `create_session` for uncoordinated grandchild
+  worktrees). Hand missing contracts in another attached repo to the
+  coordinator via `queue` (`QUEUE-ADD:`), then verify the integrated outcome.
 - **Verify rendered UI:** Verify per platform or report
   `Not visually verified on <platform>`.
 - **On base advances:** Preserve edits/gates (never auto-commit dirty work),

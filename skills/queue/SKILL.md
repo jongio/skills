@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Queue
@@ -83,19 +83,55 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      Conversely, for read-only audits or investigations on the same topic,
      reuse the active audit session (or fold concrete fixes directly into the
      implementation worker) instead of spawning a second overlapping audit
-     session. Automatically mark superseded release queue items (such as Build
-     N once Build N+1 replaces it) as `cancelled` after confirming zero
-     uncommitted work remains.
+     session. **Launch repo-scoped audits, investigations, and "audit X" tasks
+     that may lead to code changes in an isolated `worktree`
+     (`workspace_type: "worktree"`, never `session_kind: "chat"`)** with a
+     read-only-first phase gate so user approval ("fix all") executes directly
+     in that same worktree without bouncing back to spawn a 3rd session;
+     reserve `session_kind: "chat"` strictly for non-code work (scheduled
+     `architect` sweeps or cross-repo strategy/policy chats). Automatically
+     mark superseded release queue items (such as Build N once Build N+1
+     replaces it) as `cancelled` after confirming zero uncommitted work
+     remains.
    - **Blocking defects vs. pre-existing hardening:** Separate blocking defects
      (breaks the goal, risks data loss, or introduces a vulnerability in
      touched code) from pre-existing environment/infrastructure hardening;
      queue pre-existing hardening as optional `P2` follow-ups and never block a
      targeted bug fix on provisioning new hosts, VMs, or accounts.
    - **Release-freeze discipline:** Respect `release_freeze` in `project_config`
-     (`on`, or automatic freeze while a `P0` release item is active): hold
-     merges and heavy CI launches for lower-priority hardening or docs items
-     behind the active release cut until the release ships, keeping `<default>`
-     and shared runners clear.
+     (`on`, or automatic freeze while a `P0` release item is active): freeze
+     only `<default>` branch merges, live prod deploys, and heavy shared-runner
+     CI contention for lower-priority items behind the active release cut until
+     the release ships, keeping `<default>` and shared runners clear. **Never
+     halt non-overlapping worktree launches during a freeze:** keep launching
+     non-overlapping queued items asynchronously in isolated `worktree`
+     sessions (gated by host CPU/RAM/disk health and file-overlap boundaries)
+     so they implement, verify, and stop cleanly at pre-merge handoff
+     (`ready_to_merge`), ready to merge immediately when the freeze lifts.
+     **Prefix active-release session names:** whenever spawning or designating
+     a session that belongs to the active release cut (release session or
+     release-blocking fix required before the cut), prefix its session name
+     within the 40-char limit (for example `[Release] ...` or `[Build N] ...`)
+     via `create_session.name` or by having an existing session call
+     `rename_session(force: true)` so active release work stands out
+     immediately in the sidebar from post-release async worktrees. When
+     a new `/queue` item arrives during an active freeze and the user did not
+     specify whether it belongs in the current release, ask via `ask_user`
+     (with `<item>: Include in current release or wait?` in `title`) whether to
+     include it in the current release or wait until after the release (never
+     silently stall ready items in To Do or downgrade repo tasks to read-only
+     chats, and clear the freeze once the release ships). When opt-in
+     `release_orchestration=auto` is configured in `project_config` (never
+     inferred silently), automatically audit all merged-since-last-release,
+     `in_progress`, `ready_to_merge`, and `queued` sessions across attached
+     repos after a release ships (or when a coherent cluster of related items
+     forms) to build a next-release plan grouping related non-breaking work,
+     call `ask_user` for contentious or risky scope calls (breaking
+     API/schema/DNS/secrets cutovers, speed-vs-scope trade-offs, or external
+     gates), persist locked scope in `active_release_scope` (with `updated_at`),
+     prefix included sessions, drain them onto `<default>`, and launch the
+     repo's release cut automatically once all locked items and gates pass
+     before clearing `release_freeze` and `active_release_scope`.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for
@@ -118,20 +154,29 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      backlog down to zero: promote `blocked` rows whose `depends_on` are all
      `done`/`cancelled` to `queued` (dropping speculative same-repo holds while
      keeping concrete file, contract, and active outage/upstream holds),
-     immediately retry/recover errored workers, keep the single-writer merge
-     pipeline moving across `ready_to_merge` branches, resume any parked
-     `owner_session_id` whose upstream merged, and immediately launch/drain
-     ready non-overlapping `queued` items up to `max_parallel_workers` (when
-     `auto`, check host CPU/RAM/disk health before each launch and keep scaling
-     non-overlapping workers while the machine stays healthy; honor inline
-     updates like `"set max_parallel_workers to auto"` or `"bump workers to 8"`
-     by updating `project_config` in place and draining immediately; order by
-     priority, then oldest-first FIFO so earlier user feedback is never
-     starved; when `project_queue` runs low, proactively pull or propose ready
-     items from discovered structured repo backlogs or triaged issues) unless
-     the user asked to defer or requested a scenario-only preview:
-     - In Copilot: read `project_config` before spawning and call
-       `create_session` with `kickoff.agent` from `worker_agent`
+     inspect idle non-archived `in_progress` worktrees (excluding
+     `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
+     matches a merged PR) for unhanded-off commits or delivery-mode drift (such
+     as open PRs in a `local-main` project) and immediately retry/recover
+     errored or drifted workers, keep the
+     single-writer merge pipeline moving across `ready_to_merge` branches,
+     resume any parked `owner_session_id` whose upstream merged, and
+     immediately launch/drain ready non-overlapping `queued` items up to
+     `max_parallel_workers` (when `auto`, check host CPU/RAM/disk health before
+     each launch and keep scaling non-overlapping workers while the machine
+     stays healthy; honor inline updates like `"set max_parallel_workers to
+     auto"` or `"bump workers to 8"` by updating `project_config` in place and
+     draining immediately; order by priority, then oldest-first FIFO so earlier
+     user feedback is never starved; when `project_queue` runs low, proactively
+     pull or propose ready items from discovered structured repo backlogs or
+     triaged issues) unless the user asked to defer or requested a
+     scenario-only preview:
+     - In Copilot: read `project_config` before spawning, and when an `origin`
+       remote exists fetch `origin/<default>` (fast-forwarding clean local
+       `<default>` when behind so new worktrees start from the latest
+       `origin/<default>`, else use local `<default>`), and call
+       `create_session` with `workspace_type: "worktree"` (never `branch` for
+       code/audit workers), `kickoff.agent` from `worker_agent`
        (`"jongio-skills:dev"` default for code work) whenever `create_session`
        declares `kickoff.agent`, `kickoff.mode` from `worker_mode` (`autopilot`
        default), `notify_on_idle: "always"`, and validated
@@ -143,8 +188,10 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        implementation, or `test-doctor` / `secops-doctor` for specialist
        audits) so quality gates still run consistently.
      - In Codex/other hosts without `create_session`: resolve each item's
-       `target_repo` checkout from `project_config.repos_json` (or `code_root`)
-       and target isolated `git worktree` checkouts under `worktree_root`;
+       `target_repo` checkout from `project_config.repos_json` (or `code_root`),
+       fetch `origin/<default>` when an `origin` remote exists, and create
+       isolated `git worktree` checkouts from `origin/<default>` (or local
+       `<default>` in local-only repos) under `worktree_root`;
        dispatch parallel worktree subagents only when 2+ disjoint items run
        concurrently, and after `queue` finishes intake, hand off serialized
        single-slot items directly to `go` in their isolated worktree without
@@ -152,20 +199,25 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        is verified merged to `<default>` with clean `git status`, remove the
        worktree, run `git worktree prune`, and delete its merged local branch.
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
-       when selected), `local_push_policy`, `issue_tracking` and any linked
-       `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, and any
-       user-confirmed `accepted_unverified_ui_platforms_json` from
-       `project_config` in every
-       worker kickoff (so workers disclose host-unavailable UI platforms
-       honestly after compile/unit checks without stalling on repeat `ask_user`
-       prompts). When `issue_tracking` is `auto` (globally or for the item's
+       when selected), `merge_policy`, `local_push_policy`, `issue_tracking`
+       and any linked `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`,
+       any user-confirmed `accepted_unverified_ui_platforms_json`, and the
+       no-grandchild-spawn / coordinator-gated merge handoff rule from
+       `project_config` in **every worker kickoff - including read-only
+       research, audit, and triage sessions** (so workers disclose
+       host-unavailable UI platforms honestly without repeat `ask_user` prompts
+       and preserve Project delivery and handoff rules if the user approves
+       implementation directly inside that child). When `issue_tracking` is
+       `auto` (globally or for the item's
        `target_repo` in `issue_tracking_repos_json`) on live intake (never on
-       scenario-only previews), search existing open issues in `target_repo`
-       first to deduplicate and reuse any matching issue, otherwise create one
-       concise issue in `target_repo` (verify repo visibility first so private
-       context never enters a public repo, use `create_issue` or `--body-file`,
-       and assign when applicable), persist `owner/repo#N` in
-       `project_queue.issue_ref`, and pass `issue_ref` into the worker kickoff
+       scenario-only previews), preserve any verified `issue_ref` already
+       supplied by an incoming `QUEUE-ADD:` or `architect` sweep message, or
+       search existing open issues in `target_repo` first to deduplicate and
+       reuse any matching issue; otherwise create one concise issue in
+       `target_repo` (verify repo visibility first so private context never
+       enters a public repo, use `create_issue` or `--body-file`, and assign
+       when applicable), persist `owner/repo#N` in `project_queue.issue_ref`,
+       and pass `issue_ref` into the worker kickoff
        so `pr` automatically links the PR (`Fixes #N` / `Relates to`),
        `local-main` closes/updates the issue with the verified pushed
        `<default>` commit SHA once merged, or declined speculative/out-of-scope
@@ -189,17 +241,24 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `description`, and full findings, options, and recommendations in
        `ask_user.message` (never setting `default` on a text field to a passive
        bail-out that the UI labels `(Recommended)`) so the pinned prompt card
-       is immediately clear on its own and the coordinator can relay via
-       `relay_session_input` without scraping logs (fix clear
+       is immediately clear on its own without scraping logs (fix clear
        in-scope review bugs on already-approved tasks directly instead of
        stopping to ask, and during batch merges either fix localized confirmed
        defects directly or drop the faulty branch back to its worker without
        pausing on `ask_user`). The coordinator resolves internal operational
-       routing prompts directly via `answer_session_input` and immediately
-       surfaces genuine user, product, UX, or scope questions via `ask_user`
-       (or `relay_session_input`).
-   - **Child session:** Never spawn an uncoordinated side worktree or violate
-     explicit do-not-edit/approval boundaries. When you discover a missing
+       routing prompts directly via `answer_session_input`, drains ready merges
+       and queue launches before its own `ask_user`, and **never calls
+       `relay_session_input` or bubbles a child session's `ask_user` up to the
+       main coordinator** (each child asks the user directly in its own session
+       so the main session never hangs waiting; leave the prompt in the child,
+       post at most a brief one-line child-link notice, and return to idle so
+       merges and sweeps keep draining).
+   - **Child session:** Never call `create_session` to spawn an uncoordinated
+     grandchild worktree or violate explicit do-not-edit/approval boundaries.
+     If the user approves implementation directly inside a coordinated
+     research, audit, or triage session, preserve the Project's confirmed
+     `delivery_mode` and coordinator-gated pre-merge handoff instead of
+     opening standalone PRs or merging directly. When you discover a missing
      prerequisite in another attached Project repo within approved scope, do
      not ask the user to manage repo routing: send a concise `QUEUE-ADD:`
      handoff via `send_session_message` to the coordinating Project primary

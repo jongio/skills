@@ -26,13 +26,17 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /consolidate overlaps proactively/);
   assert.match(rule, /drain ready merges/);
   assert.match(rule, /merge_policy/);
-  assert.match(rule, /always use `ask_user`/);
+  assert.match(rule, /always use `ask_user` even in `autopilot`/);
   assert.match(rule, /field\s+`title`\+`description`/);
   assert.match(rule, /stay silent on no-op/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
   assert.match(rule, /only `idle`, verified-merged/);
   assert.match(rule, /keep\s+audits\/plans with findings open/);
+  assert.match(rule, /no open work\/questions\/schedules/);
+  assert.match(rule, /omit on scheduled\s+`architect`;\s+require `send_session_message` for findings\/errors/);
+  assert.match(rule, /`delivery_mode`\/handoff on all kickoffs; repo audits use worktrees, not\s+chats/);
+  assert.match(rule, /never call\s+`relay_session_input` or bubble child `ask_user` to main/);
 });
 
 test("canonical global rule loader exposes autonomous-standards cleanly", () => {

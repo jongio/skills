@@ -38,6 +38,8 @@ const ROLE_AGENTS = [
       "Separate blocking defects",
       "active live gate",
       "even in `autopilot`",
+      "issue_tracking=auto",
+      "file one concise GitHub issue per concrete verified finding",
     ],
   },
 ];
