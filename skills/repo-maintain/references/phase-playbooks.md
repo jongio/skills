@@ -52,10 +52,10 @@ Each phase runs against the isolated worktree, verifies its changes with the rep
 
 | Phase | Specialist Skills | Skip Gate | Required Verification | Atomic Commit Message |
 | --- | --- | --- | --- | --- |
-| **1. Governance & Runtime Parity** | `repo-ready` + `ci-doctor` | Only when excluded by `--stages` | `actionlint` / workflow YAML check + runtime version parity across manifests | `chore(repo-maintain): align repo governance, workflows, and runtime parity` |
+| **1. Governance, Naming CI Gate & Runtime Parity** | `repo-ready` + `ci-doctor` | Only when excluded by `--stages` | `actionlint` / workflow YAML check + runtime version parity + PR CI naming-gate check | `chore(repo-maintain): align repo governance, workflows, and runtime parity` |
 | **2. Dependencies & Companion Syncs** | `deps-doctor` | No dependency manifests or workflows present | Lockfile integrity + full build & test suite + license compatibility check | `chore(deps): apply vetted dependency updates` |
 | **3. Security & Stealth Audit** | `secops-doctor` | Only when excluded by `--stages` | Build + security regression tests + Stealth Mode redaction check on public repos | `fix(repo-maintain): harden input validation and configuration defaults` |
-| **4. Idiomatic Refactoring** | `refactor` | Only Level 3 candidates found (file `[Refactor L3]` issue instead) | Full unit/integration test suite with zero behavior drift | `refactor(repo-maintain): apply verified level 1-2 cleanups` |
+| **4. Idiomatic Refactoring & Naming Hygiene** | `refactor` + `naming-audit` | Only Level 3 candidates found (file `[Refactor L3]` issue with rename map instead) | `scripts/repo-maintain.mjs naming-audit` (0 new violations; targeted L1-2 cleared; deferred L3 tracked in `baseline` or `[Refactor L3]`) + full unit/integration test suite | `refactor(repo-maintain): apply verified level 1-2 cleanups` |
 | **5. Coverage & Runtime Quality** | `test-doctor` | No executable code/test runner | Coverage runner (`>= coverageThreshold%` on touched files) + optional Playwright console gate | `test(repo-maintain): close branch and diff coverage gaps` |
 | **6. Docs, Skills & Evals** | `doc-doctor` + `skill-doctor` + `eval-doctor` | Skip `skill-doctor` if no `skills/`; skip `eval-doctor` if no `evals/` or `.vally.yaml` | Link check + `vally skill lint` + `vally lint --strict` + deterministic skill tests | `docs(repo-maintain): sync documentation, skills, and eval suites` |
 
@@ -76,3 +76,59 @@ Inspect open dependency bot PRs during Phase 2:
 | Introduces a `GPL`/`AGPL`/`SSPL` copyleft transitive license in an `MIT`/`Apache-2.0`/`BSD` repository | Do **not** merge. Block and escalate under `Needs My Attention`. |
 | Semver-major upgrade with breaking public API or config changes that cannot be fixed forward mechanically | Do **not** auto-merge. Escalate under `Needs My Attention` with migration impact summary. |
 | Release age is younger than `cooldownDays` (`7` days default) and is **not** a CISA KEV active-exploitation patch without an older safe version | Hold / defer until the release age window passes. |
+
+## 5. Naming Hygiene & Terminology Drift Auditing
+
+Declare repository naming rules under `.github/repo-maintain.json#namingHygiene` or standalone `.github/naming-hygiene.json`:
+
+```json
+{
+  "namingHygiene": {
+    "excludePaths": ["docs/archive/**"],
+    "bannedTerms": [
+      {
+        "id": "legacy-term",
+        "pattern": "legacy_term",
+        "replacement": "canonical_term",
+        "wholeWord": true,
+        "excludePaths": ["migrations/**"],
+        "allowlist": ["legacy_term_migration_note"]
+      }
+    ],
+    "brandGuard": [
+      {
+        "id": "sample-brand",
+        "pattern": "SampleBrand",
+        "allowedPaths": ["config/brand/**", "README.md"],
+        "replacement": "config.brandName"
+      }
+    ],
+    "parityRules": [
+      {
+        "id": "client-screens",
+        "directories": ["clients/ios/screens", "clients/android/screens"],
+        "stripExtensions": true,
+        "stripSuffixes": ["View", "Screen"],
+        "caseInsensitive": true
+      }
+    ],
+    "baseline": [
+      {
+        "file": "src/api/routes.ts",
+        "ruleId": "old-route",
+        "issue": "#42",
+        "reason": "Deferred Level 3 contract rename tracked in [Refactor L3]"
+      }
+    ]
+  }
+}
+```
+
+### Deterministic Audit & Per-PR CI Gate
+
+- Run `node <skill-dir>/scripts/repo-maintain.mjs naming-audit --cwd .` during Phase 4 (and verify `ciGateConfigured` during Phase 1). The scanner respects `.gitignore` via `git ls-files`, skips binary files and symlinks outside the repository root, auto-excludes its own config file to prevent self-matches, rejects unsafe backtracking regexes, scans full text lines up to the 2 MiB file cap, and exits `1` whenever unbaselined violations exist.
+- **Per-PR CI enforcement on fresh runners:** Because `<skill-dir>` exists only in the agent environment, recommend wiring a pull-request job step in `.github/workflows/*.yml` (triggered on `pull_request` / `merge_group` without `continue-on-error: true` or `|| true`) that runs either the repository's committed deterministic naming script (declared in `namingHygiene.checkCommand`, e.g., `node scripts/check-naming.mjs`) or a pinned, vendored copy of `repo-maintain.mjs` invoked with `naming-audit --require-config` (failing closed if a PR removes the config file).
+- **Deferred Level 3 baseline & Phase 4 verification:** Reviewed, issue-tracked Level 3 findings may be recorded in `namingHygiene.baseline` (`file`, `ruleId`, optional `matched`, `line`, `count` defaulting to `1`, `issue`, `reason`) so CI and Phase 4 block any new drift (including extra occurrences in the same file) without failing on tracked migration debt. When pre-existing Level 3 findings are not yet baselined, verify Phase 4 by confirming all targeted Level 1-2 findings are eliminated with zero new violations so clean Level 1-2 commits are never rolled back by deferred Level 3 items.
+- **Compatibility-impact rename classification:**
+  - **Level 1-2 (Direct Greenfield Rename):** Strictly internal, non-exported identifiers (local variables, private helpers, internal comments/docs) with zero public API, CLI, environment-variable, HTTP route, serialized wire-format, or schema impact. Rename directly without compatibility shims and verify with tests.
+  - **Level 3 (`[Refactor L3]` Tracking Issue):** Cross-module, cross-platform, or externally observable contract renames (public exports, routes, CLI flags, env flags, schemas, bundle IDs). Never make unapproved breaking renames; file or update a deduplicated `[Refactor L3]` / naming-audit tracking issue containing a concrete `old -> new` rename map and affected files.

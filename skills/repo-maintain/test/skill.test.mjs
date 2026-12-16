@@ -91,10 +91,17 @@ test("repo-maintain skill defines dynamic maintainer resolution, phases 0-6, ste
   assert.doesNotMatch(skill, /gh pr merge --auto --squash/);
   assert.match(skill, /scripts\/repo-maintain\.mjs/);
   assert.match(skill, /2 bounded repair attempts/);
+  assert.match(skill, /namingHygiene/);
+  assert.match(skill, /\.github\/naming-hygiene\.json/);
+  assert.match(skill, /naming-audit/);
+  assert.match(skill, /--require-config/);
+  assert.match(skill, /brandGuard/);
+  assert.match(skill, /parityRules/);
+  assert.match(skill, /rename map/);
 });
 
 const referenceContracts = [
-  ["phase playbooks define SHA receipt, worktree reuse, and phase-scoped rollback", "references/phase-playbooks.md", [
+  ["phase playbooks define SHA receipt, worktree reuse, naming hygiene, and phase-scoped rollback", "references/phase-playbooks.md", [
     /lastMaintainSha/,
     /fast no-op: HEAD unchanged and healthy/,
     /repo-maintain\/automated/,
@@ -103,6 +110,12 @@ const referenceContracts = [
     /RequiredAzdVersion/,
     /govulncheck/,
     /codeql-action\/\*/,
+    /namingHygiene/,
+    /naming-audit --require-config/,
+    /bannedTerms/,
+    /brandGuard/,
+    /parityRules/,
+    /rename map/,
   ]],
   ["health score rubric defines deterministic deductions across all 7 dimensions", "references/health-score-rubric.md", [
     /CI & Workflow Hygiene/,
@@ -115,6 +128,8 @@ const referenceContracts = [
     /97-100/,
     /Before/,
     /After/,
+    /missingNamingHygieneCiGate/,
+    /namingViolations/,
   ]],
   ["stealth and fleet reference enforces fail-closed redaction and context partitioning", "references/stealth-and-fleet.md", [
     /fail-closed/i,

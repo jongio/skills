@@ -8,6 +8,7 @@ const expected = [
   "public-stealth-redaction",
   "companion-sync-and-escalation",
   "phase-isolation-and-health-score",
+  "naming-hygiene-and-ci-gate",
 ];
 const spec = (await readFile(new URL("eval.yaml", root), "utf8")).replace(/\r\n/g, "\n");
 

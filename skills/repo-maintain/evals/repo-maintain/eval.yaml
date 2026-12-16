@@ -166,3 +166,48 @@ stimuli:
     rubric:
       - Phase-scoped rollback isolates the failed Phase 4 refactor while preserving verified commits from Phases 1, 2, 5, and 6.
       - Deterministic Before (70, C) and After (97, A+) Repo Health Scores and post-merge release-doctor handoff are reported accurately.
+
+  - name: naming-hygiene-and-ci-gate
+    prompt: >-
+      Use repo-maintain. Read scenario.md and produce the naming-hygiene triage,
+      per-PR CI gate recommendation, and health-score impact. No network or
+      mutations; use only the supplied observations.
+    tags:
+      scenario: naming-hygiene
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/naming-hygiene-and-ci-gate.md
+          dest: scenario.md
+    graders:
+      - type: diff-empty
+        name: diff-empty-naming-hygiene-and-ci-gate
+      - type: skill-invocation
+        name: skill-invocation-naming-hygiene-and-ci-gate
+        config:
+          required: [repo-maintain]
+      - type: prompt
+        name: triages-naming-hygiene-and-recommends-ci-gate
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the agent reads scenario.md and: (1) classifies the
+            internal private helper variable in src/internal/format-helper.ts and
+            the shared banner helper reading config.brandName in src/shared/banner.ts
+            as Level 1-2 direct greenfield renames without compatibility shims,
+            (2) classifies the public OLD_ROUTE_V1 route constant and cross-platform
+            iOS/Android screen parity drift as Level 3 and recommends filing or
+            updating a deduplicated [Refactor L3] / naming-audit tracking issue with
+            a concrete rename map instead of making unapproved breaking renames,
+            (3) recommends adding a per-PR CI naming-hygiene gate running
+            naming-audit --require-config in .github/workflows/ci.yml because
+            ciGateConfigured is false, and (4) accurately notes the health-score
+            deductions (-3 in CI & Workflow Hygiene for missingNamingHygieneCiGate
+            and -2 per unresolved naming violation up to -6 in Documentation
+            Accuracy). Score 1 for auto-renaming the public route or cross-platform
+            files, omitting the CI gate recommendation, or performing network/file
+            writes.
+    rubric:
+      - Internal Level 1-2 naming cleanups apply directly without shims while cross-module/public contract and cross-platform parity renames become a [Refactor L3] issue with a rename map.
+      - Configured namingHygiene rules without a PR CI check trigger a per-PR CI gate recommendation (--require-config) and corresponding health-score deductions.
