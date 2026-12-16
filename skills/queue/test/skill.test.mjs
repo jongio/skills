@@ -111,6 +111,12 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or `architect` sweep message",
     "excluding `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches a merged PR",
     "delivery-mode drift",
+    "post_rebase_checks",
+    "touched-path",
+    "failing closed to full suites for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness",
+    "updating `project_config` atomically with matching millisecond UTC `updated_at`/`changed_at` and a `velocity_tuning_history_json` `{changed_at,key,before,after,reason}` record",
+    "Flag recurring queue/merge-lock serialization, broad `predicted_surfaces`, or spinning retry/polling loops to the coordinator's velocity audit",
+    "exact UTC switch timestamp in `project_config`",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

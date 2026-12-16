@@ -5,6 +5,11 @@ import test from "node:test";
 const skill = (await readFile(new URL("../SKILL.md", import.meta.url), "utf8"))
   .replace(/\r\n/g, "\n");
 const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "");
+const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+  .replace(/\r\n/g, "\n");
+const velocityAudit = (
+  await readFile(new URL("../references/velocity-audit.md", import.meta.url), "utf8")
+).replace(/\r\n/g, "\n");
 const evalSpec = await readFile(
   new URL("../evals/project-setup/eval.yaml", import.meta.url),
   "utf8",
@@ -169,12 +174,98 @@ test("step 2 explicitly prompts for 1h architect cadence and model reasoning_eff
   }
 });
 
-test("evals cover PR default setup, local-main personal setup, and re-run preservation", () => {
+test("evals cover PR default setup, local-main personal setup, re-run preservation, and velocity audit", () => {
   for (const name of [
     "setup-org-repo-pr-mode",
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",
+    "velocity-bottleneck-audit-recommendations",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
+  }
+});
+
+test("execution velocity and bottleneck audit covers signals, ask_user proposals, and measurable switch timestamps", async () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "post_rebase_checks",
+    "post_rebase_checks` (plus its fail-closed full-suite fallback for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness)",
+    "touched-path",
+    "[velocity audit](references/velocity-audit.md)",
+    "Velocity & bottleneck audits",
+    "short-circuits silently when unchanged unless a live velocity stall exists",
+    "write tuning updates atomically with matching millisecond UTC `updated_at`/`changed_at` in `velocity_tuning_history_json` (`project_config`)",
+    "never mutate config silently",
+  ]) {
+    assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing velocity contract: ${phrase}`);
+  }
+
+  assert.ok(
+    Math.max(...velocityAudit.split("\n").map((line) => line.length)) <= 120,
+    "wrap velocity-audit.md lines to <= 120 chars",
+  );
+  assert.doesNotMatch(velocityAudit, /[\u2013\u2014]/, "use ASCII hyphens in velocity-audit.md");
+  assert.doesNotMatch(
+    velocityAudit,
+    /[A-Za-z]:\\Users\\|\/Users\/[A-Za-z]/,
+    "no workstation paths in velocity-audit.md",
+  );
+
+  for (const phrase of [
+    "Reasoning-effort drag and spinning turns:",
+    "Context-window (`context_tier`) pressure:",
+    "Redundant post-rebase verification:",
+    "Queue, merge-lock, and retry/polling bottlenecks:",
+    'post_rebase_checks: "touched-path"',
+    "Never mutate `model_routing_json`, `post_rebase_checks`, or concurrency defaults silently.",
+    "self-contained `ask_user` card",
+    "Tier `reasoning_effort` by workload:",
+    "Right-size `context_tier`:",
+    "Tune `post_rebase_checks`:",
+    "Unstick queue and spin bottlenecks:",
+    "velocity_tuning_history_json",
+    "RFC 3339 UTC",
+    "one atomic update",
+    "changed_at < created_at <= next_changed_at",
+    "root or nested",
+    "disjointness cannot be established",
+    "avoid ad-hoc side tables",
+  ]) {
+    assert.ok(
+      normalizedVelocity.includes(phrase),
+      `velocity-audit.md missing required guidance: ${phrase}`,
+    );
+  }
+
+  assert.match(
+    normalizedVelocity,
+    /verified disjoint rebases, while overlapping files, shared contracts, schemas, any manifest or lockfile \(root or nested\), or any rebase where disjointness cannot be established still require the full suite/,
+    "velocity-audit.md must tie touched-path mode to fail-closed full-suite fallbacks",
+  );
+  assert.match(
+    normalizedVelocity,
+    /Write the updated key and its `velocity_tuning_history_json` record together in one atomic update .* millisecond-precision RFC 3339 UTC timestamp \(`YYYY-MM-DDTHH:MM:SS\.sssZ`\) for both `updated_at` and `changed_at`/,
+    "velocity-audit.md must require atomic config + history writes with matching millisecond UTC timestamps",
+  );
+  assert.match(
+    normalizedVelocity,
+    /bounding each cohort between adjacent changes to the same setting \(`changed_at < created_at <= next_changed_at`, or present when no later switch exists\), verifying effective spawn settings match `after` for every included session, and excluding in-flight sessions/,
+    "velocity-audit.md must bound cohorts between adjacent switches and verify effective spawn settings for every session",
+  );
+
+  const root = new URL("../", import.meta.url);
+  for (const [docPath, text] of [
+    ["../SKILL.md", skill],
+    ["../README.md", readme],
+    ["../references/velocity-audit.md", velocityAudit],
+  ]) {
+    for (const [, target] of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+      if (/^(?:https?:|#)/.test(target)) continue;
+      const url = new URL(target.split("#")[0], new URL(docPath, import.meta.url));
+      assert.ok(url.href.startsWith(root.href), `Link escapes skill: ${target}`);
+      await readFile(url);
+    }
   }
 });

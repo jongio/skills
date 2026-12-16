@@ -40,6 +40,13 @@ const ROLE_AGENTS = [
       "even in `autopilot`",
       "issue_tracking=auto",
       "file one concise GitHub issue per concrete verified finding",
+      "execution velocity bottlenecks",
+      "`reasoning_effort` drag",
+      "`context_tier` compaction",
+      "redundant post-rebase full suites",
+      "queue/merge-lock/retry stalls",
+      "Check active sessions for live velocity stalls first, then pick the target ref from `delivery_mode` (local `<default>` in `local-main`/no remote, else fetch `origin/<default>`) and compare its OID to the last swept OID; if unchanged and no live velocity stall exists, short-circuit immediately (report nothing at all).",
+      "exact switch timestamps",
     ],
   },
 ];

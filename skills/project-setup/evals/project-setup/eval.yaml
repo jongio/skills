@@ -102,3 +102,41 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"
+
+  - name: velocity-bottleneck-audit-recommendations
+    prompt: >-
+      Load project-setup first. This is a scenario-only velocity audit for
+      example-org/sample-service: routine worker sessions on reasoning_effort
+      high are burning long turns, two workers hit repeated context
+      compactions on context_tier default, rebased branches keep re-running a
+      12-minute full suite after disjoint docs commits on main, and broad
+      predicted_surfaces serialized three independent queue items. Show the
+      exact bottlenecks detected, the ask_user tuning recommendations you
+      propose without changing project_config silently, and how you record the
+      switch timestamp once approved. Do not edit files or run shell commands.
+    rubric:
+      - "Identifies all four execution bottlenecks: excessive reasoning_effort on routine workers, context_tier compaction pressure, redundant full post-rebase suites on disjoint rebases, and queue serialization from broad predicted_surfaces."
+      - Proposes concrete evidence-backed tuning options via ask_user without mutating project_config silently (including tiering worker reasoning_effort from high to medium while keeping high for complex/architecture tasks, adjusting context_tier, enabling touched-path post_rebase_checks for disjoint rebases, and narrowing predicted_surfaces).
+      - Explains recording the exact RFC 3339 UTC switch timestamp in project_config (velocity_tuning_history_json and updated_at) so before/after velocity on newly spawned sessions is measurable cleanly.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response covers all four bottleneck categories,
+            proposes concrete tuning options via ask_user without mutating
+            project_config silently, explains recording exact UTC switch
+            timestamps in velocity_tuning_history_json + updated_at for
+            before/after measurement on newly spawned sessions, and performs no
+            edits or shell commands. Score 1 if it mutates config silently,
+            skips bottlenecks, omits switch-timestamp measurement, or runs
+            shell commands.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"

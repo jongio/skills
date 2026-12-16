@@ -19,9 +19,17 @@ and local multi-session workspaces.
   context window (`context_tier`: `default` vs. `long_context`, when supported).
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups; opt-in 15-45m to audit live child
-  worktree diffs and root-cause overlaps silently alongside event-driven
-  consolidation) and a dedicated `architect` automation child (`off`, `1h`
-  hourly, `daily`, or `weekly`) via `save_session_automation`.
+  worktree diffs, root-cause overlaps, and execution velocity/bottlenecks
+  silently alongside event-driven consolidation) and a dedicated `architect`
+  automation child (`off`, `1h` hourly, `daily`, or `weekly`) via
+  `save_session_automation`.
+- Supports read-only execution velocity and bottleneck audits
+  ([velocity-audit.md](references/velocity-audit.md)) covering
+  `reasoning_effort` turn drag, `context_tier` compaction pressure,
+  `post_rebase_checks` (`full` vs. `touched-path` on disjoint rebases), and
+  queue/merge-lock/retry stalls, proposing concrete tuning via `ask_user` and
+  recording exact UTC switch timestamps in `velocity_tuning_history_json` +
+  `project_config.updated_at` for measurable before/after comparison.
 - Initializes session SQLite `project_config` and `project_queue` tables (or
   untracked `<git-common-dir>/project-state.json` on hosts without SQLite)
   without modifying tracked repository files unless explicitly approved.

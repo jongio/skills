@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # Queue
@@ -135,7 +135,10 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for
-     a one-time exception.
+     a one-time exception. Flag recurring queue/merge-lock serialization,
+     broad `predicted_surfaces`, or spinning retry/polling loops to the
+     coordinator's velocity audit so tuning proposals (`ask_user` + exact UTC
+     switch timestamp in `project_config`) can clear the bottleneck.
 
 3. **Persist and immediately launch a dedicated child session.**
    - **Never run queued tasks inline in a multi-session coordinator (when
@@ -165,8 +168,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      `max_parallel_workers` (when `auto`, check host CPU/RAM/disk health before
      each launch and keep scaling non-overlapping workers while the machine
      stays healthy; honor inline updates like `"set max_parallel_workers to
-     auto"` or `"bump workers to 8"` by updating `project_config` in place and
-     draining immediately; order by priority, then oldest-first FIFO so earlier
+     auto"` or `"bump workers to 8"` by updating `project_config` atomically
+     with matching millisecond UTC `updated_at`/`changed_at` and a
+     `velocity_tuning_history_json` `{changed_at,key,before,after,reason}`
+     record, then draining immediately; order by priority, then oldest-first
+     FIFO so earlier
      user feedback is never starved; when `project_queue` runs low, proactively
      pull or propose ready items from discovered structured repo backlogs or
      triaged issues) unless the user asked to defer or requested a
@@ -201,8 +207,12 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected), `merge_policy`, `local_push_policy`, `issue_tracking`
        and any linked `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`,
-       any user-confirmed `accepted_unverified_ui_platforms_json`, and the
-       no-grandchild-spawn / coordinator-gated merge handoff rule from
+       `post_rebase_checks` (`full` default, or `touched-path` for fast
+       touched-path verification when `<default>` moved only on verified
+       disjoint files, failing closed to full suites for overlapping files,
+       schemas, manifests/lockfiles, shared contracts, or unverified
+       disjointness), any user-confirmed `accepted_unverified_ui_platforms_json`,
+       and the no-grandchild-spawn / coordinator-gated merge handoff rule from
        `project_config` in **every worker kickoff - including read-only
        research, audit, and triage sessions** (so workers disclose
        host-unavailable UI platforms honestly without repeat `ask_user` prompts

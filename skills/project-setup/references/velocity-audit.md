@@ -1,0 +1,71 @@
+# Execution Velocity and Bottleneck Audit
+
+Run this read-only audit during scheduled `manager_sweep` or `architect` sweeps
+and on-demand velocity checks ("why are workers slow", "run a velocity audit").
+Stay silent when active sessions are healthy and no material bottleneck exists.
+
+## Signals to Inspect
+
+Use existing host inspection tools (`get_sessions_status`, `session_store_sql`
+timing and usage views when available, `project_queue` timestamps, and git/CI
+observations). Rely on observed signals rather than heavy runtime parsers or
+brittle state machines:
+
+1. **Reasoning-effort drag and spinning turns:** Routine implementation, triage,
+   or docs workers burning long per-turn durations or spinning through repeated
+   turns while `model_routing_json` configures higher `reasoning_effort` than
+   the task needs (for example `high` where `medium` suffices).
+2. **Context-window (`context_tier`) pressure:** Repeated compactions,
+   checkpoints, or degraded turn latency showing `default` vs. `long_context`
+   sizing does not fit the active workload.
+3. **Redundant post-rebase verification:** Rebased branches re-running slow
+   full test/build suites when `<default>` advanced only on disjoint files.
+   Fast touched-path verification (`post_rebase_checks: "touched-path"`)
+   suffices on verified disjoint rebases, while overlapping files, shared
+   contracts, schemas, any manifest or lockfile (root or nested), or any rebase
+   where disjointness cannot be established still require the full suite and
+   all mandatory test, size, and provenance gates.
+4. **Queue, merge-lock, and retry/polling bottlenecks:** Broad
+   `predicted_surfaces`, speculative same-repo `depends_on` holds, slow
+   single-writer merge-lock waits, or tight retry/polling loops inflating
+   wall-clock lead time.
+
+## Recommendations via `ask_user`
+
+Never mutate `model_routing_json`, `post_rebase_checks`, or concurrency
+defaults silently. When evidence confirms a material slowdown, present concrete
+tuning choices via a self-contained `ask_user` card (`<repo/project>: <tuning
+decision>` in `title`, observed evidence and impact in `description`, options
+and durable recommendation in `message`):
+
+- **Tier `reasoning_effort` by workload:** Lower default routine worker
+  `reasoning_effort` (for example `high` -> `medium`) while keeping `high` for
+  complex or architecture work (`model_routing_json.architect` or explicit
+  task-tier overrides).
+- **Right-size `context_tier`:** Switch between `default` and `long_context`
+  when compaction frequency or long-context latency hurts throughput.
+- **Tune `post_rebase_checks`:** Switch from `full` (default) to
+  `touched-path` for non-overlapping rebases, keeping full runs whenever shared
+  contracts, manifests, or overlapping files moved on `<default>`.
+- **Unstick queue and spin bottlenecks:** Split or re-scope spinning tasks,
+  tighten `predicted_surfaces` to concrete files, clear speculative holds, or
+  replace tight polling loops with event-driven wakeups.
+
+## Measurable Switches (`project_config`)
+
+Keep tuning state on the canonical `project_config` table (avoid ad-hoc side
+tables). Whenever an approved tuning change is applied (`model_routing_json`,
+`post_rebase_checks`, `max_parallel_workers`, or sweep settings):
+
+1. Write the updated key and its `velocity_tuning_history_json` record together
+   in one atomic update (one SQLite transaction, or one atomic write to
+   `project-state.json`) using a millisecond-precision RFC 3339 UTC timestamp
+   (`YYYY-MM-DDTHH:MM:SS.sssZ`) for both `updated_at` and `changed_at`.
+2. Append a compact record to `velocity_tuning_history_json` in
+   `project_config` (JSON array capped to recent entries):
+   `{"changed_at":"<UTC>","key":"<config_key>","before":<old>,"after":<new>,"reason":"<evidence>"}`.
+3. Evaluate before/after velocity by bounding each cohort between adjacent
+   changes to the same setting (`changed_at < created_at <= next_changed_at`,
+   or present when no later switch exists), verifying effective spawn settings
+   match `after` for every included session, and excluding in-flight sessions
+   that inherited previous settings.

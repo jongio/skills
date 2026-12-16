@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Project Setup
@@ -21,17 +21,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
 ## Workflow
 
 1. **Inspect existing state and standards.**
-   - Read existing `project_config` and `project_queue` (session SQLite in
-     Copilot; untracked `<git-common-dir>/project-state.json` when SQLite is
-     unavailable, e.g. Codex/CLI).
-   - When host tools exist (`list_repositories`, `list_sessions_and_chats`,
-     `get_session_automation`), detect known local repos and check existing
-     coordinators/automations for the same repo; ask to consolidate or stop
-     overlaps before creating new ones.
-   - Discover target repo(s), default branch, repo standards (`AGENTS.md`,
-     `CLAUDE.md`, ADRs, preflight/audit scripts, CI workflows), and each
-     declared UI platform's live rendered test harness. Disclose any declared
-     UI platform with no live runner upfront.
+   - Read `project_config` and `project_queue` (session SQLite in Copilot;
+     untracked `<git-common-dir>/project-state.json` on CLI/Codex).
+   - With `list_repositories`, `list_sessions_and_chats`, and
+     `get_session_automation`, detect local repos and existing coordinators for
+     the same repo; ask to consolidate overlaps first.
+   - Discover target repos, default branch, standards (`AGENTS.md`,
+     `CLAUDE.md`, ADRs, preflight/audit scripts, CI), and each UI platform's
+     live rendered test harness; disclose any platform with no live runner.
 
 2. **Confirm settings in one concise prompt (`ask_user` or host prompt).**
    Ask only what the user has not already specified:
@@ -55,31 +52,29 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      (`pr_reviewers_json`, default `[]`).
    - **`local_push_policy`** (`local-main` only): `ask` (default) or
      `auto-push`.
-   - **`merge_policy`**, **`release_freeze`**, & **`release_orchestration`**:
-     `merge_policy` defaults to `ask` (prefer `auto` for unattended
-     multi-worker projects). `release_freeze` defaults to `auto` (freeze only
-     `<default>` merges, live prod deploys, and heavy shared-runner CI
-     contention for lower-priority items while a `P0` release cut runs, or set
-     `on`/`off`; never halt worktree launches: keep launching non-overlapping
-     queued items asynchronously in isolated `worktree` sessions gated by host
-     CPU/RAM/disk health and file-overlap boundaries, stopping cleanly at
-     `ready_to_merge` so they merge once the freeze lifts; prefix
-     active-release session names within 40 chars, e.g. `[Release] ...` or
-     `[Build N] ...`, via `create_session.name` or
+   - **`merge_policy`**, **`release_freeze`**, **`release_orchestration`**, &
+     **`post_rebase_checks`**: `merge_policy` defaults to `ask` (prefer `auto`
+     for unattended projects). `post_rebase_checks` defaults to `full` (opt-in
+     `touched-path` runs fast touched-path checks on disjoint rebases, keeping
+     full runs for overlapping files/schemas/manifests). `release_freeze`
+     defaults to `auto` (freeze only `<default>` merges, prod deploys, and
+     heavy CI contention during a `P0` cut, or set `on`/`off`; never halt
+     worktree launches: keep launching non-overlapping queued items
+     asynchronously in isolated `worktree` sessions gated by host CPU/RAM/disk
+     health and file-overlap boundaries, stopping at `ready_to_merge` until
+     unfrozen; prefix active-release session names within 40 chars, e.g.
+     `[Release] ...`, via `create_session.name` or
      `rename_session(force: true)`; when a new item arrives during a freeze
      without a target, ask via `ask_user` whether to include it in the current
-     release or wait until after the release, and clear the freeze once the
-     release ships). `release_orchestration` defaults to `manual` (never infer
-     `auto` silently); when explicitly set to `auto`, the coordinator
-     automatically audits merged-since-last-release, `in_progress`,
-     `ready_to_merge`, and `queued` sessions to draft cohesive next-release
-     plans grouped by related work, prompts via `ask_user` for contentious or
-     risky scope decisions (e.g. breaking cutovers, speed-vs-scope trade-offs,
-     external gates), saves locked scope in `project_config`
-     (`active_release_scope` with `updated_at`), prefixes included sessions,
-     drains them onto `<default>`, and automatically cuts the release via the
-     repo release workflow once locked items/gates pass before clearing
-     `release_freeze` and `active_release_scope`.
+     release or wait until after the release, and clear the freeze once
+     shipped). `release_orchestration` defaults to `manual` (never infer `auto`
+     silently); when set to `auto`, the coordinator automatically audits
+     merged-since-last-release, `in_progress`, `ready_to_merge`, and `queued`
+     sessions to draft next-release plans, asks via `ask_user` on risky scope
+     calls, saves `active_release_scope` (`updated_at`) in `project_config`,
+     prefixes included sessions, drains them onto `<default>`, and cuts the
+     release once gates pass before clearing `release_freeze` and
+     `active_release_scope`.
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); save `worker_agent`
      (`"jongio-skills:dev"` in Copilot) in `project_config` and pass
@@ -107,7 +102,9 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 15-45m, recommended for 3+ parallel
-       workers to audit live child diffs/overlap silently, zero noise).
+       workers to run read-only live child diff/overlap and
+       [velocity audit](references/velocity-audit.md) checks silently, zero
+       noise).
      - `architect_automation`: prompt with explicit cadence choices `off`
        (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`
        (opt-in dedicated `architect` child spawned without `notify_on_idle` so
@@ -119,7 +116,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `send_session_message` for findings/errors/decisions while staying
        silent when clean; compares the selected target ref's OID against the
        last successfully swept target ref OID, short-circuits silently when
-       unchanged, and saves the new OID only after completing).
+       unchanged unless a live velocity stall exists, and saves the new OID
+       only after completing).
      - `session_board`: `on-request` (default) or `auto`; open with explicit
        `input: { scope: "fleet" }` reading `project_queue` directly.
 
@@ -172,70 +170,72 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `send_session_message` to avoid/revert colliding files or narrow scope,
        and update `project_queue.depends_on`. Include this read-only overlap
        audit in `manager_sweep`, staying silent when clean.
+     - **Velocity & bottleneck audits ([velocity audit](references/velocity-audit.md)):**
+       In `manager_sweep`, `architect` sweeps, or on-demand audits, inspect
+       `reasoning_effort` drag, `context_tier` compaction, redundant
+       post-rebase full suites, and queue/merge-lock/retry stalls (silent when
+       healthy). Propose tuning via `ask_user` (never mutate config silently)
+       and write tuning updates atomically with matching millisecond UTC
+       `updated_at`/`changed_at` in `velocity_tuning_history_json`
+       (`project_config`) for before/after speed measurement.
      - Never run `/queue` tasks inline on multi-session hosts; launch one
-       worktree child per queued item (pass `workspace_type: "worktree"`
-       explicitly, and when an `origin` remote exists fetch `origin/<default>`
-       and fast-forward clean local `<default>` before spawning, else use local
+       worktree child per item (pass `workspace_type: "worktree"` explicitly,
+       and when an `origin` remote exists fetch `origin/<default>` and
+       fast-forward clean local `<default>` before spawning, else use local
        `<default>`; pass `worker_agent` via `kickoff.agent` when declared, else
-       instruct at the top of `kickoff.prompt` to invoke `go`/matching skill
-       first; `worker_mode`, `notify_on_idle: "always"`, `model_routing_json`
-       in Copilot; without `create_session`, branch new worktrees from fetched
-       `origin/<default>` when `origin` exists, else local `<default>`, hand
-       single-slot items to `go`, and use subagents only for 2+ disjoint
-       items). Pass confirmed `delivery_mode`
-       (`--delivery=local-main` when selected), `merge_policy`,
-       `local_push_policy`, `issue_tracking`, `issue_ref`, `pr_copilot_review`,
-       `pr_reviewers_json`, `accepted_unverified_ui_platforms_json`, and the
-       no-grandchild-spawn / coordinator-gated merge handoff rule in **every
+       instruct `kickoff.prompt` to invoke `go`/matching skill first;
+       `worker_mode`, `notify_on_idle: "always"`, `model_routing_json` in
+       Copilot; without `create_session`, branch from fetched `origin/<default>`
+       or local `<default>`, hand single-slot items to `go`, and use subagents
+       only for 2+ disjoint items). Pass `delivery_mode`
+       (`--delivery=local-main` when set), `merge_policy`, `local_push_policy`,
+       `issue_tracking`, `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`,
+       `post_rebase_checks` (plus its fail-closed full-suite fallback for
+       overlapping files, schemas, manifests/lockfiles, shared contracts, or
+       unverified disjointness), `accepted_unverified_ui_platforms_json`, and
+       the no-grandchild-spawn / coordinator-gated handoff rule in **every
        worker kickoff - including read-only research, audit, and triage
-       sessions** (preventing standalone PR drift, merge-lock bypasses, or
-       grandchild spawns if the child later implements). Keep merges
-       coordinator-gated (workers stop at exact-head pre-merge handoff until
-       `merge-tree`, required `architect` review, and `merge_policy` clear).
-       When `issue_tracking` is `auto`, deduplicate open issues before creating one concise issue (check
-       visibility first; use `create_issue` or `--body-file`), save
-       `owner/repo#N` in `project_queue.issue_ref`, and reconcile on completion
-       (`Fixes #N` in `pr`, pushed `<default>` SHA in `local-main`, or
-       `--reason "not planned"` when declining out-of-scope work).
+       sessions**. Keep merges coordinator-gated (stop at exact-head handoff
+       until `merge-tree`, required `architect` review, and `merge_policy`
+       clear). When `issue_tracking=auto`, deduplicate open issues before
+       creating one (check visibility first; `create_issue`/`--body-file`),
+       save `owner/repo#N` in `project_queue.issue_ref`, and reconcile
+       (`Fixes #N` in `pr`, pushed SHA in `local-main`, or
+       `--reason "not planned"`).
      - **Cross-repo delivery:** Keep isolated worktrees and honor explicit
        do-not-edit/approval limits; route missing upstream prerequisites
        automatically to an existing owning-repo worker or one new worktree
        (avoiding duplicate launches; never ask the user just to route repos),
        record upstream -> downstream `depends_on`, and verify the integrated
        cross-repo outcome before marking downstream `done`.
-     - Keep branches small (fresh child after a committed deliverable or >2
-       follow-ups). **Launch repo-scoped audits and investigations in an
-       isolated `worktree` (`workspace_type: "worktree"`, never
-       `session_kind: "chat"`)** with a read-only-first phase gate so user
-       approval ("fix all") implements there directly instead of spawning a
-       3rd session; reserve `session_kind: "chat"` for non-code work that never
-       edits repo files (scheduled `architect` sweeps or cross-repo
-       strategy/policy chats). On the same topic, reuse
-       the existing audit session instead of spawning a second similarly named
-       audit session (or fold fixes into the implementation worker). Pre-check
-       merges with `git -C <main_repo_path>
-       merge-tree --write-tree`. Enforce single-writer serialization per repo
-       by **reusing the existing worker session** for single-branch merges:
-       in `pr` mode resume its head-pinned merge (`gh pr merge
-       --match-head-commit`); in `local-main` mode send the merge lock and
+     - Keep branches small (fresh child after a deliverable or >2 follow-ups).
+       **Launch repo-scoped audits and investigations in an isolated `worktree`
+       (`workspace_type: "worktree"`, never `session_kind: "chat"`)** with a
+       read-only-first phase gate so user approval implements there directly;
+       reserve `session_kind: "chat"` for non-code work (scheduled `architect`
+       sweeps or strategy chats). On the same topic, reuse the existing audit
+       session instead of spawning a second similarly named audit session.
+       Pre-check merges with `git -C <main_repo_path> merge-tree --write-tree`.
+       Enforce single-writer serialization by **reusing the existing worker
+       session** for single-branch merges: in `pr` mode resume `gh pr merge
+       --match-head-commit`; in `local-main` mode send the merge lock and
        expected base OID so it fetches `origin/<default>`, integrates and
        re-runs required CI checks if `<default>` moved (forbid skipping
-       required test, size, or provenance suites; skip redundant re-runs if
-       unchanged since `READY`), pushes `HEAD:refs/heads/<default>` with
+       required test, size, or provenance suites; honor `post_rebase_checks:
+       "touched-path"` on disjoint rebases; skip re-runs if unchanged since
+       `READY`), pushes `HEAD:refs/heads/<default>` with
        `--force-with-lease=refs/heads/<default>:<expected_oid>` when
-       `local_push_policy=auto-push` (state confirmed `local_push_policy=auto-push`
-       and `merge_policy=auto` so it pushes directly without a duplicate
-       `ask_user` prompt; use `relay_user_message` when forwarding user merge
-       approval), and safely fast-forwards local `<default>` under the same
-       lock (preserving dirty work, stopping on divergence). Spawn a merge
-       session only for 2+ `local-main` batch merges or an unavailable worker.
-       On merge defects, fix localized in-scope issues and re-verify, or
-       exclude the faulty branch. Notify impacted workers on base advances.
-       Route coordinator `architect` review only to high-impact changes (public
-       APIs, schemas, auth/billing, release security, major UI, >200 net prod
-       lines), capped at 1 revision pass on original findings; skip extra
-       coordinator `architect` review for docs-only or small (<50-line)
-       localized fixes when CI/preflight and `ready` pass.
+       `local_push_policy=auto-push` (state confirmed `local_push_policy` and
+       `merge_policy=auto` so it pushes directly without a duplicate `ask_user`
+       prompt; use `relay_user_message` for user merge approval), and
+       fast-forwards clean local `<default>`. Spawn a merge session only for 2+
+       batch merges or an unavailable worker. On merge defects, fix localized
+       issues or exclude the faulty branch. Notify impacted workers on base
+       advances. Route coordinator `architect` review only to high-impact
+       changes (public APIs, schemas, auth/billing, release security, major UI,
+       >200 net prod lines), capped at 1 revision pass on original findings;
+       skip extra coordinator `architect` review for docs-only or small
+       (<50-line) localized fixes when CI/preflight and `ready` pass.
      - Always call `ask_user` (never plain text) for the coordinator's own
        decisions (`ask`-mode merge approvals, release-scope choices, or
        unanswered product questions in a child handoff that has no active
