@@ -518,7 +518,7 @@ test("review hardening: lock holder required, task claim requires queue_item_id,
   const db = new DatabaseSync(":memory:");
   try {
     migrateProjectDb(db, { now: T0 });
-    setConfigEntries(db, { release_freeze: "off", merge_policy: "auto", max_parallel_workers: "2" }, { now: T0 });
+    setConfigEntries(db, { release_freeze: "off", merge_policy: "auto", max_parallel_workers: "3" }, { now: T0 });
 
     // Lock release without holder_session_id fails closed unless force=true
     acquireLock(db, { resource_key: "merge:example-org/a", target_repo: "example-org/a", holder_session_id: "sess-a" }, { now: T0 });
@@ -547,18 +547,21 @@ test("review hardening: lock holder required, task claim requires queue_item_id,
     }, { now: T0 });
     resolveDecision(db, { id: dec.decision.id, decision: "approved" }, { now: T0 });
 
-    // Pending child decision with id, owner, and request_id
+    // Pending child decision with coordinator owner and distinct requester
     claimPendingDecision(db, {
       id: "D-PEND",
       queue_item_id: "Q-B",
       target_repo: "example-org/a",
       scope_key: "ui:copy",
       approval_scope: "task",
-      owner_session_id: "sess-child-b",
+      owner_session_id: "coord-1",
       requesting_session_id: "sess-child-b",
       request_id: "req-b-99",
       question: "Pick copy?",
     }, { now: T0 });
+
+    // Q-B has a pending decision so it must NOT be dispatched even though it is queued
+    upsertQueueItem(db, { id: "Q-B", title: "Copy update waiting on approval", target_repo: "example-org/a", predicted_surfaces: ["src/copy.ts"], status: "queued" }, { now: T0 });
 
     // Queue items testing: src/auth.ts vs src/auth.tsx (no collision!), live audit vs queued impl (no false dedup!), idle in_progress (process_completed!)
     upsertQueueItem(db, { id: "Q-DONE-IDLE", title: "Done worker", target_repo: "example-org/a", predicted_surfaces: ["src/auth.ts"], status: "in_progress", owner_session_id: "sess-done" }, { now: T0 });
@@ -586,7 +589,7 @@ test("review hardening: lock holder required, task claim requires queue_item_id,
 
     const compact = formatCompactRecovery(report);
     assert.match(compact, /Process completed: Q-DONE-IDLE->sess-done/);
-    assert.match(compact, /D-PEND owner=sess-child-b req=req-b-99/);
+    assert.match(compact, /D-PEND owner=coord-1 requester=sess-child-b req=req-b-99/);
     assert.match(compact, /example-org\/a,item=Q-A.*constraints=\{"env":"staging"\}.*exp=2026-12-20T00:00:00\.000Z/);
   } finally {
     db.close();

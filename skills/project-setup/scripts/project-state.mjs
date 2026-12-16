@@ -518,9 +518,15 @@ export function migrateProjectDb(db, options = {}) {
       db.exec(createTableSql("project_queue"));
       actions.push("Created table project_queue");
     } else {
-      addMissingColumns(db, "project_queue", actions);
-      backfillQueueOwnerAliases(db, actions);
-      backfillQueueContextTable(db, tables, actions);
+      const addedQueueCols = addMissingColumns(db, "project_queue", actions);
+      // Run legacy backfills only on initial upgrade (< v2) or when adding the canonical column,
+      // so verified v2 state stays authoritative after intentional clears.
+      if (migratedFrom < SCHEMA_VERSION || addedQueueCols.includes("owner_session_id")) {
+        backfillQueueOwnerAliases(db, actions);
+      }
+      if (migratedFrom < SCHEMA_VERSION || addedQueueCols.includes("description")) {
+        backfillQueueContextTable(db, tables, actions);
+      }
       db.prepare(
         "UPDATE project_queue SET updated_at = ? WHERE updated_at IS NULL OR TRIM(updated_at) = ''",
       ).run(ts);
@@ -1104,7 +1110,9 @@ function matchesDecisionScope(row, query) {
   const rowRepo = normalizeRepo(row.target_repo);
   const queryRepo = normalizeRepo(query.target_repo);
   if (scope === "project") {
-    if (rowRepo && queryRepo && rowRepo !== queryRepo) return false;
+    // Only an empty stored target_repo acts as a project-wide wildcard;
+    // omitting query target_repo must never bypass a stored repo restriction.
+    if (rowRepo && rowRepo !== queryRepo) return false;
   } else if (rowRepo !== queryRepo) {
     return false;
   }
@@ -1964,6 +1972,90 @@ function computeRecoveryPlan(state, options = {}) {
     }
   }
 
+  // Reconcile confirmed and pending decisions up front so items held by pending approvals
+  // are never promoted or dispatched before their decision resolves.
+  const confirmedDecisions = [];
+  const invalidDecisions = [];
+  const pendingDecisions = [];
+  const staleDecisions = [];
+  const seenPendingKeys = new Set();
+  const pendingDecisionQueueIds = new Set();
+
+  const liveInputs = extractLiveAwaitingInputs(normalizedInput);
+  const liveRequestIds = new Set(liveInputs.map((i) => i.requestId).filter(Boolean));
+
+  for (const dec of decisions) {
+    if (dec.status === "resolved") {
+      if (!isDecisionExpired(dec, ts)) {
+        const parsedConstraints = parseConstraintsStrict(dec.constraints_json, { failClosed: true });
+        if (!parsedConstraints.ok) {
+          invalidDecisions.push({ id: dec.id, scope_key: dec.scope_key, reason: "malformed_constraints_json" });
+          continue;
+        }
+        confirmedDecisions.push({
+          id: dec.id,
+          queue_item_id: dec.queue_item_id || "",
+          target_repo: dec.target_repo,
+          scope_key: dec.scope_key,
+          approval_scope: dec.approval_scope,
+          decision: dec.decision,
+          constraints: parsedConstraints.value,
+          expires_at: dec.expires_at || null,
+        });
+      }
+      continue;
+    }
+    if (dec.status === "pending") {
+      if (hasLiveSnapshot && dec.request_id && !liveRequestIds.has(dec.request_id)) {
+        staleDecisions.push({
+          id: dec.id,
+          scope_key: dec.scope_key,
+          request_id: dec.request_id,
+          reason: "request_id_not_in_live_snapshot",
+        });
+        continue;
+      }
+      const qid = String(dec.queue_item_id ?? "").trim();
+      if (qid) pendingDecisionQueueIds.add(qid);
+      const scope = String(dec.approval_scope || "task").toLowerCase();
+      const taskPart = scope === "task" ? qid : "";
+      const constraintsPart = canonicalConstraintsString(dec.constraints_json) ?? String(dec.constraints_json ?? "");
+      const dedupKey = `${normalizeRepo(dec.target_repo)}|${normalizeScopeKey(dec.scope_key)}|${scope}|${taskPart}|${constraintsPart}`;
+      if (seenPendingKeys.has(dedupKey)) continue;
+      seenPendingKeys.add(dedupKey);
+      pendingDecisions.push({
+        id: dec.id,
+        queue_item_id: dec.queue_item_id,
+        target_repo: dec.target_repo,
+        scope_key: dec.scope_key,
+        approval_scope: dec.approval_scope,
+        owner_session_id: dec.owner_session_id,
+        requesting_session_id: dec.requesting_session_id || "",
+        request_id: dec.request_id,
+        question: dec.question,
+        action: dec.request_id ? "relay_session_input" : "ask_user",
+      });
+    }
+  }
+
+  // Surface any live child awaiting_input not yet recorded in project_decisions
+  const trackedRequestIds = new Set(pendingDecisions.map((d) => d.request_id).filter(Boolean));
+  for (const inp of liveInputs) {
+    if (inp.requestId && trackedRequestIds.has(inp.requestId)) continue;
+    pendingDecisions.push({
+      id: null,
+      queue_item_id: "",
+      target_repo: inp.target_repo,
+      scope_key: "",
+      approval_scope: "task",
+      owner_session_id: inp.sessionId,
+      requesting_session_id: inp.sessionId,
+      request_id: inp.requestId,
+      question: inp.prompt,
+      action: inp.requestId ? "claim_and_relay_session_input" : "inspect_child_input",
+    });
+  }
+
   // 1. Reconcile task ownership & completed/errored/orphaned in_progress workers
   const processCompleted = [];
   const orphanedTasks = [];
@@ -1977,22 +2069,27 @@ function computeRecoveryPlan(state, options = {}) {
 
   let busyWorkerCount = 0;
   const countedBusyOwners = new Set();
+  const reserveOwnerSlot = (ownerId) => {
+    if (ownerId && !countedBusyOwners.has(ownerId)) {
+      countedBusyOwners.add(ownerId);
+      busyWorkerCount += 1;
+    } else if (!ownerId) {
+      busyWorkerCount += 1;
+    }
+  };
   for (const item of activeItems) {
     const ownerId = String(item.owner_session_id ?? "").trim();
     const sess = ownerId ? sessionMap.get(ownerId) : null;
     if (item.status !== "in_progress") {
       // Account for live busy owners even if their queue status has not transitioned to in_progress yet.
       if (hasLiveSnapshot && sess && !sess.archived && sess.activity === "busy") {
-        if (!countedBusyOwners.has(ownerId)) {
-          countedBusyOwners.add(ownerId);
-          busyWorkerCount += 1;
-        }
+        reserveOwnerSlot(ownerId);
         recordActiveSurface(item.target_repo, item.predicted_surfaces);
       }
       continue;
     }
     if (!hasLiveSnapshot) {
-      busyWorkerCount += 1;
+      reserveOwnerSlot(ownerId);
       recordActiveSurface(item.target_repo, item.predicted_surfaces);
       continue;
     }
@@ -2015,6 +2112,8 @@ function computeRecoveryPlan(state, options = {}) {
         action: "recover_errored_worker",
         error: sess.lastError,
       });
+      // Reserve slot until errored worker is confirmed completed/aborted rather than resumed.
+      reserveOwnerSlot(ownerId);
       recordActiveSurface(item.target_repo, item.predicted_surfaces);
       continue;
     }
@@ -2026,13 +2125,12 @@ function computeRecoveryPlan(state, options = {}) {
         owner_session_id: ownerId,
         action: "inspect_handoff_or_resume",
       });
+      // Reserve slot until handoff completion is confirmed so resuming cannot exceed worker cap.
+      reserveOwnerSlot(ownerId);
       recordActiveSurface(item.target_repo, item.predicted_surfaces);
       continue;
     }
-    if (!countedBusyOwners.has(ownerId)) {
-      countedBusyOwners.add(ownerId);
-      busyWorkerCount += 1;
-    }
+    reserveOwnerSlot(ownerId);
     recordActiveSurface(item.target_repo, item.predicted_surfaces);
   }
 
@@ -2080,6 +2178,7 @@ function computeRecoveryPlan(state, options = {}) {
     }
     if (item.status !== "blocked") continue;
     if (depCheck.value.length === 0) continue;
+    if (pendingDecisionQueueIds.has(item.id)) continue;
     const allSatisfied = depCheck.value.every((depId) => {
       const dep = queueById.get(depId);
       return dep && terminalStatuses.has(dep.status);
@@ -2112,6 +2211,7 @@ function computeRecoveryPlan(state, options = {}) {
   );
 
   for (const item of candidateReady) {
+    if (pendingDecisionQueueIds.has(item.id)) continue;
     const depCheck = item.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(item.depends_on);
     if (!depCheck.ok) continue;
     // Check unresolved dependencies even on queued items
@@ -2230,78 +2330,6 @@ function computeRecoveryPlan(state, options = {}) {
     }
   }
 
-  // 6. Reconcile confirmed and pending user decisions (deduplicated, ordered AFTER autonomous drain)
-  const confirmedDecisions = [];
-  const pendingDecisions = [];
-  const staleDecisions = [];
-  const seenPendingKeys = new Set();
-
-  const liveInputs = extractLiveAwaitingInputs(normalizedInput);
-  const liveRequestIds = new Set(liveInputs.map((i) => i.requestId).filter(Boolean));
-
-  for (const dec of decisions) {
-    if (dec.status === "resolved") {
-      if (!isDecisionExpired(dec, ts)) {
-        confirmedDecisions.push({
-          id: dec.id,
-          queue_item_id: dec.queue_item_id || "",
-          target_repo: dec.target_repo,
-          scope_key: dec.scope_key,
-          approval_scope: dec.approval_scope,
-          decision: dec.decision,
-          constraints: parseConstraints(dec.constraints_json),
-          expires_at: dec.expires_at || null,
-        });
-      }
-      continue;
-    }
-    if (dec.status === "pending") {
-      if (hasLiveSnapshot && dec.request_id && !liveRequestIds.has(dec.request_id)) {
-        staleDecisions.push({
-          id: dec.id,
-          scope_key: dec.scope_key,
-          request_id: dec.request_id,
-          reason: "request_id_not_in_live_snapshot",
-        });
-        continue;
-      }
-      const scope = String(dec.approval_scope || "task").toLowerCase();
-      const taskPart = scope === "task" ? String(dec.queue_item_id ?? "").trim() : "";
-      const constraintsPart = canonicalConstraintsString(dec.constraints_json) ?? String(dec.constraints_json ?? "");
-      const dedupKey = `${normalizeRepo(dec.target_repo)}|${normalizeScopeKey(dec.scope_key)}|${scope}|${taskPart}|${constraintsPart}`;
-      if (seenPendingKeys.has(dedupKey)) continue;
-      seenPendingKeys.add(dedupKey);
-      pendingDecisions.push({
-        id: dec.id,
-        queue_item_id: dec.queue_item_id,
-        target_repo: dec.target_repo,
-        scope_key: dec.scope_key,
-        approval_scope: dec.approval_scope,
-        owner_session_id: dec.owner_session_id,
-        request_id: dec.request_id,
-        question: dec.question,
-        action: dec.request_id ? "relay_session_input" : "ask_user",
-      });
-    }
-  }
-
-  // Surface any live child awaiting_input not yet recorded in project_decisions
-  const trackedRequestIds = new Set(pendingDecisions.map((d) => d.request_id).filter(Boolean));
-  for (const inp of liveInputs) {
-    if (inp.requestId && trackedRequestIds.has(inp.requestId)) continue;
-    pendingDecisions.push({
-      id: null,
-      queue_item_id: "",
-      target_repo: inp.target_repo,
-      scope_key: "",
-      approval_scope: "task",
-      owner_session_id: inp.sessionId,
-      request_id: inp.requestId,
-      question: inp.prompt,
-      action: inp.requestId ? "claim_and_relay_session_input" : "inspect_child_input",
-    });
-  }
-
   const autonomousActionsCount =
     processCompleted.length +
     drainMerges.filter((m) => m.action === "grant_merge_lock").length +
@@ -2353,6 +2381,7 @@ function computeRecoveryPlan(state, options = {}) {
     held_by_surface_overlap: heldBySurfaceOverlap,
     held_by_release_freeze: heldByReleaseFreeze,
     confirmed_decisions: confirmedDecisions,
+    invalid_decisions: invalidDecisions,
     stale_decisions: staleDecisions,
     // Ordered pre-idle / pre-ask_user execution plan
     next_actions: {
@@ -2467,7 +2496,15 @@ export function recoverJsonStateFile(filePath, options = {}) {
       if (t !== 0) return t;
       return String(a.id).localeCompare(String(b.id));
     });
-  const decisions = Array.isArray(raw.project_decisions) ? raw.project_decisions : [];
+  const decisions = (Array.isArray(raw.project_decisions) ? raw.project_decisions : []).map((d) => ({
+    ...d,
+    constraints_json:
+      typeof d?.constraints_json === "string"
+        ? d.constraints_json
+        : d?.constraints !== undefined
+          ? JSON.stringify(d.constraints)
+          : "{}",
+  }));
   const allLocks = Array.isArray(raw.project_locks) ? raw.project_locks : [];
 
   const normalizedInput = normalizeSessionsInput(options.sessions);
@@ -2571,6 +2608,9 @@ export function formatCompactRecovery(report) {
       `${prefix}: ${report.next_actions.pending_user_decisions.map((p) => {
         const parts = [p.id || "unclaimed"];
         if (p.owner_session_id) parts.push(`owner=${p.owner_session_id}`);
+        if (p.requesting_session_id && p.requesting_session_id !== p.owner_session_id) {
+          parts.push(`requester=${p.requesting_session_id}`);
+        }
         if (p.request_id) parts.push(`req=${p.request_id}`);
         return `${parts.join(" ")} [${p.action}]`;
       }).join(", ")}`,
@@ -2667,19 +2707,22 @@ function withJsonFileLock(resolvedPath, fn) {
           "JSON_LOCK_BUSY",
         );
       }
-      // Treat fresh unreadable/empty locks (< 30s) as busy (concurrent writer mid-create), never stale.
+      // For readable lock metadata with a valid PID, reclaim ONLY when that PID is dead.
+      // Reserve the >30s age fallback strictly for unreadable/corrupt metadata.
       let stale = false;
       try {
         const info = statSync(lockPath);
-        const expired = Date.now() - info.mtimeMs > 30000;
-        let ownerDead = false;
+        let parsedLock = null;
         try {
-          const rawLock = JSON.parse(readFileSync(lockPath, "utf8"));
-          ownerDead = Number.isInteger(rawLock?.pid) && !isPidAlive(rawLock.pid);
+          parsedLock = JSON.parse(readFileSync(lockPath, "utf8"));
         } catch {
-          ownerDead = false;
+          parsedLock = null;
         }
-        stale = ownerDead || expired;
+        if (parsedLock && Number.isInteger(parsedLock.pid)) {
+          stale = !isPidAlive(parsedLock.pid);
+        } else {
+          stale = Date.now() - info.mtimeMs > 30000;
+        }
       } catch {
         stale = false;
       }
