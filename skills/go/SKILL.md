@@ -18,13 +18,13 @@ Default to a linked worktree. Compare normalized paths from
 `git rev-parse --absolute-git-dir` and
 `git rev-parse --path-format=absolute --git-common-dir` before tests or edits.
 Different paths mean this is already a worktree; continue there. When an
-`origin` remote exists and this is a clean worktree with zero local commits
-(`git status --porcelain` empty and
+`origin` remote exists, run `git fetch origin <default>` first, then if this is
+a clean worktree with zero local commits (`git status --porcelain` empty and
 `git rev-list --count origin/<default>..HEAD == 0`), run
-`git fetch origin <default>` and `git merge --ff-only origin/<default>` before
-tests or edits so new worktrees always start from the latest `origin/<default>`
-(preserve existing commits or dirty edits when present; in local-only repos
-with no `origin` remote, use local `<default>` as the base). If detection fails, stop and report it.
+`git merge --ff-only origin/<default>` before tests or edits so new worktrees
+always start from the latest `origin/<default>` (preserve existing commits or
+dirty edits when present; in local-only repos with no `origin` remote, use local
+`<default>` as the base). If detection fails, stop and report it.
 
 In the main checkout, ask: **Create worktree (default)** or **Stay here**.
 Wait for the choice. When creating a worktree, fetch `origin/<default>` and

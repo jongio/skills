@@ -36,6 +36,11 @@ test("worktree selection protects existing edits and avoids unnecessary worktree
   assert.match(skill, /Create worktree \(default\)\*\* or \*\*Stay here/);
   assert.match(skill, /git fetch origin <default>/);
   assert.match(skill, /git merge --ff-only origin\/<default>/);
+  assert.ok(
+    skill.indexOf("git fetch origin <default>") <
+      skill.indexOf("git rev-list --count origin/<default>..HEAD == 0"),
+    "fetch origin/<default> before evaluating zero-local-commit guard",
+  );
   assert.match(skill, /local-only repos/);
   assert.match(skill, /Never move or discard\s+existing edits without approval/);
 });
