@@ -44,6 +44,7 @@ function ciTone(status) {
 
 export function ScopeNav({ activeScope, inboxCount = 0, switching, onSelectScope }) {
   const tabs = [
+    { id: "overview", label: "Project overview", icon: "layout-grid" },
     { id: "session", label: "This session", icon: "layout-list" },
     { id: "projects", label: "Projects & sessions", icon: "folder-git-2" },
     { id: "inbox", label: "Attention inbox", icon: "inbox", count: inboxCount },
@@ -229,7 +230,7 @@ function InboxCard({ item, invoke, onInspectSession }) {
   </article>`;
 }
 
-function SessionDrillDown({ session, recoveryHistory = [], invoke, onClose }) {
+export function SessionDrillDown({ session, recoveryHistory = [], invoke, onClose }) {
   const [msg, setMsg] = useState("");
   const [deliveryMode, setDeliveryMode] = useState("immediate");
   const [modeOverride, setModeOverride] = useState("");

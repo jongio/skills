@@ -1,9 +1,9 @@
 ---
 name: create-session-board-canvas
 description: >-
-  Open and maintain a live canvas for the current session's plan, kanban tasks, primary/subagent team, progress, blockers, owned PRs/issues, head-pinned CI, and delivery status, with opt-in cross-session project rollups and an operator attention inbox. USE FOR: create a canvas that shows session progress, session board canvas, session kanban, show session tasks and agents, show session PRs and CI in a canvas, go progress board, project status board, all sessions board, session attention inbox. DO NOT USE FOR: generic canvas apps (use create-canvas-app), footer pill management (use session-statusline), implementation workflow (use go).
+  Open and maintain a live canvas for the current session's plan, kanban tasks, primary/subagent team, progress, blockers, owned PRs/issues, head-pinned CI, and delivery status, with opt-in Project Overview (repos, builds, releases, cadences, project_queue, project_config), cross-session rollups, and an operator attention inbox. USE FOR: create a canvas that shows session progress, session board canvas, session kanban, show session tasks and agents, show session PRs and CI in a canvas, go progress board, project overview canvas, project status board, all sessions board, session attention inbox. DO NOT USE FOR: generic canvas apps (use create-canvas-app), footer pill management (use session-statusline), implementation workflow (use go).
 metadata:
-  version: "1.1.2"
+  version: "1.2.0"
 ---
 
 # Create Session Board Canvas
@@ -40,8 +40,10 @@ user; primary and subagents report through `session_progress`.
 4. Open `session-progress` with `input: {}` and the stable
    `instanceId: "session-progress"` for current-session work (`scope: "session"`
    is the default and performs zero cross-session scans or fleet polling). When
-   the user explicitly asks for a cross-session, project-wide, or attention-inbox
-   board, pass `input: { scope: "fleet" }` (or `"projects"` / `"inbox"`).
+   the user explicitly asks for a project overview (repos, builds, releases,
+   cadences, queue, settings), pass `input: { scope: "overview" }`. When they
+   ask for a cross-session list or attention inbox, pass `input: { scope: "fleet" }`
+   (or `"projects"` / `"inbox"`).
    Focus/reuse that panel instead of creating duplicates. Respect a manually
    closed panel within the invocation; reopen only when explicitly requested.
 5. Follow the [reporting contract](references/reporting.md): primary configures
@@ -62,11 +64,16 @@ user; primary and subagents report through `session_progress`.
    the existing PR workflow, with full head OID and observation timestamp.
    A new head invalidates old CI; unknown or empty inventories are not green.
    No separate CI poller or model loop is created.
-8. In opt-in `Projects & sessions` or `Attention inbox` scope, aggregate host
-   session catalog/status tools with short-lived, off-main-thread read-only
-   `$COPILOT_HOME` session-state reads (`workspace.yaml`, `session.db` leaf
-   tasks, `plan.md`, `board.json`, and bounded `events.jsonl` tails) only while
-   a fleet panel is actively open. Answer `ask_user` prompts inline when a live
+8. In opt-in `Project overview`, `Projects & sessions`, or `Attention inbox`
+   scope, aggregate host session catalog/status/automation tools with
+   short-lived, off-main-thread read-only `$COPILOT_HOME` session-state reads
+   (`workspace.yaml`, `session.db` leaf tasks plus verified owner `project_queue`
+   and allowlisted `project_config`, `plan.md`, `board.json`, and bounded
+   `events.jsonl` tails) only while a fleet or overview panel is actively open.
+   In `overview` scope, run bounded local git probes (`core.fsmonitor=false`)
+   only for verified attached repositories and fetch GitHub Actions runs and
+   Releases strictly via the explicit operator-triggered `refresh_builds` action
+   (never on a background timer). Answer `ask_user` prompts inline when a live
    `request_id` is available, use `ghapp://sessions/<id>` deep links for
    uncoordinated root plan approvals or interactive permissions, and keep the
    board strictly observational with explicit manual recovery actions only

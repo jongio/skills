@@ -5,7 +5,7 @@ const emptyInput = { type: "object", properties: {}, additionalProperties: false
 const openInputSchema = {
   type: "object",
   properties: {
-    scope: { type: "string", enum: ["session", "fleet", "projects", "inbox"] },
+    scope: { type: "string", enum: ["session", "overview", "fleet", "projects", "inbox"] },
   },
   additionalProperties: false,
 };
@@ -182,7 +182,43 @@ export function createProgressCanvas(
     const snapshot = service.snapshot();
     if (fleetService && domainId === operatorDomainId) {
       snapshot.activeScope = activeScope;
-      snapshot.fleet = fleetService.snapshot();
+      const fleetSnap = fleetService.snapshot();
+      if (activeScope === "overview" && fleetSnap?.overview) {
+        const scopedSessionIds = new Set(
+          (fleetSnap.overview.repos || []).flatMap((r) => (r.sessions || []).map((s) => s.id)),
+        );
+        for (const w of fleetSnap.overview.signals?.workers?.activeWorkers || []) {
+          if (w?.id) scopedSessionIds.add(w.id);
+        }
+        const selectedOk = fleetSnap.selectedDetail && scopedSessionIds.has(fleetSnap.selectedDetail.id);
+        snapshot.fleet = {
+          revision: fleetSnap.revision,
+          lastRefresh: fleetSnap.lastRefresh,
+          hostToolsAvailable: fleetSnap.hostToolsAvailable,
+          coordinatorScoped: fleetSnap.coordinatorScoped,
+          projectScoped: fleetSnap.projectScoped,
+          pollIntervalMs: fleetSnap.pollIntervalMs,
+          selectedSessionId: selectedOk ? fleetSnap.selectedSessionId : null,
+          selectedDetail: selectedOk ? fleetSnap.selectedDetail : null,
+          recoveryHistory: (fleetSnap.recoveryHistory || []).filter((h) => scopedSessionIds.has(h.sessionId)),
+          summary: {
+            totalSessions: fleetSnap.overview.signals?.workers?.total ?? 0,
+            busy: fleetSnap.overview.signals?.workers?.busy ?? 0,
+            waiting: fleetSnap.overview.signals?.workers?.waiting ?? 0,
+            attention: fleetSnap.overview.signals?.attentionCount ?? 0,
+            idle: fleetSnap.overview.signals?.workers?.idle ?? 0,
+            totalProjects: (fleetSnap.overview.repos || []).length,
+          },
+          projects: [],
+          sessions: [],
+          inbox: [],
+          workflows: [],
+          overview: fleetSnap.overview,
+          error: fleetSnap.error,
+        };
+      } else {
+        snapshot.fleet = fleetSnap;
+      }
     }
     return snapshot;
   };
@@ -216,11 +252,11 @@ export function createProgressCanvas(
 
   if (fleetService) {
     actions.set_scope = {
-      description: "Switch board view between current session, project fleet rollup, and operator attention inbox.",
+      description: "Switch board view between current session, project overview, project fleet rollup, and operator attention inbox.",
       inputSchema: {
         type: "object",
         properties: {
-          scope: { type: "string", enum: ["session", "projects", "inbox"] },
+          scope: { type: "string", enum: ["session", "overview", "projects", "inbox"] },
           instanceId: { type: "string" },
         },
         required: ["scope"],
@@ -229,14 +265,17 @@ export function createProgressCanvas(
       handler: async ({ input, set, ctx }) => {
         requireOperatorUi(ctx);
         const viewerKey = ctx?.instanceId;
+        const prevScope = activeScope;
         const myScopeSeq = ++scopeTransitionSeq;
         committedScopeSeq = myScopeSeq;
         const isSetScopeCurrent = () => committedScopeSeq === myScopeSeq;
         if (input.scope === "session") {
           activeScope = "session";
+          fleetService.setOverviewActive?.(false);
           await fleetService.clearAllViewers();
         } else {
           activeScope = input.scope;
+          fleetService.setOverviewActive?.(input.scope === "overview");
           if (viewerKey && trustedPanels.has(viewerKey)) openPanels.add(viewerKey);
           pendingViewerActivationCount += 1;
           try {
@@ -245,6 +284,10 @@ export function createProgressCanvas(
               if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
                 await fleetService.setViewerActive(panelId, true);
               }
+            }
+            // Entering overview from another fleet tab needs an immediate refresh so local git probes run now.
+            if (isSetScopeCurrent() && activeScope === "overview" && prevScope !== "overview") {
+              await fleetService.refreshFleet();
             }
           } finally {
             pendingViewerActivationCount -= 1;
@@ -264,12 +307,31 @@ export function createProgressCanvas(
       handler: async ({ set, ctx }) => {
         requireOperatorUi(ctx);
         if (activeScope === "session") {
-          throw new Error("Switch to Projects & sessions or Attention inbox before refreshing fleet state");
+          throw new Error("Switch to Project overview, Projects & sessions, or Attention inbox before refreshing fleet state");
         }
         await fleetService.refreshFleet();
         const snapshot = composeSnapshot(operatorDomainId);
         set(snapshot);
         return { fleetRevision: snapshot.fleet?.revision ?? 0 };
+      },
+    };
+    actions.refresh_builds = {
+      description: "Fetch read-only GitHub Actions workflow runs and Releases on demand for verified Project Overview repositories.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+      handler: async ({ input, set, ctx }) => {
+        requireOperatorUi(ctx);
+        if (activeScope !== "overview") {
+          throw new Error("Switch to Project overview before fetching GitHub CI and Releases");
+        }
+        const result = await fleetService.refreshBuilds(input || {});
+        set(composeSnapshot(operatorDomainId));
+        return result;
       },
     };
     actions.select_session = {
@@ -372,7 +434,7 @@ export function createProgressCanvas(
     id: "session-progress",
     requireCapability: true,
     displayName: "Session Board Canvas",
-    description: "Live session tasks, kanban, agents, blockers, delivery status, and opt-in cross-session project rollup.",
+    description: "Live session tasks, kanban, agents, blockers, delivery status, opt-in Project Overview, and cross-session rollup.",
     assetsDir: fileURLToPath(new URL("./web/", import.meta.url)),
     inputSchema: openInputSchema,
     didOpenerTrustChange: (instanceId, ctx) => {
@@ -385,7 +447,7 @@ export function createProgressCanvas(
       }
       if (!fleetService) return;
       const requested = input?.scope;
-      if (requested === "fleet" || requested === "projects" || requested === "inbox") {
+      if (requested === "overview" || requested === "fleet" || requested === "projects" || requested === "inbox") {
         const actor = actorFor(ctx || {}, sessionId);
         if (!actor.primary) {
           throw new Error("Only the primary session agent may open fleet-scoped views");
@@ -455,8 +517,10 @@ export function createProgressCanvas(
       if (instanceId) openPanels.add(instanceId);
       const requested = input?.scope;
       const isCommittedCurrent = () => myScopeSeq === null || committedScopeSeq === myScopeSeq;
-      if (requested === "fleet" || requested === "projects" || requested === "inbox") {
-        activeScope = requested === "inbox" ? "inbox" : "projects";
+      if (requested === "overview" || requested === "fleet" || requested === "projects" || requested === "inbox") {
+        const prevScope = activeScope;
+        activeScope = requested === "overview" ? "overview" : requested === "inbox" ? "inbox" : "projects";
+        fleetService.setOverviewActive?.(activeScope === "overview");
         pendingViewerActivationCount += 1;
         try {
           for (const panelId of [...openPanels]) {
@@ -465,6 +529,9 @@ export function createProgressCanvas(
               await fleetService.setViewerActive(panelId, true);
             }
           }
+          if (isCommittedCurrent() && activeScope === "overview" && prevScope !== "overview") {
+            await fleetService.refreshFleet();
+          }
         } finally {
           pendingViewerActivationCount -= 1;
         }
@@ -472,6 +539,7 @@ export function createProgressCanvas(
       }
       const hadFleetScope = activeScope !== "session" || fleetService.isPolling();
       activeScope = "session";
+      fleetService.setOverviewActive?.(false);
       await fleetService.clearAllViewers();
       return isCurrent() && isCommittedCurrent() ? hadFleetScope : false;
     },
@@ -489,6 +557,7 @@ export function createProgressCanvas(
         if (openPanels.size === 0) {
           committedScopeSeq = ++scopeTransitionSeq;
           activeScope = "session";
+          fleetService.setOverviewActive?.(false);
         }
       }
       if (canMutatePanel()) {
@@ -503,6 +572,7 @@ export function createProgressCanvas(
       ) {
         if (activeScope !== "session") committedScopeSeq = ++scopeTransitionSeq;
         activeScope = "session";
+        fleetService.setOverviewActive?.(false);
       }
     },
     onShutdown: async () => {
@@ -511,6 +581,7 @@ export function createProgressCanvas(
       if (!fleetService) return;
       committedScopeSeq = ++scopeTransitionSeq;
       activeScope = "session";
+      fleetService.setOverviewActive?.(false);
       openPanels.clear();
       pendingOpenSeqByInstance.clear();
       trustedPanels.clear();
