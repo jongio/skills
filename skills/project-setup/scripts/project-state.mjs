@@ -746,7 +746,13 @@ export function validateJsonStateFile(filePath) {
   const missingColumns = {};
   if (Array.isArray(parsed?.project_queue)) {
     const missingSet = new Set();
+    const seenIds = new Set();
     for (const row of parsed.project_queue) {
+      const qid = String(row?.id ?? "").trim();
+      if (qid) {
+        if (seenIds.has(qid)) wrongShapes.push(`project_queue contains duplicate identifier "${qid}"`);
+        seenIds.add(qid);
+      }
       for (const col of CANONICAL_COLUMNS.project_queue) {
         if (!Object.hasOwn(row ?? {}, col.name)) missingSet.add(col.name);
       }
@@ -1363,6 +1369,23 @@ export function claimPendingDecision(db, input, options = {}) {
       return { ok: true, claimed: false, outcome: "already_resolved", decision: check.decision };
     }
     if (check.outcome === "reuse_pending") {
+      let existingDecision = check.decision;
+      if (queueItemId && existingDecision?.id) {
+        const linked = String(existingDecision.queue_item_id ?? "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!linked.includes(queueItemId)) {
+          linked.push(queueItemId);
+          db.prepare("UPDATE project_decisions SET queue_item_id = ?, updated_at = ? WHERE id = ?").run(
+            linked.join(","),
+            ts,
+            existingDecision.id,
+          );
+          const refreshed = db.prepare("SELECT * FROM project_decisions WHERE id = ?").get(existingDecision.id);
+          existingDecision = { ...refreshed, constraints: parseConstraints(refreshed.constraints_json) };
+        }
+      }
       db.exec("COMMIT;");
       return {
         ok: true,
@@ -1371,7 +1394,7 @@ export function claimPendingDecision(db, input, options = {}) {
         outcome: "duplicate_pending",
         owner_session_id: check.owner_session_id,
         request_id: check.request_id,
-        decision: check.decision,
+        decision: existingDecision,
       };
     }
 
@@ -1474,13 +1497,19 @@ export function resolveDecision(db, input, options = {}) {
       }
     }
 
-    const constraintsObj =
-      input.constraints !== undefined || input.constraints_json !== undefined
-        ? parseConstraintsStrict(input.constraints ?? input.constraints_json).value
-        : null;
-    const constraintsJson =
-      constraintsObj !== null ? JSON.stringify(canonicalizeValue(constraintsObj)) : existing.constraints_json;
-    if (constraintsObj !== null) assertNoSecrets(constraintsObj, "project_decisions.constraints_json");
+    // Preserve claimed constraints immutably; changing scope requires superseding/revoking the claim.
+    if (input.constraints !== undefined || input.constraints_json !== undefined) {
+      const requestedConstraints = parseConstraintsStrict(input.constraints ?? input.constraints_json).value;
+      const requestedCanonical = JSON.stringify(canonicalizeValue(requestedConstraints));
+      const existingCanonical = canonicalConstraintsString(existing.constraints_json);
+      if (existingCanonical !== requestedCanonical) {
+        throw new ProjectStateError(
+          `Cannot alter claimed constraints on decision "${id}"; supersede or revoke the claim instead`,
+          "CONSTRAINTS_IMMUTABLE",
+        );
+      }
+    }
+    const constraintsJson = existing.constraints_json;
     const expiresAt =
       input.expires_at !== undefined ? validateExpiresAt(input.expires_at) : existing.expires_at;
     const source = input.source ? String(input.source).trim() : existing.source;
@@ -1628,7 +1657,9 @@ function normalizeSessionEntry(raw) {
   const activity = rawActivity.trim().toLowerCase();
   const awaitingInputs = extractLiveAwaitingInputs([raw]);
   const lastError = raw.last_error ?? raw.lastError ?? null;
-  const archived = Boolean(raw.archived || activity === "archived" || activity === "closed");
+  const archived = Boolean(
+    raw.archived || raw.archived_at || raw.archivedAt || activity === "archived" || activity === "closed",
+  );
   return {
     id,
     name: String(raw.name ?? raw.title ?? "").trim(),
@@ -2015,10 +2046,13 @@ function computeRecoveryPlan(state, options = {}) {
         });
         continue;
       }
-      const qid = String(dec.queue_item_id ?? "").trim();
-      if (qid) pendingDecisionQueueIds.add(qid);
+      const qids = String(dec.queue_item_id ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const qid of qids) pendingDecisionQueueIds.add(qid);
       const scope = String(dec.approval_scope || "task").toLowerCase();
-      const taskPart = scope === "task" ? qid : "";
+      const taskPart = scope === "task" ? qids[0] ?? "" : "";
       const constraintsPart = canonicalConstraintsString(dec.constraints_json) ?? String(dec.constraints_json ?? "");
       const dedupKey = `${normalizeRepo(dec.target_repo)}|${normalizeScopeKey(dec.scope_key)}|${scope}|${taskPart}|${constraintsPart}`;
       if (seenPendingKeys.has(dedupKey)) continue;
@@ -2039,6 +2073,14 @@ function computeRecoveryPlan(state, options = {}) {
   }
 
   // Surface any live child awaiting_input not yet recorded in project_decisions
+  // and hold queue items owned by any waiting child before scheduling merges or promotions.
+  const waitingSessionIds = new Set(liveInputs.map((i) => i.sessionId).filter(Boolean));
+  for (const item of activeItems) {
+    const ownerId = String(item.owner_session_id ?? "").trim();
+    if (ownerId && waitingSessionIds.has(ownerId)) {
+      pendingDecisionQueueIds.add(item.id);
+    }
+  }
   const trackedRequestIds = new Set(pendingDecisions.map((d) => d.request_id).filter(Boolean));
   for (const inp of liveInputs) {
     if (inp.requestId && trackedRequestIds.has(inp.requestId)) continue;
@@ -2147,6 +2189,13 @@ function computeRecoveryPlan(state, options = {}) {
   for (const item of activeItems) {
     if (item.status !== "ready_to_merge") continue;
     if (pendingDecisionQueueIds.has(item.id)) continue;
+    const depCheck = item.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(item.depends_on);
+    if (!depCheck.ok) continue;
+    const hasUnresolvedDep = depCheck.value.some((depId) => {
+      const dep = queueById.get(depId);
+      return !dep || !terminalStatuses.has(dep.status);
+    });
+    if (hasUnresolvedDep) continue;
     const repoKey = normalizeRepo(item.target_repo);
     if (releaseFreezeActive && !p0ExemptIds.has(item.id)) {
       heldByReleaseFreeze.push({ id: item.id, title: item.title, priority: item.priority, stage: "merge" });
@@ -2212,7 +2261,6 @@ function computeRecoveryPlan(state, options = {}) {
   );
 
   for (const item of candidateReady) {
-    if (pendingDecisionQueueIds.has(item.id)) continue;
     const depCheck = item.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(item.depends_on);
     if (!depCheck.ok) continue;
     // Check unresolved dependencies even on queued items
@@ -2260,6 +2308,8 @@ function computeRecoveryPlan(state, options = {}) {
         continue;
       }
     }
+
+    if (pendingDecisionQueueIds.has(item.id)) continue;
 
     // Surface overlap guard applies to BOTH idle-owner resumes and fresh dispatches.
     const repoSurfaces = activeSurfacesByRepo.get(normalizeRepo(item.target_repo)) ?? [];
@@ -2786,7 +2836,7 @@ function withJsonAsDb(jsonPath, fn, { readOnly = false } = {}) {
         }
       }
       const insQ = db.prepare(
-        `INSERT OR REPLACE INTO project_queue
+        `INSERT INTO project_queue
          (id, title, description, kind, priority, target_repo, predicted_surfaces, ratchet, status, depends_on, owner_session_id, local_commit, issue_ref, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
