@@ -21,17 +21,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
 ## Workflow
 
 1. **Inspect existing state and standards.**
-   - Read existing `project_config` and `project_queue` (session SQLite in
-     Copilot; untracked `<git-common-dir>/project-state.json` when SQLite is
-     unavailable, e.g. Codex/CLI).
-   - When host tools exist (`list_repositories`, `list_sessions_and_chats`,
-     `get_session_automation`), detect known local repos and check existing
-     coordinators/automations for the same repo; ask to consolidate or stop
-     overlaps before creating new ones.
-   - Discover target repo(s), default branch, repo standards (`AGENTS.md`,
-     `CLAUDE.md`, ADRs, preflight/audit scripts, CI workflows), and each
-     declared UI platform's live rendered test harness. Disclose any declared
-     UI platform with no live runner upfront.
+   - Read `project_config` and `project_queue` (session SQLite in Copilot;
+     untracked `<git-common-dir>/project-state.json` on CLI/Codex).
+   - With `list_repositories`, `list_sessions_and_chats`, and
+     `get_session_automation`, detect local repos and existing coordinators for
+     the same repo; ask to consolidate overlaps first.
+   - Discover target repos, default branch, standards (`AGENTS.md`,
+     `CLAUDE.md`, ADRs, preflight/audit scripts, CI), and each UI platform's
+     live rendered test harness; disclose any platform with no live runner.
 
 2. **Confirm settings in one concise prompt (`ask_user` or host prompt).**
    Ask only what the user has not already specified:
@@ -193,16 +190,18 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        only for 2+ disjoint items). Pass `delivery_mode`
        (`--delivery=local-main` when set), `merge_policy`, `local_push_policy`,
        `issue_tracking`, `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`,
-       `post_rebase_checks`, `accepted_unverified_ui_platforms_json`, and the
-       no-grandchild-spawn / coordinator-gated handoff rule in **every worker
-       kickoff - including read-only research, audit, and triage sessions**.
-       Keep merges coordinator-gated (stop at exact-head pre-merge handoff
+       `post_rebase_checks` (plus its fail-closed full-suite fallback for
+       overlapping files, schemas, manifests/lockfiles, shared contracts, or
+       unverified disjointness), `accepted_unverified_ui_platforms_json`, and
+       the no-grandchild-spawn / coordinator-gated handoff rule in **every
+       worker kickoff - including read-only research, audit, and triage
+       sessions**. Keep merges coordinator-gated (stop at exact-head handoff
        until `merge-tree`, required `architect` review, and `merge_policy`
        clear). When `issue_tracking=auto`, deduplicate open issues before
-       creating one concise issue (check visibility first; `create_issue` or
-       `--body-file`), save `owner/repo#N` in `project_queue.issue_ref`, and
-       reconcile (`Fixes #N` in `pr`, pushed SHA in `local-main`, or
-       `--reason "not planned"` on decline).
+       creating one (check visibility first; `create_issue`/`--body-file`),
+       save `owner/repo#N` in `project_queue.issue_ref`, and reconcile
+       (`Fixes #N` in `pr`, pushed SHA in `local-main`, or
+       `--reason "not planned"`).
      - **Cross-repo delivery:** Keep isolated worktrees and honor explicit
        do-not-edit/approval limits; route missing upstream prerequisites
        automatically to an existing owning-repo worker or one new worktree

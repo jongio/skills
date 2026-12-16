@@ -64,7 +64,8 @@ tables). Whenever an approved tuning change is applied (`model_routing_json`,
 2. Append a compact record to `velocity_tuning_history_json` in
    `project_config` (JSON array capped to recent entries):
    `{"changed_at":"<UTC>","key":"<config_key>","before":<old>,"after":<new>,"reason":"<evidence>"}`.
-3. Evaluate before/after velocity by comparing pre-switch sessions against
-   newly spawned sessions with `created_at > changed_at` (verifying effective
-   spawn settings match `after` when timestamps are close), excluding in-flight
-   sessions that inherited the previous settings.
+3. Evaluate before/after velocity by bounding each cohort between adjacent
+   changes to the same setting (`changed_at < created_at <= next_changed_at`,
+   or present when no later switch exists), verifying effective spawn settings
+   match `after` for every included session, and excluding in-flight sessions
+   that inherited previous settings.

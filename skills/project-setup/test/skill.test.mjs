@@ -191,6 +191,7 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
 
   for (const phrase of [
     "post_rebase_checks",
+    "post_rebase_checks` (plus its fail-closed full-suite fallback for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness)",
     "touched-path",
     "[velocity audit](references/velocity-audit.md)",
     "Velocity & bottleneck audits",
@@ -227,7 +228,7 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
     "velocity_tuning_history_json",
     "RFC 3339 UTC",
     "one atomic update",
-    "created_at > changed_at",
+    "changed_at < created_at <= next_changed_at",
     "root or nested",
     "disjointness cannot be established",
     "avoid ad-hoc side tables",
@@ -250,8 +251,8 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
   );
   assert.match(
     normalizedVelocity,
-    /newly spawned sessions with `created_at > changed_at` \(verifying effective spawn settings match `after` when timestamps are close\), excluding in-flight sessions/,
-    "velocity-audit.md must separate pre/post cohorts cleanly by created_at > changed_at and effective settings",
+    /bounding each cohort between adjacent changes to the same setting \(`changed_at < created_at <= next_changed_at`, or present when no later switch exists\), verifying effective spawn settings match `after` for every included session, and excluding in-flight sessions/,
+    "velocity-audit.md must bound cohorts between adjacent switches and verify effective spawn settings for every session",
   );
 
   const root = new URL("../", import.meta.url);
