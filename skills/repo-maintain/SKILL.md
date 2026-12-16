@@ -3,12 +3,12 @@ name: repo-maintain
 description: >-
   **WORKFLOW SKILL** - Run an end-to-end repository maintenance pass across governance, dependencies, security, refactoring, coverage, docs, skills, and evals on a single rolling branch. USE FOR: repo-maintain, maintain repo, repo maintenance pass, automated repository maintenance, health score, repo-maintain/automated. DO NOT USE FOR: implementing product features (use go), standalone PR watch (use pr), creating new skills (use create-skill).
 metadata:
-  version: "1.1.2"
+  version: "1.2.0"
 ---
 
 # Repo Maintain
 
-Orchestrate a repository-centric maintenance pass on rolling branch `repo-maintain/automated`. Consolidate specialist doctor passes into one verified pull request with a deterministic **0-100 Repo Health Score**. Use `node <skill-dir>/scripts/repo-maintain.mjs` for deterministic config resolution, Phase 0 skip checks, Stealth Public Mode validation, companion-sync classification, and health score calculation.
+Orchestrate a repository-centric maintenance pass on rolling branch `repo-maintain/automated`. Consolidate specialist doctor passes into one verified pull request with a deterministic **0-100 Repo Health Score**. Use `node <skill-dir>/scripts/repo-maintain.mjs` for deterministic config resolution, Phase 0 skip checks, Stealth Public Mode validation, companion-sync classification, naming-hygiene auditing (`naming-audit`), and health score calculation.
 
 ## Configuration & Dynamic Maintainer Resolution
 
@@ -22,6 +22,7 @@ Never hardcode an account name, reviewer login, or static repository list. Resol
    - `coverageThreshold`: minimum line and branch coverage percentage on touched files (default: `80`).
    - `autoMerge`: automatically create, watch, and squash-merge verified maintenance and companion-synced Dependabot/Renovate PRs once local tests and GitHub Actions CI pass (`MERGEABLE`/`CLEAN`) without manual prompts (default: `true`, passing `--merge=auto` to `pr`; set `false` for manual approval).
    - `copilotReview`: request `@copilot` review on automated maintenance PRs (default: `false`, passing `--no-copilot` to `pr` so zero Copilot Code Review Actions minutes are billed; set `true` to enable).
+   - `namingHygiene`: optional declarative naming-hygiene configuration (also supported as standalone `.github/naming-hygiene.json`) with `bannedTerms` (or `legacyTerms`), `brandGuard`, optional `parityRules`, `excludePaths`, and optional `checkCommand` metadata for deterministic `scripts/repo-maintain.mjs naming-audit` scanning.
    - `repos`: optional fleet repository list (or `MAINTAIN_REPOS` workflow input/variable).
 2. **`.github/CODEOWNERS`:** default global `*` owner entry.
 3. **Repository owner:** `gh repo view --json owner --jq '.owner.login'`.
@@ -56,8 +57,9 @@ Follow [phase playbooks and worktree lifecycle](references/phase-playbooks.md) a
 
 Create or reuse a single external worktree on rolling branch `repo-maintain/automated` off `origin/<defaultBranch>`. Before resetting or rebasing any existing local or remote `repo-maintain/automated` branch (whether or not a PR is open), inspect its unmerged commits: if unknown manual commits exist on the branch, do not overwrite and escalate to `Needs My Attention`; otherwise rebase automated maintenance commits and reuse any open `repo-maintain/automated` PR. On a reused PR, check `autoMergeRequest` before phase work and again before pushing: in `--dry-run` or read-only mode report it without changing remote settings; in write-enabled runs disable GitHub auto-merge (`--disable-auto`) and confirm it is off, or escalate to `Needs My Attention` without pushing. Record one atomic conventional commit per phase that produces verified changes. If a phase fails verification after **2 bounded repair attempts**, reset the worktree to the previous phase's verified commit (`git reset --hard <pre-phase-sha> && git clean -fd`), record the blocker under `Needs My Attention`, and continue subsequent independent phases:
 
-1. **Phase 1 - Governance & Runtime Parity (`repo-ready` + `ci-doctor`):**
+1. **Phase 1 - Governance, Naming CI Gate & Runtime Parity (`repo-ready` + `ci-doctor`):**
    - Audit community health files, GitHub Repo Security Settings (Private Vulnerability Reporting, Secret Scanning, Push Protection, Actions `read` default token permissions), workflow hardening, and **Runtime Version Parity** across `.nvmrc`, `.node-version`, `package.json#engines`, `go.mod`, `Dockerfile`, `.devcontainer`, and `.github/workflows/*.yml`.
+   - **Naming Hygiene CI Check:** Inspect whether the repository defines `namingHygiene` rules (`.github/repo-maintain.json#namingHygiene` or `.github/naming-hygiene.json`) or a repository-native deterministic naming check. When `namingHygiene` rules exist without a per-PR CI naming-hygiene gate (`ciGateConfigured: false`), recommend wiring a reproducible pull-request check into `.github/workflows/*.yml` that runs either the repository's committed naming script (`namingHygiene.checkCommand`, e.g., `node scripts/check-naming.mjs`) or a pinned, vendored copy of `repo-maintain.mjs naming-audit --require-config` so pull requests fail fast on terminology drift on fresh CI runners.
    - Commit: `chore(repo-maintain): align repo governance, workflows, and runtime parity`.
 2. **Phase 2 - Dependencies, Companion Syncs & License Screening (`deps-doctor`):**
    - Enforce `cooldownDays` (`min-release-age=7` days / `10080` minutes by default), CISA KEV active-exploitation bypass when no older patched version exists outside the window, and **License Compatibility Screening** (blocking copyleft `GPL`/`AGPL`/`SSPL` additions in permissive `MIT`/`Apache-2.0` repos).
@@ -66,9 +68,10 @@ Create or reuse a single external worktree on rolling branch `repo-maintain/auto
 3. **Phase 3 - Security & Stealth Audit (`secops-doctor`):**
    - Audit application code, workflows, containers, and Cloudflare configuration across OWASP Top 10 / STRIDE and secret hygiene.
    - **Stealth Public Mode (`scripts/repo-maintain.mjs stealth-check`):** When `visibility == "PUBLIC"` (or unknown), never write `CWE-*`, `CVE-*`, `GHSA-*`, CVSS scores, vulnerability labels, or exploit details in commit messages, branch names, PR bodies, test names, or public issues. Save sensitive details to a local gitignored report outside Git and use neutral commit messages (`fix(repo-maintain): harden input validation and configuration defaults`).
-4. **Phase 4 - Idiomatic Refactoring (`refactor`):**
-   - Auto-implement and test-verify behavior-preserving **Level 1 (Small wins)** and **Level 2 (Local restructuring)** candidates (modern idioms, Fowler code smells, AI anti-slop cleanup, and code-level `O(n^2)` / N+1 / sync-I/O performance fixes).
-   - Never auto-implement **Level 3 (Cross-module restructuring)**; file or update a deduplicated `[Refactor L3]` issue instead.
+4. **Phase 4 - Idiomatic Refactoring & Naming Hygiene (`refactor` + `naming-audit`):**
+   - Run `node <skill-dir>/scripts/repo-maintain.mjs naming-audit` (or the repository's verified deterministic naming check) to audit `bannedTerms`/`legacyTerms`, `brandGuard`, and `parityRules` across tracked files.
+   - Auto-implement and test-verify behavior-preserving **Level 1 (Small wins)** and **Level 2 (Local restructuring)** candidates (modern idioms, Fowler code smells, AI anti-slop cleanup, code-level `O(n^2)` / N+1 / sync-I/O fixes, and strictly internal naming cleanups such as local variables, private helpers, or internal comments with zero public/wire/CLI/env/schema contract impact as clean greenfield renames without compatibility shims).
+   - Never auto-implement **Level 3 (Cross-module, cross-platform, or externally observable contract restructuring)** including public API, route, CLI flag, environment variable, schema, or bundle-ID renames; file or update a deduplicated `[Refactor L3]` / naming-audit tracking issue with a concrete rename map instead. Track reviewed, issue-linked deferred Level 3 entries in `namingHygiene.baseline` (or verify Phase 4 against zero new violations and elimination of targeted Level 1-2 findings) so deferred Level 3 debt never triggers rollback of verified Level 1-2 commits.
    - Commit: `refactor(repo-maintain): apply verified level 1-2 cleanups`.
 5. **Phase 5 - Code Coverage & Runtime Quality Gate (`test-doctor`):**
    - Run ecosystem coverage (`v8`/`istanbul`, `--experimental-test-coverage`, `pytest-cov`, `go test -coverprofile`, `cargo llvm-cov`, `XPlat Code Coverage`).
@@ -86,11 +89,11 @@ Compute both **Before** and **After** scores using [0-100 Repo Health Score rubr
 
 | Dimension | Weight | Criteria |
 | --- | --- | --- |
-| CI & Workflow Hygiene (`ci-doctor`) | 20 | Default branch green, 40-char SHA pins, least-privilege permissions, caching/concurrency |
+| CI & Workflow Hygiene (`ci-doctor`) | 20 | Default branch green, 40-char SHA pins, least-privilege permissions, caching/concurrency, PR CI naming gate when configured |
 | Test & Branch Coverage (`test-doctor`) | 20 | Overall + diff coverage `>=80%`, no high-line/low-branch gaps, 0 untested entrypoints |
 | Dependency & License Health (`deps-doctor`) | 15 | 0 unpatched KEV/Critical advisories, 7-day cooldown enforced, 0 copyleft license conflicts |
 | Security Posture (`secops-doctor`) | 15 | 0 leaked secrets, OWASP/STRIDE checks clean, repo security settings enabled |
-| Documentation Accuracy (`doc-doctor`) | 10 | 0 broken links or stale CLI/config flags |
+| Documentation Accuracy (`doc-doctor`) | 10 | 0 broken links, stale CLI/config flags, or unresolved naming-hygiene violations |
 | Skill & Eval Quality (`skill-doctor` + `eval-doctor`) | 10 | `vally skill lint` + `vally lint` clean, deterministic graders, safe CI eval workflow (`N/A` -> `10/10` if absent) |
 | Backlog SLA (`backlog-groom`) | 10 | 0 unresponded items `>24h`, external PRs triaged into Tier 1/2/3 queues |
 

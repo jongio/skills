@@ -12,6 +12,7 @@ Start at `20` points and deduct:
 - `-4` if any workflow lacks top-level least-privilege `permissions` (`contents: read` or narrower).
 - `-3` if PR workflows lack `concurrency` (`cancel-in-progress: true`) or lockfile-keyed dependency caching.
 - `-5` if any workflow contains a script-injection sink (`${{ github.event.* }}` inside `run:`).
+- `-3` if `namingHygiene` rules are configured without a per-PR CI naming-hygiene gate (`missingNamingHygieneCiGate`).
 
 ### 2. Test & Branch Coverage (`test-doctor` - Max `20` pts)
 
@@ -45,6 +46,7 @@ Start at `10` points and deduct:
 - `-3` for each broken local or anchor link in `README.md` or `docs/` (up to `-9`).
 - `-3` for each stale CLI flag, config key, or script documented in `README.md` that does not match code (up to `-9`).
 - `-4` if missing required community governance files (`LICENSE`, `README.md`, `SECURITY.md`).
+- `-2` for each unresolved naming-hygiene or terminology drift violation (`namingViolations`, up to `-6`).
 
 ### 6. Skill & Eval Quality (`skill-doctor` + `eval-doctor` - Max `10` pts)
 
