@@ -94,7 +94,9 @@ socket only after verifying no provider is running. It carries no session data.
 
 No automatic PR/issue enrollment, permission escalation, task edits from the UI,
 or model API calls. Default `This session` mode performs zero cross-session
-scans, zero worker spawns, and zero background timers.
+scans and zero fleet polling; while a panel is open it runs a 15-second session
+refresh timer and uses a short-lived off-thread `worker_threads` SQLite reader
+when `session.db` is present so `project_queue` reads stay non-blocking.
 
 ## Opt-in fleet & project views (`Projects & sessions` / `Attention inbox`)
 
@@ -115,11 +117,12 @@ viewer-gated fleet workspace:
   steer or wake desktop sessions via `send_session_message` (`immediate` or
   `enqueue`). Standalone CLI sessions display copyable `copilot --resume <id>`
   commands.
-- **Conservative recovery watchdog:** Disabled (`off`) by default, guarded by an
-  OS named-pipe leader lease, a 60-second grace window so built-in host retries
-  finish first, a 3-attempt progress-gated circuit breaker, and strict exclusions
-  for `401`/`403`/OAuth, repository trust, quota, user aborts, and active
-  operator prompts.
+- **Observational stall classification & manual recovery:** The board surfaces
+  interrupted, errored, or idle-stalled sessions with a 60-second grace window
+  and strict non-retryable exclusions for `401`/`403`/OAuth, repository trust,
+  quota, user aborts, and active operator prompts. Recovery is strictly manual
+  via explicit operator wake actions (`recover_session`), with persisted
+  per-session attempt counts and bounded recovery history.
 
 Generic canvas apps belong to `create-canvas-app`; footer management belongs to
 `session-statusline`.
