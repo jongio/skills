@@ -271,16 +271,42 @@ export function checkLineEndingNormalization(dir) {
     .filter(line => line && !line.startsWith('#'))
     .map(line => line.split(/\s+/));
 
-  const hasTextAuto = parsedLines.some(
-    ([pattern, ...attrs]) =>
-      pattern === '*' &&
-      attrs.some(
-        a => a === 'text' || a === 'text=auto' || a === 'eol=lf' || a === 'eol=crlf'
-      )
-  );
-  const hasShellLf = parsedLines.some(
-    ([pattern, ...attrs]) => pattern === '*.sh' && attrs.includes('eol=lf')
-  );
+  const applyAttrs = (attrs, state) => {
+    for (const token of attrs) {
+      if (token === 'binary' || token === '-text' || token === 'text=false') {
+        state.text = false;
+        state.eol = null;
+      } else if (token === '!text') {
+        state.text = null;
+      } else if (token === 'text' || token === 'text=auto') {
+        state.text = true;
+      } else if (token === 'eol=lf' || token === 'eol=crlf') {
+        state.eol = token.slice(4);
+      } else if (token === '-eol' || token === '!eol') {
+        state.eol = null;
+      }
+    }
+  };
+
+  const globalState = { text: null, eol: null };
+  const shellState = { text: null, eol: null };
+  for (const [pattern, ...attrs] of parsedLines) {
+    if (pattern === '*') {
+      applyAttrs(attrs, globalState);
+    } else if (pattern === '*.sh') {
+      applyAttrs(attrs, shellState);
+    }
+  }
+
+  const hasTextAuto =
+    globalState.text === true ||
+    (globalState.text !== false && globalState.eol !== null);
+  const effectiveShellText =
+    shellState.text !== null ? shellState.text : globalState.text;
+  const effectiveShellEol =
+    shellState.eol !== null ? shellState.eol : globalState.eol;
+  const hasShellLf =
+    effectiveShellText !== false && effectiveShellEol === 'lf';
 
   if (!hasTextAuto) {
     return {
@@ -289,6 +315,16 @@ export function checkLineEndingNormalization(dir) {
       hasShellLf,
       recommendation:
         'Add `* text=auto` (and explicit LF/CRLF rules such as `*.sh text eol=lf`) to .gitattributes to normalize line endings across Windows/WSL.',
+    };
+  }
+
+  if (!hasShellLf) {
+    return {
+      status: 'incomplete',
+      hasTextAuto,
+      hasShellLf,
+      recommendation:
+        'Add `*.sh text eol=lf` (or a global `* text=auto eol=lf` rule) to .gitattributes so shell scripts keep LF line endings on Windows/WSL.',
     };
   }
 

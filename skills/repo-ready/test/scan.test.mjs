@@ -192,6 +192,31 @@ function touch(name, content = '') {
   const incompleteReport = formatReport(scanRepo(tmpDir));
   assert(incompleteReport.includes('Line-ending normalization (optional):'));
 
+  touch('.gitattributes', '* text=auto\n* -text\n');
+  const overridden = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(overridden.status, 'incomplete');
+  assert.strictEqual(overridden.hasTextAuto, false);
+
+  touch('.gitattributes', '* -text eol=lf\n');
+  const disabledWithEol = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(disabledWithEol.status, 'incomplete');
+  assert.strictEqual(disabledWithEol.hasTextAuto, false);
+  assert.strictEqual(disabledWithEol.hasShellLf, false);
+
+  touch('.gitattributes', '* text=auto\n');
+  const textAutoOnly = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(textAutoOnly.status, 'incomplete');
+  assert.strictEqual(textAutoOnly.hasTextAuto, true);
+  assert.strictEqual(textAutoOnly.hasShellLf, false);
+  assert(textAutoOnly.recommendation && textAutoOnly.recommendation.includes('*.sh text eol=lf'));
+
+  touch('.gitattributes', '* text=auto eol=lf\n');
+  const globalLf = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(globalLf.status, 'ok');
+  assert.strictEqual(globalLf.hasTextAuto, true);
+  assert.strictEqual(globalLf.hasShellLf, true);
+  assert.strictEqual(globalLf.recommendation, null);
+
   touch('.gitattributes', '* text=auto\n*.sh text eol=lf\n');
   const ok = checkLineEndingNormalization(tmpDir);
   assert.strictEqual(ok.status, 'ok');
