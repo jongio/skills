@@ -171,9 +171,10 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      pull or propose ready items from discovered structured repo backlogs or
      triaged issues) unless the user asked to defer or requested a
      scenario-only preview:
-     - In Copilot: read `project_config` before spawning, fetch
-       `origin/<default>` (fast-forwarding clean local `<default>` when behind
-       so new worktrees start from the latest `origin/<default>`), and call
+     - In Copilot: read `project_config` before spawning, and when an `origin`
+       remote exists fetch `origin/<default>` (fast-forwarding clean local
+       `<default>` when behind so new worktrees start from the latest
+       `origin/<default>`, else use local `<default>`), and call
        `create_session` with `workspace_type: "worktree"` (never `branch` for
        code/audit workers), `kickoff.agent` from `worker_agent`
        (`"jongio-skills:dev"` default for code work) whenever `create_session`
@@ -188,8 +189,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        audits) so quality gates still run consistently.
      - In Codex/other hosts without `create_session`: resolve each item's
        `target_repo` checkout from `project_config.repos_json` (or `code_root`),
-       fetch `origin/<default>`, and create isolated `git worktree` checkouts
-       from `origin/<default>` under `worktree_root`;
+       fetch `origin/<default>` when an `origin` remote exists, and create
+       isolated `git worktree` checkouts from `origin/<default>` (or local
+       `<default>` in local-only repos) under `worktree_root`;
        dispatch parallel worktree subagents only when 2+ disjoint items run
        concurrently, and after `queue` finishes intake, hand off serialized
        single-slot items directly to `go` in their isolated worktree without

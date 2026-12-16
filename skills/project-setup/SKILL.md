@@ -167,16 +167,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        and update `project_queue.depends_on`. Include this read-only overlap
        audit in `manager_sweep`, staying silent when clean.
      - Never run `/queue` tasks inline on multi-session hosts; launch one
-       worktree child per independent queued item (pass
-       `workspace_type: "worktree"` explicitly, fetch `origin/<default>` and
-       fast-forward clean local `<default>` before spawning so every new
-       worktree starts from the latest `origin/<default>`; pass `worker_agent`
-       via `kickoff.agent` when declared, else instruct at the top of
-       `kickoff.prompt` to invoke `go` or the matching skill first;
-       `worker_mode`, `notify_on_idle: "always"`, validated
-       `model_routing_json` in Copilot; without `create_session`, branch new
-       worktrees from fetched `origin/<default>`, hand single-slot items to
-       `go` after intake, and use subagents only for 2+ parallel disjoint
+       worktree child per queued item (pass `workspace_type: "worktree"`
+       explicitly, and when an `origin` remote exists fetch `origin/<default>`
+       and fast-forward clean local `<default>` before spawning, else use local
+       `<default>`; pass `worker_agent` via `kickoff.agent` when declared, else
+       instruct at the top of `kickoff.prompt` to invoke `go`/matching skill
+       first; `worker_mode`, `notify_on_idle: "always"`, `model_routing_json`
+       in Copilot; without `create_session`, branch new worktrees from fetched
+       `origin/<default>` when `origin` exists, else local `<default>`, hand
+       single-slot items to `go`, and use subagents only for 2+ disjoint
        items). Pass confirmed `delivery_mode`
        (`--delivery=local-main` when selected), `merge_policy`,
        `local_push_policy`, `issue_tracking`, `issue_ref`, `pr_copilot_review`,
