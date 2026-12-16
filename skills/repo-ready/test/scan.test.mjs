@@ -217,6 +217,18 @@ function touch(name, content = '') {
   assert.strictEqual(globalLf.hasShellLf, true);
   assert.strictEqual(globalLf.recommendation, null);
 
+  touch('.gitattributes', '*.sh text eol=lf\n* text=auto eol=crlf\n');
+  const laterGlobalCrlf = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(laterGlobalCrlf.status, 'incomplete');
+  assert.strictEqual(laterGlobalCrlf.hasTextAuto, true);
+  assert.strictEqual(laterGlobalCrlf.hasShellLf, false);
+
+  touch('.gitattributes', '* text=auto eol=lf\n*.sh !eol\n');
+  const resetShellEol = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(resetShellEol.status, 'incomplete');
+  assert.strictEqual(resetShellEol.hasTextAuto, true);
+  assert.strictEqual(resetShellEol.hasShellLf, false);
+
   touch('.gitattributes', '* text=auto\n*.sh text eol=lf\n');
   const ok = checkLineEndingNormalization(tmpDir);
   assert.strictEqual(ok.status, 'ok');

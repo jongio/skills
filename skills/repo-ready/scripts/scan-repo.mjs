@@ -293,6 +293,7 @@ export function checkLineEndingNormalization(dir) {
   for (const [pattern, ...attrs] of parsedLines) {
     if (pattern === '*') {
       applyAttrs(attrs, globalState);
+      applyAttrs(attrs, shellState);
     } else if (pattern === '*.sh') {
       applyAttrs(attrs, shellState);
     }
@@ -301,12 +302,7 @@ export function checkLineEndingNormalization(dir) {
   const hasTextAuto =
     globalState.text === true ||
     (globalState.text !== false && globalState.eol !== null);
-  const effectiveShellText =
-    shellState.text !== null ? shellState.text : globalState.text;
-  const effectiveShellEol =
-    shellState.eol !== null ? shellState.eol : globalState.eol;
-  const hasShellLf =
-    effectiveShellText !== false && effectiveShellEol === 'lf';
+  const hasShellLf = shellState.text !== false && shellState.eol === 'lf';
 
   if (!hasTextAuto) {
     return {
