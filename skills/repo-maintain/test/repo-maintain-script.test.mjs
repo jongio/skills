@@ -1,23 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   REQUIRED_CORE_PHASES,
   checkStealthViolations,
   classifyDependencyPr,
   computeHealthScore,
+  detectNamingCiGate,
   evaluateSkipGate,
   evaluateSpdxExpression,
   parseCodeownersMaintainer,
   readReceipt,
   resolveConfig,
+  resolveNamingHygieneConfig,
   runCli,
+  runNamingAudit,
   sanitizeRepoKey,
   scoreToGrade,
   writeReceipt,
 } from "../scripts/repo-maintain.mjs";
+
+const SCRIPT_PATH = fileURLToPath(new URL("../scripts/repo-maintain.mjs", import.meta.url));
 
 test("parseCodeownersMaintainer extracts global * owner and ignores team slugs and comments", () => {
   const content = [
@@ -860,6 +867,619 @@ test("resolveConfig and sanitizeRepoKey normalize untrusted policy values safely
     assert.equal(emuResolved.cooldownDays, 0);
     assert.equal(emuResolved.maintainer, "maintainer_example");
     assert.equal(emuResolved.maintainerSource, "policy-file");
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("computeHealthScore applies optional naming-hygiene CI gate and violation deductions without affecting defaults", () => {
+  const clean = computeHealthScore({});
+  assert.equal(clean.score, 100);
+
+  const withNamingDebt = computeHealthScore({
+    ci: { missingNamingHygieneCiGate: true },
+    docs: { namingViolations: 4 },
+  });
+  assert.equal(withNamingDebt.dimensions.ci, 17);
+  assert.equal(withNamingDebt.dimensions.docs, 4);
+  assert.equal(withNamingDebt.score, 91);
+});
+
+test("runNamingAudit checks bannedTerms/legacyTerms, brandGuard, parityRules, exclusions, allowlists, and binaries", () => {
+  const tempRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-naming-")));
+  try {
+    mkdirSync(join(tempRoot, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(tempRoot, "src", "shared"), { recursive: true });
+    mkdirSync(join(tempRoot, "config", "brand"), { recursive: true });
+    mkdirSync(join(tempRoot, "docs", "archive"), { recursive: true });
+    mkdirSync(join(tempRoot, "clients", "ios", "screens"), { recursive: true });
+    mkdirSync(join(tempRoot, "clients", "android", "screens"), { recursive: true });
+
+    writeFileSync(
+      join(tempRoot, ".github", "repo-maintain.json"),
+      JSON.stringify({
+        namingHygiene: {
+          excludePaths: ["docs/archive/**"],
+          bannedTerms: [
+            {
+              id: "legacy-term",
+              pattern: "legacy_term",
+              replacement: "canonical_term",
+              wholeWord: true,
+              excludePaths: ["src/migrations/**"],
+              allowlist: ["legacy_term_migration_ok"],
+            },
+            {
+              id: "legacy-route-regex",
+              pattern: "/api/v0/[a-z]+",
+              regex: true,
+              caseSensitive: true,
+              replacement: "/api/v2/<resource>",
+            },
+          ],
+          legacyTerms: [
+            {
+              id: "old-flag",
+              term: "OLD_ENV_FLAG",
+              caseSensitive: true,
+              matchPaths: true,
+              replacement: "CANONICAL_ENV_FLAG",
+            },
+          ],
+          brandGuard: {
+            id: "sample-brand",
+            patterns: ["SampleBrand", "com.sample.brand"],
+            allowedPaths: ["config/brand/**", "README.md"],
+            replacement: "config.brandName",
+          },
+          parityRules: [
+            {
+              id: "client-screens",
+              directories: ["clients/ios/screens", "clients/android/screens"],
+              stripExtensions: true,
+              stripSuffixes: ["View", "Screen"],
+              caseInsensitive: true,
+            },
+          ],
+        },
+      }),
+      "utf8",
+    );
+
+    // Allowed and excluded files should not trigger findings
+    writeFileSync(join(tempRoot, "config", "brand", "theme.json"), '{"name":"SampleBrand"}\n', "utf8");
+    writeFileSync(join(tempRoot, "README.md"), "# SampleBrand\n", "utf8");
+    writeFileSync(join(tempRoot, "docs", "archive", "old.md"), "legacy_term and SampleBrand\n", "utf8");
+    writeFileSync(
+      join(tempRoot, "src", "clean.js"),
+      [
+        "const canonical_term = 1;",
+        "const legacy_term_extended = 2;",
+        "// legacy_term_migration_ok: legacy_term note",
+        "const lower = 'old_env_flag';",
+      ].join("\n"),
+      "utf8",
+    );
+    // Binary file containing matching ASCII bytes after a NUL byte must be skipped
+    writeFileSync(
+      join(tempRoot, "src", "asset.bin"),
+      Buffer.concat([Buffer.from([0x00, 0x01, 0x02]), Buffer.from("legacy_term SampleBrand")]),
+    );
+    // Matching parity pair passes
+    writeFileSync(join(tempRoot, "clients", "ios", "screens", "HomeView.swift"), "// ok\n", "utf8");
+    writeFileSync(join(tempRoot, "clients", "android", "screens", "HomeScreen.kt"), "// ok\n", "utf8");
+
+    const cleanAudit = runNamingAudit({ cwd: tempRoot });
+    assert.equal(cleanAudit.ok, true);
+    assert.equal(cleanAudit.configured, true);
+    assert.equal(cleanAudit.violationCount, 0);
+    assert.equal(cleanAudit.ciGateConfigured, false);
+    assert.ok(cleanAudit.skippedFiles >= 1, "binary file should be counted as skipped");
+
+    // Add a workflow gate triggered on pull_request and verify ciGateConfigured flips to true
+    writeFileSync(
+      join(tempRoot, ".github", "workflows", "ci.yml"),
+      [
+        "on: [push, pull_request]",
+        "jobs:",
+        "  lint:",
+        "    steps:",
+        "      - run: node scripts/repo-maintain.mjs naming-audit --require-config",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    // Introduce concrete violations across all three rule categories
+    writeFileSync(
+      join(tempRoot, "src", "shared", "api.js"),
+      [
+        "const x = legacy_term;",
+        "const url = '/api/v0/orders';",
+        "const env = process.env.OLD_ENV_FLAG;",
+        "const brand = 'SampleBrand';",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(
+      join(tempRoot, "clients", "ios", "screens", "CheckoutView.swift"),
+      "// missing on android\n",
+      "utf8",
+    );
+
+    const dirtyAudit = runNamingAudit({ cwd: tempRoot });
+    assert.equal(dirtyAudit.ok, false);
+    assert.equal(dirtyAudit.ciGateConfigured, true);
+    assert.equal(dirtyAudit.violationCount, 5);
+    assert.ok(
+      dirtyAudit.findings.some(
+        (f) =>
+          f.file === "src/shared/api.js" &&
+          f.line === 1 &&
+          f.category === "bannedTerms" &&
+          f.ruleId === "legacy-term" &&
+          f.replacement === "canonical_term",
+      ),
+    );
+    assert.ok(
+      dirtyAudit.findings.some(
+        (f) => f.file === "src/shared/api.js" && f.line === 2 && f.ruleId === "legacy-route-regex",
+      ),
+    );
+    assert.ok(
+      dirtyAudit.findings.some(
+        (f) => f.file === "src/shared/api.js" && f.line === 3 && f.ruleId === "old-flag",
+      ),
+    );
+    assert.ok(
+      dirtyAudit.findings.some(
+        (f) =>
+          f.file === "src/shared/api.js" &&
+          f.line === 4 &&
+          f.category === "brandGuard" &&
+          f.matched === "SampleBrand" &&
+          f.replacement === "config.brandName",
+      ),
+    );
+    assert.ok(
+      dirtyAudit.findings.some(
+        (f) =>
+          f.category === "parityRules" &&
+          f.file === "clients/android/screens" &&
+          f.matched === "checkout",
+      ),
+    );
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("naming-audit config resolution, fail-closed guards, .gitignore handling, and CLI exit codes", () => {
+  const tempRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-naming-cli-")));
+  try {
+    // 1. Unconfigured repo passes by default, fails closed with --require-config
+    const unconfigured = runNamingAudit({ cwd: tempRoot });
+    assert.equal(unconfigured.ok, true);
+    assert.equal(unconfigured.configured, false);
+
+    const requiredMissing = runCli(["naming-audit", "--cwd", tempRoot, "--require-config"]);
+    assert.equal(requiredMissing.ok, false);
+    assert.match(requiredMissing.error, /--require-config/);
+
+    const procMissing = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "naming-audit", "--cwd", tempRoot, "--require-config"],
+      { encoding: "utf8" },
+    );
+    assert.equal(procMissing.status, 1);
+
+    // 2. Standalone .github/naming-hygiene.json + git repo honoring .gitignore
+    execFileSync("git", ["init", "-q"], { cwd: tempRoot });
+    mkdirSync(join(tempRoot, ".github"), { recursive: true });
+    mkdirSync(join(tempRoot, "ignored-dir"), { recursive: true });
+    writeFileSync(join(tempRoot, ".gitignore"), "ignored-dir/\n", "utf8");
+    writeFileSync(join(tempRoot, "ignored-dir", "temp.txt"), "legacy_term\n", "utf8");
+    writeFileSync(
+      join(tempRoot, ".github", "naming-hygiene.json"),
+      JSON.stringify({
+        bannedTerms: [{ id: "no-legacy", pattern: "legacy_term", replacement: "canonical_term" }],
+      }),
+      "utf8",
+    );
+    writeFileSync(join(tempRoot, "app.js"), "export const name = 'canonical_term';\n", "utf8");
+    execFileSync("git", ["add", ".gitignore", ".github/naming-hygiene.json", "app.js"], {
+      cwd: tempRoot,
+    });
+
+    const resolvedStandalone = resolveNamingHygieneConfig({ cwd: tempRoot });
+    assert.equal(resolvedStandalone.configured, true);
+    assert.match(resolvedStandalone.configSource, /naming-hygiene\.json$/);
+
+    const procPass = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "naming-audit", "--cwd", tempRoot, "--require-config"],
+      { encoding: "utf8" },
+    );
+    assert.equal(procPass.status, 0, procPass.stderr || procPass.stdout);
+    assert.equal(JSON.parse(procPass.stdout).ok, true);
+
+    // Introduce violation and verify non-zero CLI exit code
+    writeFileSync(join(tempRoot, "app.js"), "export const name = 'legacy_term';\n", "utf8");
+    const procFail = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "naming-audit", "--cwd", tempRoot],
+      { encoding: "utf8" },
+    );
+    assert.equal(procFail.status, 1);
+    const parsedFail = JSON.parse(procFail.stdout);
+    assert.equal(parsedFail.ok, false);
+    assert.equal(parsedFail.violationCount, 1);
+
+    // 3. Unsafe regex patterns and invalid explicit --policy fail closed
+    for (const unsafePattern of [
+      "(a+)+$",
+      "((a+))+b",
+      "a+a+b",
+      "a+\\x61+b",
+      "a+\\u0061+b",
+      ".*_.*b",
+      "\\w+\\w+b",
+      "(a|aa)+",
+      "(foo)\\1",
+      "(?=a+)b",
+    ]) {
+      const badPolicy = join(tempRoot, "bad-policy.json");
+      writeFileSync(
+        badPolicy,
+        JSON.stringify({ bannedTerms: [{ pattern: unsafePattern, regex: true }] }),
+        "utf8",
+      );
+      const badRes = runNamingAudit({ cwd: tempRoot, policyPath: badPolicy });
+      assert.equal(badRes.ok, false, `expected ${unsafePattern} to fail closed`);
+      assert.match(badRes.error, /Unsafe/);
+    }
+
+    const missingExplicit = runNamingAudit({ cwd: tempRoot, policyPath: "nope.json" });
+    assert.equal(missingExplicit.ok, false);
+    assert.match(missingExplicit.error, /Explicit policy file not found/);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("naming-audit covers matchPaths, brandGuard array form, missing parity directories, fallback .gitignore, and invalid schemas", () => {
+  const tempRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-naming-edge-")));
+  try {
+    mkdirSync(join(tempRoot, ".github"), { recursive: true });
+    mkdirSync(join(tempRoot, "ignored_cache"), { recursive: true });
+    mkdirSync(join(tempRoot, "src"), { recursive: true });
+    writeFileSync(join(tempRoot, ".gitignore"), "# comment\nignored_cache/\n*.tmp\n", "utf8");
+    writeFileSync(join(tempRoot, "ignored_cache", "skip.js"), "legacy_path SampleBrand\n", "utf8");
+    writeFileSync(join(tempRoot, "src", "scratch.tmp"), "legacy_path\n", "utf8");
+    writeFileSync(join(tempRoot, "src", "legacy_path_helper.js"), "export const ok = true;\n", "utf8");
+    writeFileSync(join(tempRoot, "src", "ui.js"), "export const title = 'SampleBrand';\n", "utf8");
+
+    writeFileSync(
+      join(tempRoot, ".github", "naming-hygiene.json"),
+      JSON.stringify({
+        bannedTerms: [
+          {
+            id: "path-check",
+            pattern: "legacy_path",
+            matchPaths: true,
+            replacement: "canonical_path",
+          },
+        ],
+        brandGuard: [
+          {
+            id: "brand-array-rule",
+            brand: "SampleBrand",
+            allowedPaths: ["config/**"],
+            replacement: "config.brandName",
+          },
+        ],
+        parityRules: [
+          {
+            id: "missing-peer-dir",
+            directories: ["clients/ios", "clients/android"],
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const res = runNamingAudit({ cwd: tempRoot });
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.category === "bannedTerms" && f.file === "src/legacy_path_helper.js" && f.line === 0,
+      ),
+    );
+    assert.ok(
+      res.findings.some(
+        (f) => f.category === "brandGuard" && f.file === "src/ui.js" && f.ruleId === "brand-array-rule",
+      ),
+    );
+    assert.equal(
+      res.findings.filter((f) => f.category === "parityRules").length,
+      2,
+      "both missing parity directories should be reported",
+    );
+    assert.ok(
+      !res.findings.some((f) => f.file.startsWith("ignored_cache") || f.file.endsWith(".tmp")),
+      "non-git fallback walker must honor .gitignore entries",
+    );
+
+    // Invalid config schemas (including empty, checkCommand-only, or unrecognized keys) fail closed
+    for (const invalidConfig of [
+      {},
+      { checkCommand: "node scripts/check-naming.mjs" },
+      { banned_terms: ["legacy"] },
+      { bannedTerms: "not-an-array" },
+      { legacyTerms: 123 },
+      { parityRules: [{ directories: ["only-one"] }] },
+      { parityRules: [{ directories: ["../escape", "src"] }] },
+      { brandGuard: [{ patterns: [] }] },
+      { bannedTerms: ["x"], baseline: "not-an-array" },
+      { bannedTerms: ["x"], baseline: [{ file: "a.js", ruleId: "r", count: 0 }] },
+    ]) {
+      const p = join(tempRoot, "invalid.json");
+      writeFileSync(p, JSON.stringify(invalidConfig), "utf8");
+      const bad = runNamingAudit({ cwd: tempRoot, policyPath: p });
+      assert.equal(bad.ok, false);
+      assert.ok(bad.error, "invalid config must report an error");
+    }
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("naming-audit unwraps wrapped standalone config, enforces regex wholeWord, scans long lines, supports baselines, validates CI gates, and parses strict booleans", () => {
+  const tempRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-naming-hardening-")));
+  try {
+    // --require-config=false parses as boolean false, invalid value throws
+    const falseFlag = runCli(["naming-audit", "--cwd", tempRoot, "--require-config=false"]);
+    assert.equal(falseFlag.ok, true);
+    assert.equal(falseFlag.configured, false);
+    assert.throws(
+      () => runCli(["naming-audit", "--cwd", tempRoot, "--require-config=invalid"]),
+      /Invalid boolean value/,
+    );
+
+    mkdirSync(join(tempRoot, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(tempRoot, "src", "sub"), { recursive: true });
+    mkdirSync(join(tempRoot, "cache"), { recursive: true });
+
+    // Wrapped standalone .github/naming-hygiene.json with regex+wholeWord, linear multi-quantifier regex, and baseline
+    writeFileSync(
+      join(tempRoot, ".github", "naming-hygiene.json"),
+      JSON.stringify({
+        namingHygiene: {
+          bannedTerms: [
+            {
+              id: "regex-word",
+              pattern: "old_(?:foo|bar)",
+              regex: true,
+              wholeWord: true,
+              replacement: "new_item",
+            },
+            {
+              id: "disjoint-quant",
+              pattern: "old_[a-z]+_v[0-9]+",
+              regex: true,
+              replacement: "canonical_v2",
+            },
+            {
+              id: "long-line-term",
+              pattern: "hidden_legacy_token",
+              replacement: "canonical_token",
+            },
+          ],
+          baseline: [
+            {
+              file: "src/deferred.js",
+              ruleId: "regex-word",
+              matched: "old_foo",
+              issue: "#42",
+              reason: "Tracked Level 3 migration",
+            },
+          ],
+        },
+      }),
+      "utf8",
+    );
+
+    // Fallback .gitignore: bare dir pattern, negation, dir-only rule, nested .gitignore
+    writeFileSync(join(tempRoot, ".gitignore"), "cache\n*.tmp\n!keep.tmp\nbuild/\n", "utf8");
+    writeFileSync(join(tempRoot, "src", "sub", ".gitignore"), "nested-skip.js\n", "utf8");
+    writeFileSync(join(tempRoot, "cache", "skip.js"), "old_foo\n", "utf8");
+    writeFileSync(join(tempRoot, "drop.tmp"), "old_foo\n", "utf8");
+    writeFileSync(join(tempRoot, "keep.tmp"), "export const v = old_bar;\n", "utf8");
+    writeFileSync(join(tempRoot, "src", "build"), "export const hit = old_alpha_v1;\n", "utf8");
+    writeFileSync(join(tempRoot, "src", "sub", "nested-skip.js"), "old_foo\n", "utf8");
+
+    // Baselined deferred Level 3 finding + non-matching partial identifier for wholeWord regex
+    writeFileSync(
+      join(tempRoot, "src", "deferred.js"),
+      "const a = old_foo; const ok1 = my_old_foo; const ok2 = old_foobar;\n",
+      "utf8",
+    );
+    // 20,000-char line containing a banned term must still be caught
+    writeFileSync(
+      join(tempRoot, "src", "minified.js"),
+      `${"x".repeat(15000)} hidden_legacy_token ${"y".repeat(5000)}\n`,
+      "utf8",
+    );
+
+    // Negative CI workflow cases must all return ciGateConfigured: false
+    const wfPath = join(tempRoot, ".github", "workflows", "ci.yml");
+    for (const nonGateYaml of [
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: echo ok # naming-audit\n",
+      "on: push\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - continue-on-error: true\n        run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit || true\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit || :\n",
+      "on: pull_request\njobs:\n  lint:\n    continue-on-error: true\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n    continue-on-error: true\n",
+      "on: pull_request\njobs:\n  lint:\n    if: false\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n    if: false\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - if: ${{ false }}\n        run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: echo naming-audit\n",
+    ]) {
+      writeFileSync(wfPath, nonGateYaml, "utf8");
+      assert.equal(detectNamingCiGate(tempRoot), false, `should reject non-gate workflow:\n${nonGateYaml}`);
+    }
+
+    // Real block-style pull_request workflow with multi-line run step returns true
+    writeFileSync(
+      wfPath,
+      [
+        "on:",
+        "  pull_request:",
+        "    branches: [main]",
+        "jobs:",
+        "  lint:",
+        "    steps:",
+        "      - name: Naming hygiene",
+        "        run: |",
+        "          node scripts/repo-maintain.mjs naming-audit --require-config",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    assert.equal(detectNamingCiGate(tempRoot), true);
+
+    const audit = runNamingAudit({ cwd: tempRoot, requireConfig: true });
+    assert.equal(audit.ok, false);
+    assert.equal(audit.baselinedCount, 1);
+    assert.equal(audit.violationCount, 3);
+    assert.ok(audit.findings.some((f) => f.file === "keep.tmp" && f.ruleId === "regex-word"));
+    assert.ok(audit.findings.some((f) => f.file === "src/build" && f.ruleId === "disjoint-quant"));
+    assert.ok(audit.findings.some((f) => f.file === "src/minified.js" && f.ruleId === "long-line-term"));
+    assert.ok(!audit.findings.some((f) => f.file === "src/deferred.js"), "baselined entry should not fail");
+    assert.ok(!audit.findings.some((f) => f.file.startsWith("cache/") || f.file === "drop.tmp" || f.file.endsWith("nested-skip.js")));
+
+    // Clearing the 3 active violations leaves only the baselined Level 3 item -> passes with ok: true
+    rmSync(join(tempRoot, "keep.tmp"));
+    rmSync(join(tempRoot, "src", "build"));
+    rmSync(join(tempRoot, "src", "minified.js"));
+    const cleanWithBaseline = runNamingAudit({ cwd: tempRoot, requireConfig: true });
+    assert.equal(cleanWithBaseline.ok, true);
+    assert.equal(cleanWithBaseline.violationCount, 0);
+    assert.equal(cleanWithBaseline.baselinedCount, 1);
+
+    // Adding a second occurrence in the same baselined file (same line OR second line, count: 1) must fail
+    writeFileSync(
+      join(tempRoot, "src", "deferred.js"),
+      "const a = old_foo; const b = old_foo;\n",
+      "utf8",
+    );
+    const driftSameLine = runNamingAudit({ cwd: tempRoot, requireConfig: true });
+    assert.equal(driftSameLine.ok, false);
+    assert.equal(driftSameLine.baselinedCount, 1);
+    assert.equal(driftSameLine.violationCount, 1);
+    assert.equal(driftSameLine.findings[0].line, 1);
+
+    // High baseline count (> 500 cap) still catches occurrence count+1 without silent truncation,
+    // Unicode length-changing lowercase (U+0130) preserves whole-word literal offsets, and
+    // wildcard-heavy exclude globs run in linear time without backtracking
+    const multiRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-multi-edge-")));
+    try {
+      mkdirSync(join(multiRoot, ".github"), { recursive: true });
+      mkdirSync(join(multiRoot, "config", "nested"), { recursive: true });
+      writeFileSync(
+        join(multiRoot, ".github", "naming-hygiene.json"),
+        JSON.stringify({
+          excludePaths: ["*a*a*a*a*a*a*a*a*a*a*a*b", "**/exempt.js"],
+          bannedTerms: [
+            { id: "many-re", pattern: "old_tok", regex: true },
+            { id: "uni-lit", pattern: "legacy_word", wholeWord: true },
+          ],
+          brandGuard: [
+            {
+              id: "brand-globstar",
+              pattern: "SampleBrand",
+              allowedPaths: ["config/**/brand.js"],
+            },
+          ],
+          baseline: [{ file: "bulk.txt", ruleId: "many-re", count: 550 }],
+        }),
+        "utf8",
+      );
+      writeFileSync(join(multiRoot, "bulk.txt"), `${Array(551).fill("old_tok").join(" ")}\n`, "utf8");
+      writeFileSync(join(multiRoot, "unicode.txt"), "\u0130stanbul legacy_word ok\n", "utf8");
+      writeFileSync(join(multiRoot, `${"a".repeat(32)}c.txt`), "ok\n", "utf8");
+      // **/ must only match at start or after '/', never mid-filename
+      writeFileSync(join(multiRoot, "config", "brand.js"), "SampleBrand\n", "utf8");
+      writeFileSync(join(multiRoot, "config", "nested", "brand.js"), "SampleBrand\n", "utf8");
+      writeFileSync(join(multiRoot, "config", "otherbrand.js"), "SampleBrand\n", "utf8");
+      writeFileSync(join(multiRoot, "exempt.js"), "legacy_word\n", "utf8");
+      writeFileSync(join(multiRoot, "notexempt.js"), "legacy_word\n", "utf8");
+      const multiRes = runNamingAudit({ cwd: multiRoot, requireConfig: true });
+      assert.equal(multiRes.ok, false);
+      assert.equal(multiRes.baselinedCount, 550);
+      assert.ok(multiRes.findings.some((f) => f.file === "bulk.txt" && f.ruleId === "many-re"));
+      assert.ok(multiRes.findings.some((f) => f.file === "unicode.txt" && f.ruleId === "uni-lit"));
+      assert.ok(
+        multiRes.findings.some((f) => f.file === "config/otherbrand.js" && f.ruleId === "brand-globstar"),
+        "config/**/brand.js must not allowlist config/otherbrand.js",
+      );
+      assert.ok(
+        !multiRes.findings.some((f) => f.file === "config/brand.js" || f.file === "config/nested/brand.js"),
+        "config/**/brand.js must allowlist exact 0- and multi-segment matches",
+      );
+      assert.ok(
+        multiRes.findings.some((f) => f.file === "notexempt.js" && f.ruleId === "uni-lit"),
+        "**/exempt.js must not exclude notexempt.js",
+      );
+      assert.ok(
+        !multiRes.findings.some((f) => f.file === "exempt.js"),
+        "**/exempt.js must exclude root exempt.js",
+      );
+    } finally {
+      rmSync(multiRoot, { recursive: true, force: true });
+    }
+
+    // Bracket globs in fallback .gitignore (e.g. gen-[0-9].js and [!a]*.bak)
+    writeFileSync(join(tempRoot, ".gitignore"), "gen-[0-9].js\n[!k]*.bak\n", "utf8");
+    writeFileSync(join(tempRoot, "gen-3.js"), "old_bar\n", "utf8");
+    writeFileSync(join(tempRoot, "z.bak"), "old_bar\n", "utf8");
+    writeFileSync(join(tempRoot, "k.bak"), "old_bar\n", "utf8");
+    const bracketRes = runNamingAudit({ cwd: tempRoot, requireConfig: true });
+    assert.ok(!bracketRes.findings.some((f) => f.file === "gen-3.js" || f.file === "z.bak"));
+    assert.ok(bracketRes.findings.some((f) => f.file === "k.bak"));
+
+    // Broken .git marker must fail closed instead of silently falling back to non-git walk
+    const brokenGitRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-broken-git-")));
+    try {
+      mkdirSync(join(brokenGitRoot, ".github"), { recursive: true });
+      writeFileSync(join(brokenGitRoot, ".git"), "gitdir: /nonexistent/broken/gitdir\n", "utf8");
+      writeFileSync(
+        join(brokenGitRoot, ".github", "naming-hygiene.json"),
+        JSON.stringify({ bannedTerms: ["legacy_term"] }),
+        "utf8",
+      );
+      const brokenRes = runNamingAudit({ cwd: brokenGitRoot });
+      assert.equal(brokenRes.ok, false);
+      assert.match(brokenRes.error, /Failed to discover repository files/);
+    } finally {
+      rmSync(brokenGitRoot, { recursive: true, force: true });
+    }
+
+    // Quadratic regex against a huge single-line file fails closed via bounded timeout
+    const timeoutRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-regex-timeout-")));
+    try {
+      mkdirSync(join(timeoutRoot, ".github"), { recursive: true });
+      writeFileSync(
+        join(timeoutRoot, ".github", "naming-hygiene.json"),
+        JSON.stringify({ bannedTerms: [{ id: "quad-re", pattern: "a+b", regex: true }] }),
+        "utf8",
+      );
+      writeFileSync(join(timeoutRoot, "big.txt"), `${"a".repeat(1500000)}\n`, "utf8");
+      const timeoutRes = runNamingAudit({ cwd: timeoutRoot });
+      assert.equal(timeoutRes.ok, false);
+      assert.match(timeoutRes.error, /timed out/);
+    } finally {
+      rmSync(timeoutRoot, { recursive: true, force: true });
+    }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

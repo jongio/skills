@@ -1,8 +1,19 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script, createContext } from "node:vm";
 
 export const DEFAULT_CONFIG = Object.freeze({
   branch: "repo-maintain/automated",
@@ -363,7 +374,8 @@ export function computeHealthScore(findings = {}) {
     Math.min(8, (Number(ci.unpinnedActions) || 0) * 4) +
     (ci.missingLeastPrivilegePermissions ? 4 : 0) +
     (ci.missingConcurrencyOrCache ? 3 : 0) +
-    (ci.scriptInjectionSinks ? 5 : 0);
+    (ci.scriptInjectionSinks ? 5 : 0) +
+    (ci.missingNamingHygieneCiGate ? 3 : 0);
   const ciScore = clamp(
     typeof ci.score === "number" ? ci.score : DIMENSION_MAX.ci - ciDeductions,
     0,
@@ -412,7 +424,8 @@ export function computeHealthScore(findings = {}) {
   const docsDeductions =
     Math.min(9, (Number(docs.brokenLinks) || 0) * 3) +
     Math.min(9, (Number(docs.staleFlags) || 0) * 3) +
-    (docs.missingGovernanceFiles ? 4 : 0);
+    (docs.missingGovernanceFiles ? 4 : 0) +
+    Math.min(6, (Number(docs.namingViolations) || 0) * 2);
   const docsScore = clamp(
     typeof docs.score === "number" ? docs.score : DIMENSION_MAX.docs - docsDeductions,
     0,
@@ -727,7 +740,1615 @@ export function classifyDependencyPr({
   };
 }
 
-const BOOLEAN_FLAGS = new Set(["force", "fleet"]);
+const NAMING_MAX_RULES = 200;
+const NAMING_MAX_PATTERN_LENGTH = 256;
+const NAMING_MAX_FINDINGS = 500;
+const NAMING_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const NAMING_GIT_MAX_BUFFER = 64 * 1024 * 1024;
+const NAMING_REGEX_TIMEOUT_MS = 250;
+const NAMING_REGEX_LINE_SCRIPT = new Script(`
+  (() => {
+    const hits = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (!line) continue;
+      let allowed = false;
+      for (let k = 0; k < allowlist.length; k += 1) {
+        if (line.includes(allowlist[k]) || rel.includes(allowlist[k])) {
+          allowed = true;
+          break;
+        }
+      }
+      if (allowed) continue;
+      matcher.lastIndex = 0;
+      let m;
+      while ((m = matcher.exec(line)) !== null) {
+        hits.push({ line: i + 1, matched: m[0] });
+        if (hits.length >= maxHits) return hits;
+        if (m[0].length === 0) matcher.lastIndex += 1;
+      }
+    }
+    return hits;
+  })();
+`);
+const NAMING_REGEX_PATH_SCRIPT = new Script(`
+  (() => {
+    matcher.lastIndex = 0;
+    const m = matcher.exec(rel);
+    return m ? m[0] : null;
+  })();
+`);
+const NAMING_ALLOWED_CONFIG_KEYS = new Set([
+  "bannedTerms",
+  "legacyTerms",
+  "brandGuard",
+  "parityRules",
+  "excludePaths",
+  "checkCommand",
+  "baseline",
+]);
+const NAMING_BINARY_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".ico",
+  ".bmp",
+  ".pdf",
+  ".zip",
+  ".gz",
+  ".tar",
+  ".tgz",
+  ".7z",
+  ".wasm",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+  ".eot",
+  ".mp3",
+  ".mp4",
+  ".mov",
+  ".avi",
+  ".exe",
+  ".dll",
+  ".so",
+  ".dylib",
+  ".pyc",
+  ".class",
+  ".o",
+  ".a",
+]);
+const WALK_SKIP_DIRS = new Set([".git", "node_modules", ".venv", "dist", "build"]);
+
+function toPosixRelPath(relPath) {
+  return String(relPath || "")
+    .replace(/\\/g, "/")
+    .replace(/^\.\/+/, "")
+    .replace(/^\/+/, "");
+}
+
+function isInsideRoot(canonicalRoot, candidateRealPath) {
+  const normRoot = process.platform === "win32" ? canonicalRoot.toLowerCase() : canonicalRoot;
+  const normCandidate =
+    process.platform === "win32" ? candidateRealPath.toLowerCase() : candidateRealPath;
+  return normCandidate === normRoot || normCandidate.startsWith(`${normRoot}${sep}`);
+}
+
+export function parseGlobClass(body) {
+  let negated = false;
+  let idx = 0;
+  if (body[0] === "!" || body[0] === "^") {
+    negated = true;
+    idx = 1;
+  }
+  const chars = new Set();
+  const ranges = [];
+  while (idx < body.length) {
+    let ch = body[idx];
+    if (ch === "\\" && idx + 1 < body.length) {
+      idx += 1;
+      ch = body[idx];
+    }
+    if (idx + 2 < body.length && body[idx + 1] === "-") {
+      let endCh = body[idx + 2];
+      idx += 3;
+      if (endCh === "\\" && idx < body.length) {
+        endCh = body[idx];
+        idx += 1;
+      }
+      ranges.push([ch.charCodeAt(0), endCh.charCodeAt(0)]);
+    } else {
+      chars.add(ch);
+      idx += 1;
+    }
+  }
+  return { negated, chars, ranges };
+}
+
+function matchesGlobClass(ch, cls) {
+  if (ch === "/") return false;
+  let hit = cls.chars.has(ch);
+  if (!hit) {
+    const code = ch.charCodeAt(0);
+    for (const [lo, hi] of cls.ranges) {
+      if (code >= lo && code <= hi) {
+        hit = true;
+        break;
+      }
+    }
+  }
+  return cls.negated ? !hit : hit;
+}
+
+function compileGlobMatcher(globPattern) {
+  if (typeof globPattern !== "string" || !globPattern.trim()) {
+    throw new Error("Glob pattern must be a non-empty string");
+  }
+  const normalized = toPosixRelPath(globPattern.trim());
+  const tokens = [];
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i];
+    if (ch === "*") {
+      if (normalized[i + 1] === "*") {
+        if (normalized[i + 2] === "/") {
+          tokens.push({ kind: "globstar-slash" });
+          i += 2;
+        } else {
+          tokens.push({ kind: "globstar" });
+          i += 1;
+        }
+      } else {
+        tokens.push({ kind: "star" });
+      }
+    } else if (ch === "?") {
+      tokens.push({ kind: "qmark" });
+    } else if (ch === "[") {
+      let end = i + 1;
+      if (end < normalized.length && (normalized[end] === "!" || normalized[end] === "^")) end += 1;
+      if (end < normalized.length && normalized[end] === "]") end += 1;
+      while (end < normalized.length && normalized[end] !== "]") {
+        if (normalized[end] === "\\") end += 1;
+        end += 1;
+      }
+      if (end < normalized.length && normalized[end] === "]") {
+        tokens.push({ kind: "class", cls: parseGlobClass(normalized.slice(i + 1, end)) });
+        i = end;
+      } else {
+        tokens.push({ kind: "lit", ch: "[" });
+      }
+    } else {
+      tokens.push({ kind: "lit", ch });
+    }
+  }
+
+  const n = tokens.length;
+  const expandEpsilon = (states) => {
+    for (let s = 0; s < n; s += 1) {
+      if (!states[s]) continue;
+      const k = tokens[s].kind;
+      if (k === "star" || k === "globstar" || k === "globstar-slash") {
+        states[s + 1] = 1;
+      }
+    }
+  };
+
+  return {
+    test(input) {
+      let cur = new Uint8Array(n + 1);
+      let loop = new Uint8Array(n + 1);
+      let next = new Uint8Array(n + 1);
+      let nextLoop = new Uint8Array(n + 1);
+      cur[0] = 1;
+      expandEpsilon(cur);
+
+      for (let ci = 0; ci < input.length; ci += 1) {
+        const ch = input[ci];
+        next.fill(0);
+        nextLoop.fill(0);
+        let any = false;
+        for (let s = 0; s < n; s += 1) {
+          const tok = tokens[s];
+          if (tok.kind === "globstar-slash") {
+            if (cur[s] || loop[s]) {
+              nextLoop[s] = 1;
+              any = true;
+              if (ch === "/") next[s + 1] = 1;
+            }
+            continue;
+          }
+          if (!cur[s]) continue;
+          if (tok.kind === "globstar") {
+            next[s] = 1;
+            any = true;
+          } else if (tok.kind === "star") {
+            if (ch !== "/") {
+              next[s] = 1;
+              any = true;
+            }
+          } else if (tok.kind === "qmark") {
+            if (ch !== "/") {
+              next[s + 1] = 1;
+              any = true;
+            }
+          } else if (tok.kind === "class") {
+            if (matchesGlobClass(ch, tok.cls)) {
+              next[s + 1] = 1;
+              any = true;
+            }
+          } else if (tok.ch === ch) {
+            next[s + 1] = 1;
+            any = true;
+          }
+        }
+        if (!any) return false;
+        expandEpsilon(next);
+        const tmpCur = cur;
+        cur = next;
+        next = tmpCur;
+        const tmpLoop = loop;
+        loop = nextLoop;
+        nextLoop = tmpLoop;
+      }
+      return cur[n] === 1;
+    },
+  };
+}
+
+function compilePathMatchers(patterns, fieldName) {
+  if (patterns === undefined) return [];
+  if (!Array.isArray(patterns)) {
+    throw new Error(`Invalid ${fieldName}: expected an array of glob strings`);
+  }
+  return patterns.map((p) => compileGlobMatcher(p));
+}
+
+function matchesAnyPath(posixPath, matchers) {
+  return matchers.some((re) => re.test(posixPath));
+}
+
+function readRegexQuantifier(pattern, pos) {
+  if (pos >= pattern.length) return null;
+  const ch = pattern[pos];
+  let isUnbounded = false;
+  let minCount = 0;
+  let maxCount = 0;
+  let endPos = pos;
+
+  if (ch === "*") {
+    isUnbounded = true;
+    minCount = 0;
+    maxCount = Infinity;
+    endPos = pos + 1;
+  } else if (ch === "+") {
+    isUnbounded = true;
+    minCount = 1;
+    maxCount = Infinity;
+    endPos = pos + 1;
+  } else if (ch === "?") {
+    isUnbounded = false;
+    minCount = 0;
+    maxCount = 1;
+    endPos = pos + 1;
+  } else if (ch === "{") {
+    const match = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(pos));
+    if (!match) return null;
+    minCount = Number(match[1]);
+    if (match[2] === undefined) {
+      maxCount = minCount;
+      isUnbounded = false;
+    } else if (match[2] === "") {
+      maxCount = Infinity;
+      isUnbounded = true;
+    } else {
+      maxCount = Number(match[2]);
+      isUnbounded = false;
+    }
+    endPos = pos + match[0].length;
+  } else {
+    return null;
+  }
+
+  if (endPos < pattern.length && pattern[endPos] === "?") {
+    endPos += 1;
+  }
+  return { isUnbounded, minCount, maxCount, endPos };
+}
+
+function atomMatchesChar(atomRaw, ch, flags) {
+  try {
+    const re = new RegExp(`^(?:${atomRaw})$`, flags.replace("g", ""));
+    return re.test(ch);
+  } catch {
+    return true;
+  }
+}
+
+function validateSafeRegex(rawPattern, flags) {
+  if (/\\(?:[1-9]|k<)/.test(rawPattern)) {
+    throw new Error(`Unsafe regex backreference rejected in naming rule: ${rawPattern}`);
+  }
+
+  const stack = [{ hasQuantifier: false, hasAlternation: false, branches: [[]] }];
+  let i = 0;
+
+  while (i < rawPattern.length) {
+    const ch = rawPattern[i];
+    const top = stack[stack.length - 1];
+    const branch = top.branches[top.branches.length - 1];
+
+    if (ch === "|") {
+      top.hasAlternation = true;
+      top.branches.push([]);
+      i += 1;
+      continue;
+    }
+
+    if (ch === "(") {
+      let nextPos = i + 1;
+      if (rawPattern[nextPos] === "?") {
+        const tag = rawPattern.slice(nextPos, nextPos + 3);
+        if (
+          tag.startsWith("?=") ||
+          tag.startsWith("?!") ||
+          tag.startsWith("?<=") ||
+          tag.startsWith("?<!")
+        ) {
+          throw new Error(`Unsafe regex lookaround rejected in naming rule: ${rawPattern}`);
+        }
+        if (rawPattern[nextPos + 1] === ":") {
+          nextPos += 2;
+        }
+      }
+      stack.push({ hasQuantifier: false, hasAlternation: false, branches: [[]], startPos: i });
+      i = nextPos;
+      continue;
+    }
+
+    if (ch === ")") {
+      if (stack.length === 1) {
+        i += 1;
+        continue;
+      }
+      const closed = stack.pop();
+      const groupRaw = rawPattern.slice(closed.startPos, i + 1);
+      i += 1;
+      const quant = readRegexQuantifier(rawPattern, i);
+      if (quant) {
+        if (quant.maxCount > 1 && (closed.hasQuantifier || closed.hasAlternation)) {
+          throw new Error(
+            `Unsafe nested quantifier or repeated alternation rejected in naming rule: ${rawPattern}`,
+          );
+        }
+        i = quant.endPos;
+        if (readRegexQuantifier(rawPattern, i)) {
+          throw new Error(`Unsafe chained quantifier rejected in naming rule: ${rawPattern}`);
+        }
+      }
+      const parent = stack[stack.length - 1];
+      if (closed.hasQuantifier || quant) parent.hasQuantifier = true;
+      if (closed.hasAlternation) parent.hasAlternation = true;
+      for (const closedBranch of closed.branches) {
+        validateSafeRegexBranch(closedBranch, rawPattern, flags);
+      }
+      parent.branches[parent.branches.length - 1].push({
+        atomRaw: groupRaw,
+        literalChar: null,
+        quant,
+      });
+      continue;
+    }
+
+    let atomRaw;
+    let literalChar = null;
+
+    if (ch === "[") {
+      let end = i + 1;
+      if (end < rawPattern.length && rawPattern[end] === "^") end += 1;
+      if (end < rawPattern.length && rawPattern[end] === "]") end += 1;
+      while (end < rawPattern.length && rawPattern[end] !== "]") {
+        if (rawPattern[end] === "\\") end += 1;
+        end += 1;
+      }
+      atomRaw = rawPattern.slice(i, end + 1);
+      i = end + 1;
+    } else if (ch === "\\") {
+      const next = rawPattern[i + 1] || "";
+      if (next === "x" && /^[0-9A-Fa-f]{2}/.test(rawPattern.slice(i + 2))) {
+        atomRaw = rawPattern.slice(i, i + 4);
+        literalChar = String.fromCharCode(parseInt(rawPattern.slice(i + 2, i + 4), 16));
+        i += 4;
+      } else if (next === "u" && rawPattern[i + 2] === "{") {
+        const closeBrace = rawPattern.indexOf("}", i + 3);
+        if (closeBrace !== -1) {
+          atomRaw = rawPattern.slice(i, closeBrace + 1);
+          const cp = parseInt(rawPattern.slice(i + 3, closeBrace), 16);
+          if (Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff) {
+            literalChar = String.fromCodePoint(cp);
+          }
+          i = closeBrace + 1;
+        } else {
+          atomRaw = rawPattern.slice(i, i + 2);
+          i += 2;
+        }
+      } else if (next === "u" && /^[0-9A-Fa-f]{4}/.test(rawPattern.slice(i + 2))) {
+        atomRaw = rawPattern.slice(i, i + 6);
+        literalChar = String.fromCharCode(parseInt(rawPattern.slice(i + 2, i + 6), 16));
+        i += 6;
+      } else if ((next === "p" || next === "P") && rawPattern[i + 2] === "{") {
+        const closeBrace = rawPattern.indexOf("}", i + 3);
+        if (closeBrace !== -1) {
+          atomRaw = rawPattern.slice(i, closeBrace + 1);
+          i = closeBrace + 1;
+        } else {
+          atomRaw = rawPattern.slice(i, i + 2);
+          i += 2;
+        }
+      } else if (next === "c" && i + 2 < rawPattern.length) {
+        atomRaw = rawPattern.slice(i, i + 3);
+        i += 3;
+      } else {
+        atomRaw = rawPattern.slice(i, i + 2);
+        if (!"dDwWsSbB0123456789pPuxck".includes(next) && next) {
+          literalChar = next;
+        }
+        i += 2;
+      }
+    } else if (ch === "^" || ch === "$") {
+      i += 1;
+      continue;
+    } else {
+      atomRaw = ch;
+      if (ch !== ".") {
+        literalChar = ch;
+      }
+      i += 1;
+    }
+
+    const quant = readRegexQuantifier(rawPattern, i);
+    if (quant) {
+      top.hasQuantifier = true;
+      i = quant.endPos;
+      if (readRegexQuantifier(rawPattern, i)) {
+        throw new Error(`Unsafe chained quantifier rejected in naming rule: ${rawPattern}`);
+      }
+    }
+    branch.push({ atomRaw, literalChar, quant });
+  }
+
+  for (const rootBranch of stack[0].branches) {
+    validateSafeRegexBranch(rootBranch, rawPattern, flags);
+  }
+}
+
+function validateSafeRegexBranch(atoms, rawPattern, flags) {
+  let prevMulti = null;
+  let requiredSeparators = [];
+
+  for (const item of atoms) {
+    const isMulti = Boolean(item.quant && item.quant.maxCount > 1);
+    if (isMulti) {
+      if (prevMulti) {
+        const hasDisjointSeparator = requiredSeparators.some(
+          (sepChar) => !atomMatchesChar(prevMulti.atomRaw, sepChar, flags),
+        );
+        if (!hasDisjointSeparator) {
+          throw new Error(
+            `Unsafe adjacent or overlapping quantifiers rejected in naming rule: ${rawPattern}`,
+          );
+        }
+      }
+      prevMulti = item;
+      requiredSeparators = [];
+    } else if (prevMulti) {
+      const isRequired = !item.quant || item.quant.minCount >= 1;
+      if (isRequired && item.literalChar !== null) {
+        requiredSeparators.push(item.literalChar);
+      }
+    }
+  }
+}
+
+function compileNamingMatcher(rawPattern, { regex = false, caseSensitive = false, wholeWord = false } = {}) {
+  if (typeof rawPattern !== "string" || !rawPattern.trim()) {
+    throw new Error("Naming rule pattern/term must be a non-empty string");
+  }
+  if (rawPattern.length > NAMING_MAX_PATTERN_LENGTH) {
+    throw new Error(
+      `Naming rule pattern exceeds maximum length (${NAMING_MAX_PATTERN_LENGTH} characters)`,
+    );
+  }
+  const flags = caseSensitive ? "g" : "gi";
+  if (regex) {
+    validateSafeRegex(rawPattern, flags);
+    const body = wholeWord
+      ? `(?<![A-Za-z0-9_])(?:${rawPattern})(?![A-Za-z0-9_])`
+      : rawPattern;
+    try {
+      return new RegExp(body, flags);
+    } catch (err) {
+      throw new Error(`Invalid regex in naming rule "${rawPattern}": ${err.message}`);
+    }
+  }
+  const escaped = escapeRegex(rawPattern);
+  const body = wholeWord ? `(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])` : escaped;
+  return new RegExp(body, flags);
+}
+
+function normalizeStringArray(value, fieldName) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+    throw new Error(`Invalid ${fieldName}: expected an array of non-empty strings`);
+  }
+  return value.map((item) => item.trim());
+}
+
+function isNamingWordChar(ch) {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+function findLiteralMatches(text, rule, limit = Infinity) {
+  const hits = [];
+  if (!rule.caseSensitive) {
+    const lower = text.toLowerCase();
+    if (lower.length !== text.length) {
+      // Preserve original-string offsets when Unicode case-folding changes string length (e.g. U+0130)
+      rule.matcher.lastIndex = 0;
+      let m;
+      while ((m = rule.matcher.exec(text)) !== null) {
+        hits.push(m[0]);
+        if (hits.length >= limit) break;
+        if (m[0].length === 0) rule.matcher.lastIndex += 1;
+      }
+      return hits;
+    }
+    const needle = rule.needle;
+    let pos = 0;
+    while (pos <= lower.length - needle.length) {
+      const idx = lower.indexOf(needle, pos);
+      if (idx === -1) break;
+      if (
+        !rule.wholeWord ||
+        (!isNamingWordChar(text[idx - 1]) && !isNamingWordChar(text[idx + needle.length]))
+      ) {
+        hits.push(text.slice(idx, idx + needle.length));
+        if (hits.length >= limit) break;
+        pos = idx + Math.max(1, needle.length);
+      } else {
+        pos = idx + 1;
+      }
+    }
+    return hits;
+  }
+
+  const needle = rule.needle;
+  let pos = 0;
+  while (pos <= text.length - needle.length) {
+    const idx = text.indexOf(needle, pos);
+    if (idx === -1) break;
+    if (
+      !rule.wholeWord ||
+      (!isNamingWordChar(text[idx - 1]) && !isNamingWordChar(text[idx + needle.length]))
+    ) {
+      hits.push(text.slice(idx, idx + needle.length));
+      if (hits.length >= limit) break;
+      pos = idx + Math.max(1, needle.length);
+    } else {
+      pos = idx + 1;
+    }
+  }
+  return hits;
+}
+
+function normalizeTermRule(rawRule, index, category) {
+  const obj = typeof rawRule === "string" ? { pattern: rawRule } : rawRule;
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw new Error(`Invalid rule at ${category}[${index}]: expected string or object`);
+  }
+  const rawPattern = obj.pattern ?? obj.term ?? obj.brand;
+  const regex = obj.regex === true;
+  const caseSensitive = obj.caseSensitive === true;
+  const wholeWord = obj.wholeWord === true;
+  const matcher = compileNamingMatcher(rawPattern, { regex, caseSensitive, wholeWord });
+  return {
+    id:
+      typeof obj.id === "string" && obj.id.trim()
+        ? obj.id.trim()
+        : `${category}-${index + 1}`,
+    category,
+    rawPattern,
+    isRegex: regex,
+    caseSensitive,
+    wholeWord,
+    needle: caseSensitive ? rawPattern : rawPattern.toLowerCase(),
+    matcher,
+    matchPaths: obj.matchPaths === true,
+    replacement:
+      typeof obj.replacement === "string" && obj.replacement.trim()
+        ? obj.replacement.trim()
+        : null,
+    message:
+      typeof obj.message === "string" && obj.message.trim()
+        ? obj.message.trim()
+        : typeof obj.reason === "string" && obj.reason.trim()
+          ? obj.reason.trim()
+          : null,
+    excludeMatchers: compilePathMatchers(obj.excludePaths, `${category}[${index}].excludePaths`),
+    allowedMatchers: compilePathMatchers(obj.allowedPaths, `${category}[${index}].allowedPaths`),
+    allowlist: normalizeStringArray(obj.allowlist, `${category}[${index}].allowlist`),
+  };
+}
+
+function normalizeBrandGuardRules(rawBrandGuard) {
+  if (rawBrandGuard === undefined) return [];
+  const entries = Array.isArray(rawBrandGuard) ? rawBrandGuard : [rawBrandGuard];
+  const rules = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`Invalid brandGuard entry at index ${i}: expected object`);
+    }
+    if (Array.isArray(entry.patterns)) {
+      if (entry.patterns.length === 0) {
+        throw new Error(`Invalid brandGuard[${i}].patterns: must not be empty`);
+      }
+      for (let j = 0; j < entry.patterns.length; j += 1) {
+        const subId =
+          typeof entry.id === "string" && entry.id.trim()
+            ? `${entry.id.trim()}-${j + 1}`
+            : `brandGuard-${i + 1}-${j + 1}`;
+        rules.push(
+          normalizeTermRule({ ...entry, id: subId, pattern: entry.patterns[j] }, rules.length, "brandGuard"),
+        );
+      }
+    } else {
+      rules.push(normalizeTermRule(entry, rules.length, "brandGuard"));
+    }
+  }
+  return rules;
+}
+
+function normalizeParityRules(rawParityRules) {
+  if (rawParityRules === undefined) return [];
+  if (!Array.isArray(rawParityRules)) {
+    throw new Error("Invalid parityRules: expected an array");
+  }
+  return rawParityRules.map((rule, index) => {
+    if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
+      throw new Error(`Invalid parityRules[${index}]: expected an object`);
+    }
+    if (!Array.isArray(rule.directories) || rule.directories.length < 2) {
+      throw new Error(
+        `Invalid parityRules[${index}].directories: expected at least 2 directory paths`,
+      );
+    }
+    const directories = rule.directories.map((dir) => {
+      if (typeof dir !== "string" || !dir.trim()) {
+        throw new Error(`Invalid directory entry in parityRules[${index}]`);
+      }
+      const normalized = toPosixRelPath(dir.trim()).replace(/\/+$/, "");
+      if (!normalized || normalized.split("/").includes("..")) {
+        throw new Error(`Unsafe directory path in parityRules[${index}]: ${dir}`);
+      }
+      return normalized;
+    });
+    return {
+      id:
+        typeof rule.id === "string" && rule.id.trim()
+          ? rule.id.trim()
+          : `parity-${index + 1}`,
+      directories,
+      stripExtensions: rule.stripExtensions !== false,
+      stripSuffixes: normalizeStringArray(rule.stripSuffixes, `parityRules[${index}].stripSuffixes`),
+      caseInsensitive: rule.caseInsensitive !== false,
+      excludeMatchers: compilePathMatchers(rule.excludePaths, `parityRules[${index}].excludePaths`),
+    };
+  });
+}
+
+export function resolveNamingHygieneConfig({ cwd = process.cwd(), policyPath = null } = {}) {
+  const unwrapStandalone = (obj) => {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+      throw new Error("Invalid naming-hygiene policy file: expected a JSON object");
+    }
+    if (Object.prototype.hasOwnProperty.call(obj, "namingHygiene")) {
+      return obj.namingHygiene;
+    }
+    return obj;
+  };
+
+  if (policyPath) {
+    const explicitPath = resolve(cwd, policyPath);
+    if (!existsSync(explicitPath)) {
+      throw new Error(`Explicit policy file not found: ${policyPath}`);
+    }
+    const parsed = JSON.parse(readFileSync(explicitPath, "utf8"));
+    return {
+      configured: true,
+      configSource: explicitPath,
+      namingHygiene: unwrapStandalone(parsed),
+    };
+  }
+
+  const maintainCandidates = [
+    join(cwd, ".github", "repo-maintain.json"),
+    join(cwd, ".github", "maintain.json"),
+    join(cwd, ".maintain.json"),
+  ];
+  for (const candidate of maintainCandidates) {
+    if (existsSync(candidate)) {
+      const parsed = JSON.parse(readFileSync(candidate, "utf8"));
+      if (parsed && typeof parsed === "object" && parsed.namingHygiene !== undefined) {
+        return { configured: true, configSource: candidate, namingHygiene: parsed.namingHygiene };
+      }
+      break;
+    }
+  }
+
+  const standalonePath = join(cwd, ".github", "naming-hygiene.json");
+  if (existsSync(standalonePath)) {
+    const parsed = JSON.parse(readFileSync(standalonePath, "utf8"));
+    return {
+      configured: true,
+      configSource: standalonePath,
+      namingHygiene: unwrapStandalone(parsed),
+    };
+  }
+
+  return { configured: false, configSource: null, namingHygiene: null };
+}
+
+function normalizeBaselineEntries(rawBaseline) {
+  if (rawBaseline === undefined) return [];
+  if (!Array.isArray(rawBaseline)) {
+    throw new Error("Invalid baseline: expected an array of deferred finding entries");
+  }
+  return rawBaseline.map((entry, idx) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`Invalid baseline[${idx}]: expected an object`);
+    }
+    if (typeof entry.file !== "string" || !entry.file.trim()) {
+      throw new Error(`Invalid baseline[${idx}].file: expected a non-empty relative path`);
+    }
+    if (typeof entry.ruleId !== "string" || !entry.ruleId.trim()) {
+      throw new Error(`Invalid baseline[${idx}].ruleId: expected a non-empty rule id`);
+    }
+    let count = 1;
+    if (entry.count !== undefined) {
+      if (!Number.isInteger(entry.count) || entry.count < 1) {
+        throw new Error(`Invalid baseline[${idx}].count: expected a positive integer`);
+      }
+      count = entry.count;
+    }
+    let line = null;
+    if (entry.line !== undefined) {
+      if (!Number.isInteger(entry.line) || entry.line < 0) {
+        throw new Error(`Invalid baseline[${idx}].line: expected a non-negative integer`);
+      }
+      line = entry.line;
+    }
+    return {
+      file: toPosixRelPath(entry.file.trim()),
+      ruleId: entry.ruleId.trim(),
+      matched:
+        typeof entry.matched === "string" && entry.matched.trim() ? entry.matched.trim() : null,
+      line,
+      count,
+      issue: typeof entry.issue === "string" && entry.issue.trim() ? entry.issue.trim() : null,
+      reason: typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim() : null,
+    };
+  });
+}
+
+function normalizeNamingHygieneConfig(rawConfig) {
+  if (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig)) {
+    throw new Error("Invalid namingHygiene configuration: expected a JSON object");
+  }
+  for (const key of Object.keys(rawConfig)) {
+    if (!NAMING_ALLOWED_CONFIG_KEYS.has(key)) {
+      throw new Error(`Invalid namingHygiene configuration: unrecognized key "${key}"`);
+    }
+  }
+  const globalExcludeMatchers = compilePathMatchers(rawConfig.excludePaths, "excludePaths");
+  if (rawConfig.bannedTerms !== undefined && !Array.isArray(rawConfig.bannedTerms)) {
+    throw new Error("Invalid bannedTerms: expected an array");
+  }
+  if (rawConfig.legacyTerms !== undefined && !Array.isArray(rawConfig.legacyTerms)) {
+    throw new Error("Invalid legacyTerms: expected an array");
+  }
+  const rawTerms = [
+    ...(rawConfig.bannedTerms || []),
+    ...(rawConfig.legacyTerms || []),
+  ];
+  const bannedTerms = rawTerms.map((rule, idx) => normalizeTermRule(rule, idx, "bannedTerms"));
+  const brandGuard = normalizeBrandGuardRules(rawConfig.brandGuard);
+  const parityRules = normalizeParityRules(rawConfig.parityRules);
+  const baseline = normalizeBaselineEntries(rawConfig.baseline);
+  const totalRules = bannedTerms.length + brandGuard.length + parityRules.length;
+  if (totalRules > NAMING_MAX_RULES) {
+    throw new Error(`Naming hygiene rules exceed maximum limit (${NAMING_MAX_RULES})`);
+  }
+  const checkCommand =
+    typeof rawConfig.checkCommand === "string" && rawConfig.checkCommand.trim()
+      ? rawConfig.checkCommand.trim()
+      : null;
+  if (totalRules === 0) {
+    throw new Error(
+      "Invalid namingHygiene configuration: define at least one rule in bannedTerms, legacyTerms, brandGuard, or parityRules",
+    );
+  }
+  return {
+    globalExcludeMatchers,
+    bannedTerms,
+    brandGuard,
+    parityRules,
+    baseline,
+    checkCommand,
+  };
+}
+
+function parseGitignoreFile(ignorePath, baseRelDir = "") {
+  if (!existsSync(ignorePath)) return [];
+  const lines = readFileSync(ignorePath, "utf8").split(/\r?\n/);
+  const rules = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const negated = line.startsWith("!");
+    const body = (negated ? line.slice(1) : line).trim();
+    if (!body) continue;
+    const dirOnly = body.endsWith("/");
+    const anchored = body.startsWith("/");
+    const trimmed = body.replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!trimmed) continue;
+    const hasSlash = trimmed.includes("/");
+    const prefix = baseRelDir ? `${baseRelDir}/` : "";
+    const dirPatterns =
+      anchored || hasSlash
+        ? [`${prefix}${trimmed}`]
+        : [`${prefix}${trimmed}`, `${prefix}**/${trimmed}`];
+    const descendantPatterns = dirPatterns.map((p) => `${p}/**`);
+    const compileList = (list) => {
+      const compiled = [];
+      for (const pat of list) {
+        try {
+          compiled.push(compileGlobMatcher(pat));
+        } catch {
+          // Skip invalid glob line in fallback .gitignore parser
+        }
+      }
+      return compiled;
+    };
+    const dirMatchers = compileList(dirPatterns);
+    const descendantMatchers = compileList(descendantPatterns);
+    if (dirMatchers.length > 0 || descendantMatchers.length > 0) {
+      rules.push({ negated, dirOnly, dirMatchers, descendantMatchers });
+    }
+  }
+  return rules;
+}
+
+function isIgnoredByFallbackRules(relPath, isDir, rules) {
+  let ignored = false;
+  for (const rule of rules) {
+    const matched = rule.dirOnly
+      ? (isDir && rule.dirMatchers.some((re) => re.test(relPath))) ||
+        rule.descendantMatchers.some((re) => re.test(relPath))
+      : rule.dirMatchers.some((re) => re.test(relPath)) ||
+        rule.descendantMatchers.some((re) => re.test(relPath));
+    if (matched) {
+      ignored = !rule.negated;
+    }
+  }
+  return ignored;
+}
+
+function hasGitMarker(canonicalRoot) {
+  let current = canonicalRoot;
+  while (true) {
+    if (existsSync(join(current, ".git"))) return true;
+    const parent = dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+function discoverAuditFiles(canonicalRoot) {
+  let rawPaths = null;
+  if (hasGitMarker(canonicalRoot)) {
+    const inside = execFileSync("git", ["rev-parse", "--is-inside-work-tree"], {
+      cwd: canonicalRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    if (inside !== "true") {
+      throw new Error("Git worktree detected (.git marker present) but git rev-parse failed");
+    }
+    const buf = execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+      {
+        cwd: canonicalRoot,
+        encoding: "buffer",
+        maxBuffer: NAMING_GIT_MAX_BUFFER,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    rawPaths = buf
+      .toString("utf8")
+      .split("\0")
+      .filter(Boolean)
+      .map((p) => toPosixRelPath(p));
+  }
+
+  let skippedFiles = 0;
+  const files = [];
+
+  if (rawPaths === null) {
+    const walk = (dirPath, inheritedRules) => {
+      const relDir = dirPath === canonicalRoot ? "" : toPosixRelPath(relative(canonicalRoot, dirPath));
+      const localRules = parseGitignoreFile(join(dirPath, ".gitignore"), relDir);
+      const activeRules = localRules.length > 0 ? [...inheritedRules, ...localRules] : inheritedRules;
+      for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+        const abs = join(dirPath, entry.name);
+        const rel = toPosixRelPath(relative(canonicalRoot, abs));
+        if (entry.isSymbolicLink()) {
+          skippedFiles += 1;
+          continue;
+        }
+        if (entry.isDirectory()) {
+          if (WALK_SKIP_DIRS.has(entry.name) || isIgnoredByFallbackRules(rel, true, activeRules)) {
+            continue;
+          }
+          walk(abs, activeRules);
+        } else if (entry.isFile()) {
+          if (isIgnoredByFallbackRules(rel, false, activeRules)) continue;
+          const real = realpathSync(abs);
+          if (!isInsideRoot(canonicalRoot, real)) {
+            skippedFiles += 1;
+            continue;
+          }
+          files.push({ rel, abs });
+        }
+      }
+    };
+    walk(canonicalRoot, []);
+  } else {
+    for (const rel of rawPaths) {
+      const abs = resolve(canonicalRoot, rel);
+      if (!existsSync(abs)) continue;
+      const st = lstatSync(abs);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        skippedFiles += 1;
+        continue;
+      }
+      const real = realpathSync(abs);
+      if (!isInsideRoot(canonicalRoot, real)) {
+        skippedFiles += 1;
+        continue;
+      }
+      files.push({ rel, abs });
+    }
+  }
+
+  files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  return { files, skippedFiles };
+}
+
+function isLikelyBinaryBuffer(buf, relPath) {
+  if (NAMING_BINARY_EXTENSIONS.has(extname(relPath).toLowerCase())) {
+    return true;
+  }
+  const sampleLen = Math.min(buf.length, 8192);
+  for (let i = 0; i < sampleLen; i += 1) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
+function stripYamlComment(line) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+    } else if (ch === '"' && !inSingle && line[i - 1] !== "\\") {
+      inDouble = !inDouble;
+    } else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function workflowTriggersOnPr(lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = stripYamlComment(lines[i]);
+    if (!raw.trim()) continue;
+    const onMatch = /^(?:on|"on"|'on')\s*:(.*)$/.exec(raw);
+    if (!onMatch) continue;
+    const inline = onMatch[1].trim();
+    if (inline) {
+      if (/\b(?:pull_request|pull_request_target|merge_group)\b/.test(inline)) return true;
+      continue;
+    }
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const sub = stripYamlComment(lines[j]);
+      if (!sub.trim()) continue;
+      if (!/^\s+/.test(sub)) break;
+      if (/^\s+(?:-\s+)?(?:pull_request|pull_request_target|merge_group)\b/.test(sub)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isFalseCondition(value) {
+  const normalized = value.trim().replace(/^["']|["']$/g, "").trim();
+  return /^(?:false|\$\{\{\s*false\s*\}\})$/i.test(normalized);
+}
+
+function workflowHasEnforcedNamingStep(lines, checkCommand) {
+  const matchesCommand = (cmdLine) => {
+    const trimmed = cmdLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) return false;
+    if (/^(?:echo|printf)\b/.test(trimmed)) return false;
+    if (/\|\|\s*(?:true|:)(?=$|\s|;|#)/.test(trimmed)) return false;
+    if (/\bnaming-audit\b/.test(trimmed)) return true;
+    if (checkCommand && trimmed.includes(checkCommand)) return true;
+    return false;
+  };
+
+  let inJobs = false;
+  let jobsIndent = -1;
+  let jobIndent = -1;
+  let currentJobDisabled = false;
+  let currentJobHasEnforcedStep = false;
+  let inSteps = false;
+  let stepsIndent = -1;
+  let stepIndent = -1;
+  let currentStepDisabled = false;
+  let currentStepCommands = [];
+
+  const flushStep = () => {
+    if (!currentStepDisabled && currentStepCommands.some(matchesCommand)) {
+      currentJobHasEnforcedStep = true;
+    }
+    currentStepDisabled = false;
+    currentStepCommands = [];
+  };
+
+  const flushJob = () => {
+    flushStep();
+    const passed = !currentJobDisabled && currentJobHasEnforcedStep;
+    currentJobDisabled = false;
+    currentJobHasEnforcedStep = false;
+    inSteps = false;
+    stepsIndent = -1;
+    stepIndent = -1;
+    return passed;
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const noComment = stripYamlComment(raw);
+    if (!noComment.trim()) continue;
+    const indent = noComment.length - noComment.trimStart().length;
+    const trimmed = noComment.trim();
+
+    if (/^jobs\s*:/.test(trimmed) && indent === 0) {
+      if (flushJob()) return true;
+      inJobs = true;
+      jobsIndent = indent;
+      jobIndent = -1;
+      continue;
+    }
+
+    if (inJobs && indent <= jobsIndent && !trimmed.startsWith("-")) {
+      if (flushJob()) return true;
+      inJobs = false;
+      continue;
+    }
+
+    if (!inJobs) continue;
+
+    if (!inSteps && (jobIndent === -1 || indent === jobIndent) && /^[A-Za-z0-9_-]+\s*:/.test(trimmed)) {
+      if (flushJob()) return true;
+      jobIndent = indent;
+      continue;
+    }
+
+    if (inSteps && indent <= stepsIndent && !trimmed.startsWith("-")) {
+      flushStep();
+      inSteps = false;
+      if (indent === jobIndent && /^[A-Za-z0-9_-]+\s*:/.test(trimmed)) {
+        if (flushJob()) return true;
+        continue;
+      }
+    }
+
+    if (!inSteps) {
+      if (/^continue-on-error\s*:\s*true\b/i.test(trimmed)) {
+        currentJobDisabled = true;
+        continue;
+      }
+      const jobIf = /^if\s*:\s*(.*)$/.exec(trimmed);
+      if (jobIf && isFalseCondition(jobIf[1])) {
+        currentJobDisabled = true;
+        continue;
+      }
+      if (/^steps\s*:/.test(trimmed)) {
+        flushStep();
+        inSteps = true;
+        stepsIndent = indent;
+        stepIndent = -1;
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith("- ") && (stepIndent === -1 || indent === stepIndent)) {
+      flushStep();
+      stepIndent = indent;
+    }
+
+    if (/^(?:-\s+)?continue-on-error\s*:\s*true\b/i.test(trimmed)) {
+      currentStepDisabled = true;
+      continue;
+    }
+    const stepIf = /^(?:-\s+)?if\s*:\s*(.*)$/.exec(trimmed);
+    if (stepIf && isFalseCondition(stepIf[1])) {
+      currentStepDisabled = true;
+      continue;
+    }
+
+    const runMatch = /^(?:-\s+)?run\s*:\s*(.*)$/.exec(trimmed);
+    if (!runMatch) continue;
+    const runValue = runMatch[1].trim();
+    if (/^[|>][+-]?\d*$/.test(runValue)) {
+      const runKeyIndent = indent + (trimmed.startsWith("- ") ? 2 : 0);
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const blockLine = lines[j];
+        if (!blockLine.trim()) continue;
+        const blockIndent = blockLine.length - blockLine.trimStart().length;
+        if (blockIndent <= runKeyIndent) break;
+        currentStepCommands.push(blockLine.trim());
+        i = j;
+      }
+    } else if (runValue) {
+      currentStepCommands.push(runValue.replace(/^["']|["']$/g, ""));
+    }
+  }
+
+  return flushJob();
+}
+
+export function detectNamingCiGate(cwd, checkCommand = null) {
+  const workflowsDir = join(cwd, ".github", "workflows");
+  if (!existsSync(workflowsDir)) return false;
+  let entries;
+  try {
+    entries = readdirSync(workflowsDir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.(?:ya?ml)$/i.test(entry.name)) continue;
+    const lines = readFileSync(join(workflowsDir, entry.name), "utf8").split(/\r?\n/);
+    if (workflowTriggersOnPr(lines) && workflowHasEnforcedNamingStep(lines, checkCommand)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function runNamingAudit({
+  cwd = process.cwd(),
+  policyPath = null,
+  requireConfig = false,
+} = {}) {
+  const canonicalRoot = realpathSync(resolve(cwd));
+  let resolved;
+  try {
+    resolved = resolveNamingHygieneConfig({ cwd: canonicalRoot, policyPath });
+  } catch (err) {
+    return {
+      ok: false,
+      configured: false,
+      configSource: null,
+      scannedFiles: 0,
+      skippedFiles: 0,
+      violationCount: 0,
+      baselinedCount: 0,
+      truncated: false,
+      ciGateConfigured: false,
+      findings: [],
+      baselinedFindings: [],
+      error: err.message,
+    };
+  }
+
+  if (!resolved.configured) {
+    if (requireConfig) {
+      return {
+        ok: false,
+        configured: false,
+        configSource: resolved.configSource,
+        scannedFiles: 0,
+        skippedFiles: 0,
+        violationCount: 0,
+        baselinedCount: 0,
+        truncated: false,
+        ciGateConfigured: false,
+        findings: [],
+        baselinedFindings: [],
+        error: "naming-hygiene configuration is required (--require-config) but none was found",
+      };
+    }
+    return {
+      ok: true,
+      configured: false,
+      configSource: null,
+      scannedFiles: 0,
+      skippedFiles: 0,
+      violationCount: 0,
+      baselinedCount: 0,
+      truncated: false,
+      ciGateConfigured: false,
+      findings: [],
+      baselinedFindings: [],
+    };
+  }
+
+  let normalized;
+  try {
+    normalized = normalizeNamingHygieneConfig(resolved.namingHygiene);
+  } catch (err) {
+    return {
+      ok: false,
+      configured: true,
+      configSource: resolved.configSource,
+      scannedFiles: 0,
+      skippedFiles: 0,
+      violationCount: 0,
+      baselinedCount: 0,
+      truncated: false,
+      ciGateConfigured: false,
+      findings: [],
+      baselinedFindings: [],
+      error: err.message,
+    };
+  }
+
+  const configRelPath = resolved.configSource
+    ? toPosixRelPath(relative(canonicalRoot, realpathSync(resolved.configSource)))
+    : null;
+  let discovery;
+  try {
+    discovery = discoverAuditFiles(canonicalRoot);
+  } catch (err) {
+    return {
+      ok: false,
+      configured: true,
+      configSource: resolved.configSource,
+      scannedFiles: 0,
+      skippedFiles: 0,
+      violationCount: 0,
+      baselinedCount: 0,
+      truncated: false,
+      ciGateConfigured: false,
+      findings: [],
+      baselinedFindings: [],
+      error: `Failed to discover repository files: ${err.message}`,
+    };
+  }
+  const { files, skippedFiles: discoverySkipped } = discovery;
+  let skippedFiles = discoverySkipped;
+  let scannedFiles = 0;
+  let truncated = false;
+  const findings = [];
+  const baselinedFindings = [];
+  let baselinedCount = 0;
+  const baselineLedger = normalized.baseline.map((entry) => ({
+    ...entry,
+    remaining: entry.count,
+  }));
+  const regexVmContext = createContext({
+    lines: [],
+    matcher: null,
+    allowlist: [],
+    rel: "",
+    maxHits: NAMING_MAX_FINDINGS,
+  });
+
+  const consumeBaseline = (finding) => {
+    for (const entry of baselineLedger) {
+      if (entry.remaining <= 0) continue;
+      if (
+        entry.file === finding.file &&
+        entry.ruleId === finding.ruleId &&
+        (!entry.matched || entry.matched === finding.matched) &&
+        (entry.line === null || entry.line === finding.line)
+      ) {
+        entry.remaining -= 1;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const pushFinding = (finding) => {
+    if (consumeBaseline(finding)) {
+      baselinedCount += 1;
+      if (baselinedFindings.length < NAMING_MAX_FINDINGS) {
+        baselinedFindings.push(finding);
+      }
+      return true;
+    }
+    if (findings.length >= NAMING_MAX_FINDINGS) {
+      truncated = true;
+      return false;
+    }
+    findings.push(finding);
+    return true;
+  };
+
+  const failRegexTimeout = (rule, rel) => ({
+    ok: false,
+    configured: true,
+    configSource: resolved.configSource,
+    scannedFiles,
+    skippedFiles,
+    violationCount: findings.length,
+    baselinedCount,
+    truncated,
+    ciGateConfigured: false,
+    findings,
+    baselinedFindings,
+    error: `Naming rule "${rule.id}" timed out (>${NAMING_REGEX_TIMEOUT_MS}ms) while scanning ${rel}`,
+  });
+
+  for (const { rel, abs } of files) {
+    if (configRelPath && rel === configRelPath) continue;
+    if (matchesAnyPath(rel, normalized.globalExcludeMatchers)) continue;
+
+    // Optional filename/path matching for bannedTerms rules with matchPaths: true
+    for (const rule of normalized.bannedTerms) {
+      if (!rule.matchPaths) continue;
+      if (matchesAnyPath(rel, rule.excludeMatchers)) continue;
+      if (rule.allowlist.some((token) => rel.includes(token))) continue;
+      let matchedText = null;
+      if (rule.isRegex) {
+        try {
+          regexVmContext.matcher = rule.matcher;
+          regexVmContext.rel = rel;
+          matchedText = NAMING_REGEX_PATH_SCRIPT.runInContext(regexVmContext, {
+            timeout: NAMING_REGEX_TIMEOUT_MS,
+          });
+        } catch {
+          return failRegexTimeout(rule, rel);
+        }
+      } else {
+        matchedText = findLiteralMatches(rel, rule, 1)[0] ?? null;
+      }
+      if (matchedText) {
+        pushFinding({
+          file: rel,
+          line: 0,
+          category: "bannedTerms",
+          ruleId: rule.id,
+          matched: matchedText,
+          replacement: rule.replacement,
+          message:
+            rule.message ||
+            (rule.replacement
+              ? `Deprecated term "${matchedText}" in file path; use "${rule.replacement}"`
+              : `Deprecated term "${matchedText}" in file path`),
+        });
+      }
+    }
+
+    const st = lstatSync(abs);
+    if (st.size > NAMING_MAX_FILE_BYTES) {
+      skippedFiles += 1;
+      continue;
+    }
+    const buf = readFileSync(abs);
+    if (isLikelyBinaryBuffer(buf, rel)) {
+      skippedFiles += 1;
+      continue;
+    }
+
+    scannedFiles += 1;
+    const applicableBanned = normalized.bannedTerms.filter(
+      (rule) => !matchesAnyPath(rel, rule.excludeMatchers),
+    );
+    const applicableBrand = normalized.brandGuard.filter(
+      (rule) =>
+        !matchesAnyPath(rel, rule.excludeMatchers) &&
+        !matchesAnyPath(rel, rule.allowedMatchers),
+    );
+    const applicableRules = [...applicableBanned, ...applicableBrand];
+    if (applicableRules.length === 0) continue;
+
+    const lines = buf.toString("utf8").split(/\r?\n/);
+    const literalRules = applicableRules.filter((rule) => !rule.isRegex);
+    const regexRules = applicableRules.filter((rule) => rule.isRegex);
+
+    const recordRuleHit = (rule, lineNumber, matchedText) => {
+      const defaultMsg =
+        rule.category === "brandGuard"
+          ? rule.replacement
+            ? `Hardcoded brand "${matchedText}" outside allowed paths; use "${rule.replacement}"`
+            : `Hardcoded brand "${matchedText}" outside allowed paths`
+          : rule.replacement
+            ? `Deprecated term "${matchedText}" found; use "${rule.replacement}"`
+            : `Deprecated term "${matchedText}" found`;
+      pushFinding({
+        file: rel,
+        line: lineNumber,
+        category: rule.category,
+        ruleId: rule.id,
+        matched: matchedText,
+        replacement: rule.replacement,
+        message: rule.message || defaultMsg,
+      });
+    };
+
+    const remainingBaselineCount = () =>
+      baselineLedger.reduce((sum, entry) => sum + entry.remaining, 0);
+
+    if (literalRules.length > 0) {
+      for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+        if (truncated) break;
+        const line = lines[lineIdx];
+        if (!line) continue;
+        for (const rule of literalRules) {
+          if (truncated) break;
+          if (rule.allowlist.some((token) => line.includes(token) || rel.includes(token))) {
+            continue;
+          }
+          const maxLineHits = NAMING_MAX_FINDINGS - findings.length + remainingBaselineCount() + 1;
+          const matches = findLiteralMatches(line, rule, maxLineHits);
+          for (const matchedText of matches) {
+            if (truncated) break;
+            recordRuleHit(rule, lineIdx + 1, matchedText);
+          }
+        }
+      }
+    }
+
+    for (const rule of regexRules) {
+      if (truncated) break;
+      let hits;
+      try {
+        regexVmContext.lines = lines;
+        regexVmContext.matcher = rule.matcher;
+        regexVmContext.allowlist = rule.allowlist;
+        regexVmContext.rel = rel;
+        regexVmContext.maxHits =
+          NAMING_MAX_FINDINGS - findings.length + remainingBaselineCount() + 1;
+        hits = NAMING_REGEX_LINE_SCRIPT.runInContext(regexVmContext, {
+          timeout: NAMING_REGEX_TIMEOUT_MS,
+        });
+      } catch {
+        return failRegexTimeout(rule, rel);
+      }
+      for (const hit of hits) {
+        if (truncated) break;
+        recordRuleHit(rule, hit.line, hit.matched);
+      }
+    }
+  }
+
+  for (const rule of normalized.parityRules) {
+    if (truncated) break;
+    const existingDirs = [];
+    for (const dir of rule.directories) {
+      const absDir = resolve(canonicalRoot, dir);
+      if (!existsSync(absDir)) {
+        pushFinding({
+          file: dir,
+          line: 0,
+          category: "parityRules",
+          ruleId: rule.id,
+          matched: dir,
+          replacement: null,
+          message: `Configured parity directory not found: ${dir}`,
+        });
+        continue;
+      }
+      const st = lstatSync(absDir);
+      if (st.isSymbolicLink() || !st.isDirectory() || !isInsideRoot(canonicalRoot, realpathSync(absDir))) {
+        pushFinding({
+          file: dir,
+          line: 0,
+          category: "parityRules",
+          ruleId: rule.id,
+          matched: dir,
+          replacement: null,
+          message: `Configured parity directory is invalid or outside repository root: ${dir}`,
+        });
+        continue;
+      }
+      existingDirs.push(dir);
+    }
+    if (existingDirs.length < 2) continue;
+
+    const stemsByDir = new Map(existingDirs.map((dir) => [dir, new Set()]));
+    const allStems = new Set();
+
+    for (const { rel } of files) {
+      if (matchesAnyPath(rel, normalized.globalExcludeMatchers)) continue;
+      if (matchesAnyPath(rel, rule.excludeMatchers)) continue;
+      for (const dir of existingDirs) {
+        const prefix = `${dir}/`;
+        if (!rel.startsWith(prefix)) continue;
+        const inner = rel.slice(prefix.length);
+        const dirPart = inner.includes("/") ? inner.slice(0, inner.lastIndexOf("/") + 1) : "";
+        let stem = basename(inner);
+        if (rule.stripExtensions) {
+          const ext = extname(stem);
+          if (ext) stem = stem.slice(0, -ext.length);
+        }
+        for (const suffix of rule.stripSuffixes) {
+          if (
+            rule.caseInsensitive
+              ? stem.toLowerCase().endsWith(suffix.toLowerCase())
+              : stem.endsWith(suffix)
+          ) {
+            stem = stem.slice(0, -suffix.length);
+            break;
+          }
+        }
+        const key = `${dirPart}${rule.caseInsensitive ? stem.toLowerCase() : stem}`;
+        stemsByDir.get(dir).add(key);
+        allStems.add(key);
+      }
+    }
+
+    for (const stem of [...allStems].sort()) {
+      const presentDirs = existingDirs.filter((dir) => stemsByDir.get(dir).has(stem));
+      const missingDirs = existingDirs.filter((dir) => !stemsByDir.get(dir).has(stem));
+      for (const missingDir of missingDirs) {
+        pushFinding({
+          file: missingDir,
+          line: 0,
+          category: "parityRules",
+          ruleId: rule.id,
+          matched: stem,
+          replacement: `Add matching entry for "${stem}" in ${missingDir}`,
+          message: `Naming parity drift: "${stem}" exists in ${presentDirs.join(", ")} but is missing in ${missingDir}`,
+        });
+      }
+    }
+  }
+
+  return {
+    ok: findings.length === 0,
+    configured: true,
+    configSource: resolved.configSource,
+    scannedFiles,
+    skippedFiles,
+    violationCount: findings.length,
+    baselinedCount,
+    truncated,
+    ciGateConfigured: detectNamingCiGate(canonicalRoot, normalized.checkCommand),
+    findings,
+    baselinedFindings,
+  };
+}
+
+const BOOLEAN_FLAGS = new Set(["force", "fleet", "require-config"]);
 
 function parseStrictBooleanFlag(name, rawValue) {
   if (rawValue === undefined) return undefined;
@@ -929,6 +2550,22 @@ export function runCli(argv = process.argv.slice(2)) {
     const input = flags.json ? JSON.parse(String(flags.json)) : {};
     return classifyDependencyPr(input);
   }
+  if (command === "naming-audit") {
+    if (
+      flags.policy !== undefined &&
+      (typeof flags.policy !== "string" || !flags.policy.trim())
+    ) {
+      throw new Error(`Explicit policy file not found: ${String(flags.policy)}`);
+    }
+    const cwd = parseStrictStringFlag("cwd", flags.cwd) || process.cwd();
+    const requireConfig =
+      parseStrictBooleanFlag("require-config", flags["require-config"]) ?? false;
+    return runNamingAudit({
+      cwd,
+      policyPath: flags.policy || null,
+      requireConfig,
+    });
+  }
   return {
     commands: [
       "resolve-config",
@@ -937,6 +2574,7 @@ export function runCli(argv = process.argv.slice(2)) {
       "score",
       "stealth-check",
       "classify-dep-pr",
+      "naming-audit",
     ],
   };
 }
