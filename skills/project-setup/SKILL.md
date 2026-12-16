@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
 ---
 
 # Project Setup
@@ -150,9 +150,9 @@ queued work, delivery mode, models, and repo standards. Portable and idempotent.
      rows. Keep state on these two tables instead of ad-hoc side tables;
      serialize shared devices or baseline fixes via `project_queue` and
      `depends_on`.
-   - **Sync Project Memory (Persistent Projects):** Use `update_project_memory`
-     to save attached repos' `AGENTS.md`/`CLAUDE.md`/ADR digest,
-     `project_config`, verified columns, and approved non-secret paths.
+   - **Sync Project Memory:** Use `update_project_memory` to save repos'
+     `AGENTS.md`/`CLAUDE.md`/ADR digest, `project_config`, columns, and
+     non-secret paths.
    - **Standing coordination rules for the coordinator:**
      - **Proactive PM/dev-lead overlap & root-cause auditing:** On intake,
        `QUEUE-ADD`, wakeups, and `manager_sweep`, audit active worktrees
@@ -227,17 +227,16 @@ queued work, delivery mode, models, and repo standards. Portable and idempotent.
        coordinator `architect` review for docs-only or small (<50-line)
        localized fixes when CI/preflight and `ready` pass.
      - Always call `ask_user` (never plain text) for coordinator decisions
-       (`ask`-mode merges, release scope, or unanswered child handoff questions
-       with no active `ask_user`), even in `autopilot`, recommending the
-       durable fix. **Raise the `ask_user` bar:** check `project_config`,
-       Project Memory, `session_store_sql`, and repo standards first. **Make
-       every `ask_user` card self-contained in the field itself:** put
-       `<repo/task/session>: <decision>` in `title` and blocker/impact in
-       `description`; never set a passive bail-out `default`. Resolve internal
-       routing prompts via `answer_session_input`. Because an open `ask_user`
-       blocks sweeps/merges, **first drain every independent autonomous action
-       that does not depend on the user's answer** (merges, ready launches,
-       unblocks), check `get_sessions_status`, and batch coordinator decisions.
+       (`ask`-mode merges, release scope, unanswered handoff questions), even in
+       `autopilot`, recommending the durable fix. **Raise the `ask_user` bar:**
+       check `project_config`, Project Memory, `session_store_sql`, and repo
+       standards first. **Make every `ask_user` card self-contained in the field
+       itself:** put `<repo/task/session>: <decision>` in `title` and impact in
+       `description`; never set a passive `default`. Resolve internal routing
+       prompts via `answer_session_input`. Because an open `ask_user` blocks
+       sweeps/merges, **first drain every independent autonomous action that
+       does not depend on the user's answer** (merges, launches, unblocks),
+       check `get_sessions_status`, and batch coordinator decisions.
        **Never call `relay_session_input` or bubble a child session's `ask_user`
        prompt up to the main coordinator:** each child asks the user directly in
        its own session so the main session never hangs waiting.
