@@ -24,10 +24,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
    - Read existing `project_config` and `project_queue` (session SQLite in
      Copilot; untracked `<git-common-dir>/project-state.json` when SQLite is
      unavailable, such as in Codex or plain CLI).
-   - When host session tools exist (`list_sessions_and_chats`,
-     `get_session_automation`), check for existing coordinators or automations
-     already targeting the same repo and ask the user to consolidate or stop
-     overlapping schedules before creating new ones.
+   - When host tools exist (`list_repositories`, `list_sessions_and_chats`,
+     `get_session_automation`), detect known local repos and check for existing
+     coordinators or automations targeting the same repo; ask to consolidate or
+     stop overlapping schedules before creating new ones.
    - Discover target repo(s), default branch, repo standards (`AGENTS.md`,
      `CLAUDE.md`, ADRs, preflight/audit scripts, CI workflows), and each
      declared UI platform's live rendered test harness. Disclose any declared
@@ -35,10 +35,18 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
 
 2. **Confirm settings in one concise prompt (`ask_user` or host prompt).**
    Ask only what the user has not already specified:
+   - **`repos_json`**, **`code_root`**, & **`worktree_root`**: ask which
+     repositories to work with and where their local checkouts live (a shared
+     base folder like `<code-root>` or explicit per-repo paths, pre-populated
+     from cwd and `list_repositories`; register confirmed local paths via
+     `add_repository` when needed), plus where to place new worktrees
+     (`worktree_root`: host-managed in Copilot App or `<worktree-root>` on
+     CLI/Codex). Save `[{"repo","local_path","default_branch","project_id"}]`
+     in `repos_json`.
    - **`delivery_mode`**: `pr` (default for shared/org repos) or `local-main`
-     (opt-in for early personal repos: isolated worktrees + `ready` == `READY`
-     + Completion Challenge + read-only `git merge-tree`, then single-writer
-     local merge without GitHub PRs). Never infer `local-main` silently.
+     (opt-in for personal repos: isolated worktrees + `ready` == `READY` +
+     Completion Challenge + `git merge-tree`, then single-writer local merge
+     without GitHub PRs). Never infer `local-main` silently.
    - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or
      `auto` (deduplicate open issues in `target_repo`, create one if missing,
      save `owner/repo#N` in `project_queue.issue_ref`, auto-link PRs with
@@ -66,24 +74,20 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      schema omits `kickoff.agent`, start `kickoff.prompt` by instructing the
      worker to invoke the matching workflow skill first (`go` with confirmed
      `delivery_mode`, `test-doctor`, `secops-doctor`, etc.).
-   - **`max_parallel_workers`**: default `auto` (health-gated: scale up while
-     host RAM >= 20% or >= 4 GB, CPU below saturation, and ample disk remain;
-     back off new launches under pressure without killing active workers) or an
-     explicit integer cap (`2`, `4`, `8`). Allow one-step inline updates
-     (`"set max_parallel_workers to auto"` / `"bump workers to 8"`) in place
-     and drain ready work immediately.
+   - **`max_parallel_workers`**: default `auto` (health-gated: scale while host
+     RAM >= 20% or >= 4 GB, CPU below saturation, and ample disk remain; back
+     off new launches under pressure without killing active workers) or an
+     explicit integer (`2`, `4`, `8`). Allow inline updates in place and drain
+     ready work immediately.
    - **`model_routing`** (optional): inspect live models, reasoning efforts,
-     and context tiers (`context_tier`: `default` vs. `long_context`) from the
-     host spawn schema (never hardcode model IDs) and store structured role
-     objects in `model_routing_json` (never bare model strings), for example:
-     `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"},`
-     `"architect":{...}}` (defaulting omitted fields to host defaults). Drop an
-     unsupported `reasoning_effort` or `context_tier` independently if the
-     chosen model is valid. Advise pinning the coordinator itself to one steady
-     model in the UI picker instead of Auto/Fusion (short wakeup notifications
-     misclassify, thrash models across turns, and drop cache/schema context),
-     and warn that children inherit the coordinator model unless
-     `model_routing_json` sets another model.
+     and `context_tier` (`default` vs. `long_context`) from the host spawn
+     schema (never hardcode IDs) and store structured role objects in
+     `model_routing_json` (never bare strings), e.g.
+     `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"}}`.
+     Drop an unsupported `reasoning_effort` or `context_tier` independently if
+     the model is valid. Advise pinning the coordinator itself to one steady
+     model in the UI picker instead of Auto/Fusion, and warn that children
+     inherit the coordinator model unless `model_routing_json` overrides it.
    - **Host-unavailable UI platforms (when Step 1 finds a declared UI platform
      with no live runner on this host):** Ask once whether to accept those
      platforms as standing `Not verified (no local runner)` disclosures
@@ -283,9 +287,9 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      unavailable on plain CLI/Codex). Ask separately before editing any tracked
      repo file.
 
-4. **Print a compact config summary** (repos, delivery/push/merge/worker mode,
-   PR reviewers, model routing, automations, concurrency, discovered standards,
-   and any UI platform missing a live harness).
+4. **Print a compact config summary** (repos/local paths, `worktree_root`,
+   delivery/push/merge/worker mode, PR reviewers, model routing, automations,
+   concurrency, discovered standards, and any UI platform missing a harness).
 
 ## Safety
 
