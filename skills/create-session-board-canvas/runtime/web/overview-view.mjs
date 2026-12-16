@@ -813,6 +813,8 @@ function ProjectSettingsCard({ settings, identity, hostSessionId, invoke }) {
     { label: "Copilot review", value: v.prCopilotReview },
     { label: "Parallel workers", value: v.maxParallelWorkers },
     { label: "Release freeze", value: v.releaseFreeze },
+    { label: "Release orchestration", value: v.releaseOrchestration },
+    { label: "Active release scope", value: v.activeReleaseScope },
     { label: "Push policy", value: v.localPushPolicy },
     { label: "Worker mode", value: v.workerMode },
   ];

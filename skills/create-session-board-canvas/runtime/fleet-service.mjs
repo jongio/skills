@@ -1248,17 +1248,19 @@ export function createFleetService({
 
       // Fail closed on Overview scope: coordinator children see only their root coordinator's tree,
       // configured standalone owners see only themselves + children, and unconfigured sessions see
-      // only their own session (never probing or fetching unrelated host repositories).
+      // only their own session (or [] when hostSessionId is missing), never probing or fetching
+      // unrelated host repositories.
+      const hasHostSessionId = typeof hostSessionId === "string" && hostSessionId.trim().length > 0;
       const overviewSessions =
         ownershipMode === "coordinator" && canonicalOwnerId
           ? mergedSessions.filter((s) => {
-              if (s.id === canonicalOwnerId || s.id === hostSessionId) return true;
+              if (s.id === canonicalOwnerId || (hasHostSessionId && s.id === hostSessionId)) return true;
               return resolveRootCoordinator(s.id) === canonicalOwnerId;
             })
-          : ownershipMode === "self" && !projectScoped && hostSessionId
+          : ownershipMode === "self" && !projectScoped && hasHostSessionId
             ? mergedSessions.filter((s) => s.id === hostSessionId || s.parentSessionId === hostSessionId)
-            : ownershipMode === "unconfigured" && hostSessionId
-              ? mergedSessions.filter((s) => s.id === hostSessionId)
+            : ownershipMode === "unconfigured"
+              ? (hasHostSessionId ? mergedSessions.filter((s) => s.id === hostSessionId) : [])
               : mergedSessions;
       const overviewSessionIds = new Set(overviewSessions.map((s) => s.id));
       const overviewInbox =
