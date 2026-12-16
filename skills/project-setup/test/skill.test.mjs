@@ -345,7 +345,7 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
     "## 4. Stale Manual-Only `queued` Items",
     "[velocity audit](velocity-audit.md)",
     "`<default>...HEAD` in local-only repos",
-    "First inspect open audit/planning sessions whose actionable findings have all been dispositioned",
+    "First inspect open audit/planning sessions whose actionable findings have all been dispositioned; only after the full 3-part archive gate passes (`idle`, clean `git status`, zero unmerged commits, and zero pending inputs/automations), mark the row `done` (or `cancelled` if declined)",
     "even when `release_freeze` is `off` or `release_orchestration` is `manual`",
     "preserving active release-hold `depends_on` edges",
     "explicit release-hold linkage",

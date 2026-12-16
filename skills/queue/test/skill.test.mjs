@@ -139,6 +139,7 @@ test("evals cover overlap holding, ratchet tagging, child-session handoff, cross
 test("workflow covers done straggler archiving, post-disposition audits, release-hold auto-drain, and stale manual queued items", () => {
   const normalized = skill.replace(/\s+/g, " ");
   for (const phrase of [
+    "checking `target_repo` in `issue_tracking_repos_json` first, then falling back to global `issue_tracking`",
     "Explicit release-hold linkage & auto-drain:",
     "even when `release_freeze` is `off`",
     "explicit release-hold linkage (or `depends_on` on the release-cut item)",

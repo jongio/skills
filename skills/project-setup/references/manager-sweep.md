@@ -39,8 +39,9 @@ clean no-op sweeps when all four checks find nothing actionable.
 ## 3. `done`/`cancelled` Straggler Cleanup and Post-Disposition Audit Archiving
 
 - First inspect open audit/planning sessions whose actionable findings have all
-  been dispositioned; once the child is `idle` with clean `git status` and zero
-  unmerged commits, mark the row `done` (or `cancelled` if declined) so it
+  been dispositioned; only after the full 3-part archive gate passes (`idle`,
+  clean `git status`, zero unmerged commits, and zero pending
+  inputs/automations), mark the row `done` (or `cancelled` if declined) so it
   enters straggler cleanup below.
 - Inspect all unarchived coordinated children from `list_sessions_and_chats`
   and `get_sessions_status` whose `project_queue` row is `done` or `cancelled`,

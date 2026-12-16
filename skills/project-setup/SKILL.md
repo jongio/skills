@@ -211,10 +211,10 @@ queued work, delivery mode, models, and repo standards. Portable and idempotent.
        serialization by **reusing the existing worker session** for
        single-branch merges (`gh pr merge --match-head-commit` in `pr`; in
        `local-main` send the merge lock and expected base OID so it fetches
-       `origin/<default>`, re-runs required CI checks if `<default>` moved -
-       forbid skipping required test, size, or provenance suites; honor
-       `post_rebase_checks: "touched-path"` on disjoint rebases; skip re-runs
-       if unchanged - pushes `HEAD:refs/heads/<default>` with
+       `origin/<default>`, integrates and re-runs required CI checks if
+       `<default>` moved - forbid skipping required test, size, or provenance
+       suites; honor `post_rebase_checks: "touched-path"` on disjoint rebases;
+       skip re-runs if unchanged - pushes `HEAD:refs/heads/<default>` with
        `--force-with-lease=refs/heads/<default>:<expected_oid>` when
        `local_push_policy=auto-push` without a duplicate `ask_user` prompt
        when `merge_policy=auto`, using `relay_user_message` for user approval,

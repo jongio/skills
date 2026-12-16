@@ -217,7 +217,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `accepted_unverified_ui_platforms_json`, and the no-grandchild-spawn /
        coordinator-gated handoff rule from `project_config` in **every worker
        kickoff - including read-only research, audit, and triage sessions**.
-       When `issue_tracking=auto` on live intake (never scenario-only
+       When `issue_tracking` resolves to `auto` (checking `target_repo` in
+       `issue_tracking_repos_json` first, then falling back to global
+       `issue_tracking`) on live intake (never scenario-only
        previews), preserve any verified `issue_ref` already supplied by an
        incoming `QUEUE-ADD:` or `architect` sweep message, or search open
        issues first to deduplicate and reuse any matching issue; otherwise
