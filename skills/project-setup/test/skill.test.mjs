@@ -137,6 +137,38 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
   }
 });
 
+test("step 2 explicitly prompts for 1h architect cadence and model reasoning_effort and context_tier", () => {
+  const step2Match = skill.match(/2\. \*\*Confirm settings[\s\S]*?(?=\n3\. \*\*Persist canonical)/);
+  assert.ok(step2Match, "missing Step 2 confirm settings section");
+  const step2 = step2Match[0].replace(/\s+/g, " ");
+
+  const archMatch = step2.match(/`architect_automation`:[\s\S]*?(?=- `session_board`:)/);
+  assert.ok(archMatch, "missing architect_automation guidance in Step 2");
+  const archSection = archMatch[0];
+  for (const cadence of ["`off`", "`1h`", "hourly", "`every_minutes: 60`", "`daily`", "`weekly`"]) {
+    assert.ok(
+      archSection.includes(cadence),
+      `architect_automation in Step 2 missing cadence option: ${cadence}`,
+    );
+  }
+
+  const modelMatch = step2.match(/\*\*`model_routing`\*\*[\s\S]*?(?=- \*\*Host-unavailable UI platforms)/);
+  assert.ok(modelMatch, "missing model_routing guidance in Step 2");
+  const modelSection = modelMatch[0];
+  for (const phrase of [
+    "prompt explicitly for `model`",
+    "`reasoning_effort` (filtered to the chosen model's supported levels from the live spawn schema)",
+    "context window (`context_tier`: `default` vs. `long_context`, when supported)",
+    "alongside model selection rather than leaving them implicit",
+    "model_routing_json",
+  ]) {
+    assert.ok(
+      modelSection.includes(phrase),
+      `model_routing in Step 2 missing explicit prompt requirement: ${phrase}`,
+    );
+  }
+});
+
 test("evals cover PR default setup, local-main personal setup, and re-run preservation", () => {
   for (const name of [
     "setup-org-repo-pr-mode",

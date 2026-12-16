@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # Project Setup
@@ -23,11 +23,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
 1. **Inspect existing state and standards.**
    - Read existing `project_config` and `project_queue` (session SQLite in
      Copilot; untracked `<git-common-dir>/project-state.json` when SQLite is
-     unavailable, such as in Codex or plain CLI).
+     unavailable, e.g. Codex/CLI).
    - When host tools exist (`list_repositories`, `list_sessions_and_chats`,
-     `get_session_automation`), detect known local repos and check for existing
-     coordinators or automations targeting the same repo; ask to consolidate or
-     stop overlapping schedules before creating new ones.
+     `get_session_automation`), detect known local repos and check existing
+     coordinators/automations for the same repo; ask to consolidate or stop
+     overlaps before creating new ones.
    - Discover target repo(s), default branch, repo standards (`AGENTS.md`,
      `CLAUDE.md`, ADRs, preflight/audit scripts, CI workflows), and each
      declared UI platform's live rendered test harness. Disclose any declared
@@ -74,43 +74,49 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      automatically audits merged-since-last-release, `in_progress`,
      `ready_to_merge`, and `queued` sessions to draft cohesive next-release
      plans grouped by related work, prompts via `ask_user` for contentious or
-     risky scope decisions (such as breaking API/schema/DNS/secrets cutovers,
-     speed-vs-scope trade-offs, or external gates), saves locked scope in
-     `project_config` (`active_release_scope` with `updated_at`), prefixes
-     included sessions, drains them onto `<default>`, and automatically cuts
-     the release via the repo's release workflow once all locked items and
-     gates pass before clearing `release_freeze` and `active_release_scope`.
+     risky scope decisions (e.g. breaking cutovers, speed-vs-scope trade-offs,
+     external gates), saves locked scope in `project_config`
+     (`active_release_scope` with `updated_at`), prefixes included sessions,
+     drains them onto `<default>`, and automatically cuts the release via the
+     repo release workflow once locked items/gates pass before clearing
+     `release_freeze` and `active_release_scope`.
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); save `worker_agent`
      (`"jongio-skills:dev"` in Copilot) in `project_config` and pass
      `kickoff.agent` when declared. When the schema omits `kickoff.agent`,
      instruct at the top of `kickoff.prompt` to invoke the matching skill first
      (`go` with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
-   - **`max_parallel_workers`**: default `auto` (health-gated: scale while host
-     RAM >= 20% or >= 4 GB, CPU below saturation, and disk remain; back off
-     without killing active workers) or an explicit integer (`2`, `4`, `8`).
+   - **`max_parallel_workers`**: default `auto` (health-gated: scale while RAM
+     >= 20% or 4 GB, CPU < saturation, and disk remain; back off without
+     killing workers) or an explicit integer (`2`, `4`, `8`).
    - **`model_routing`** (optional): inspect live models, `reasoning_effort`,
-     and `context_tier` from the spawn schema and store structured objects in
-     `model_routing_json` (never bare strings), dropping unsupported fields
-     independently. Advise pinning the coordinator itself to one steady model
-     (children inherit it unless `model_routing_json` overrides).
+     and `context_tier` from the spawn schema; prompt explicitly for `model`,
+     `reasoning_effort` (filtered to the chosen model's supported levels from
+     the live spawn schema), and context window (`context_tier`: `default` vs.
+     `long_context`, when supported) alongside model selection rather than
+     leaving them implicit, storing structured objects in `model_routing_json`
+     (never bare strings) and dropping unsupported fields independently. Advise
+     pinning the coordinator itself to one steady model (children inherit it
+     unless `model_routing_json` overrides).
    - **Host-unavailable UI platforms (when Step 1 finds a declared platform
      with no live runner):** Ask once whether to accept standing
      `Not verified (no local runner)` disclosures in
      `accepted_unverified_ui_platforms_json` (workers still run compile/unit
-     checks and verify available platforms live without repeat `ask_user`
-     prompts) or ask per worker (`ask` default).
+     checks and live-verify available platforms without repeat prompts) or ask
+     per worker (`ask` default).
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 15-45m, recommended for 3+ parallel
        workers to audit live child diffs/overlap silently, zero noise).
-     - `architect_automation`: default `off` (opt-in dedicated `architect`
-       child spawned without `notify_on_idle` so unchanged-OID sweeps cause
-       zero coordinator wakeups; pass the coordinator session ID plus
-       `issue_tracking` / `issue_tracking_repos_json` so it deduplicates and
-       files GitHub issues directly for concrete verified findings when
-       `issue_tracking=auto` (checking visibility first) and sends `issue_ref`
-       via `send_session_message` for findings/errors/decisions while staying
+     - `architect_automation`: prompt with explicit cadence choices `off`
+       (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`
+       (opt-in dedicated `architect` child spawned without `notify_on_idle` so
+       unchanged-OID sweeps cause zero coordinator wakeups; pass the
+       coordinator session ID plus `issue_tracking` /
+       `issue_tracking_repos_json` so it deduplicates and files GitHub issues
+       directly for concrete verified findings when `issue_tracking=auto`
+       (checking visibility first) and sends `issue_ref` via
+       `send_session_message` for findings/errors/decisions while staying
        silent when clean; compares the selected target ref's OID against the
        last successfully swept target ref OID, short-circuits silently when
        unchanged, and saves the new OID only after completing).
@@ -139,13 +145,13 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      ```
      Valid `status` values: `queued`, `in_progress`, `ready_to_merge`,
      `blocked`, `done`, `cancelled`. **Auto-migrate legacy schemas on re-run:**
-     Always inspect `PRAGMA table_info(<table>)` before querying, inserting
-     into, or altering any existing table whose columns are not verified in
-     this turn (never assume `CREATE TABLE IF NOT EXISTS` matches an existing
-     table). On re-run, automatically `ALTER TABLE project_queue ADD COLUMN`
-     for every missing canonical column (`description`, `owner_session_id`,
-     `local_commit`, `issue_ref`, `updated_at`), and preserve/normalize any
-     single-row wide-column `project_config` without dropping existing rows.
+     Always inspect `PRAGMA table_info(<table>)` before querying/altering
+     unverified tables (never assume `CREATE TABLE IF NOT EXISTS` matches
+     existing columns). On re-run, automatically `ALTER TABLE project_queue ADD
+     COLUMN` for every missing canonical column (`description`,
+     `owner_session_id`, `local_commit`, `issue_ref`, `updated_at`), and
+     preserve/normalize any single-row wide-column `project_config` without
+     dropping existing rows.
      Keep state on these two tables instead of ad-hoc side tables; serialize
      shared devices or baseline fixes via `project_queue` and `depends_on`.
    - **Sync Project Memory (Persistent Projects):** When `update_project_memory`
@@ -183,11 +189,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        no-grandchild-spawn / coordinator-gated merge handoff rule in **every
        worker kickoff - including read-only research, audit, and triage
        sessions** (preventing standalone PR drift, merge-lock bypasses, or
-       uncoordinated grandchild spawns if the user approves implementation in
-       that child). Keep merges coordinator-gated (workers stop at exact-head
-       pre-merge handoff until `merge-tree`, required `architect` review, and
-       `merge_policy` clear). When `issue_tracking` is
-       `auto`, deduplicate open issues before creating one concise issue (check
+       grandchild spawns if the child later implements). Keep merges
+       coordinator-gated (workers stop at exact-head pre-merge handoff until
+       `merge-tree`, required `architect` review, and `merge_policy` clear).
+       When `issue_tracking` is `auto`, deduplicate open issues before creating one concise issue (check
        visibility first; use `create_issue` or `--body-file`), save
        `owner/repo#N` in `project_queue.issue_ref`, and reconcile on completion
        (`Fixes #N` in `pr`, pushed `<default>` SHA in `local-main`, or
@@ -202,10 +207,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        follow-ups). **Launch repo-scoped audits and investigations in an
        isolated `worktree` (`workspace_type: "worktree"`, never
        `session_kind: "chat"`)** with a read-only-first phase gate so user
-       approval ("fix all") implements directly in that same worktree instead
-       of bouncing back to spawn a 3rd session; reserve `session_kind: "chat"`
-       for non-code work that never edits repo files (scheduled `architect`
-       sweeps or cross-repo strategy/policy chats). On the same topic, reuse
+       approval ("fix all") implements there directly instead of spawning a
+       3rd session; reserve `session_kind: "chat"` for non-code work that never
+       edits repo files (scheduled `architect` sweeps or cross-repo
+       strategy/policy chats). On the same topic, reuse
        the existing audit session instead of spawning a second similarly named
        audit session (or fold fixes into the implementation worker). Pre-check
        merges with `git -C <main_repo_path>
@@ -222,16 +227,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        and `merge_policy=auto` so it pushes directly without a duplicate
        `ask_user` prompt; use `relay_user_message` when forwarding user merge
        approval), and safely fast-forwards local `<default>` under the same
-       lock (preserving dirty work, stopping on divergence). Spawn a separate
-       merge session only for 2+ `local-main` batch merges or if the worker is
-       unavailable. On a merge defect, fix localized in-scope defects directly
-       and re-verify, or exclude the faulty branch. Notify impacted workers on
-       base advances.
-       Route coordinator `architect` review only to high-impact triggers
-       (public APIs, schemas, auth/billing, release security, major UI layout,
-       or >200 net production lines), capped at 1 revision pass on original
-       findings; skip extra coordinator `architect` review for docs-only or
-       small (<50-line) localized fixes when CI/preflight and `ready` pass.
+       lock (preserving dirty work, stopping on divergence). Spawn a merge
+       session only for 2+ `local-main` batch merges or an unavailable worker.
+       On merge defects, fix localized in-scope issues and re-verify, or
+       exclude the faulty branch. Notify impacted workers on base advances.
+       Route coordinator `architect` review only to high-impact changes (public
+       APIs, schemas, auth/billing, release security, major UI, >200 net prod
+       lines), capped at 1 revision pass on original findings; skip extra
+       coordinator `architect` review for docs-only or small (<50-line)
+       localized fixes when CI/preflight and `ready` pass.
      - Always call `ask_user` (never plain text) for the coordinator's own
        decisions (`ask`-mode merge approvals, release-scope choices, or
        unanswered product questions in a child handoff that has no active
@@ -250,9 +254,8 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `ask_user`. **Never call `relay_session_input` or bubble a child
        session's `ask_user` prompt up to the main coordinator:** each child
        asks the user directly in its own session so the main session never
-       hangs waiting; leave the child's prompt in that child (post at most a
-       brief one-line notice with the child's session link) and return to idle
-       so merges and sweeps keep draining.
+       hangs waiting; leave its prompt there (at most a brief notice with the
+       child's link) and return to idle so merges/sweeps drain.
      - **Assertive backlog & continuous queue draining:** On every completion,
        merge, error, cancellation, `QUEUE-ADD`, or `manager_sweep` before idle:
        (1) promote `blocked` items whose `depends_on` are `done`/`cancelled` to
