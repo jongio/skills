@@ -232,28 +232,27 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        or >200 net production lines), capped at 1 revision pass on original
        findings; skip extra coordinator `architect` review for docs-only or
        small (<50-line) localized fixes when CI/preflight and `ready` pass.
-     - Always call `ask_user` (never plain text) for `ask`-mode merge approvals,
-       real product/UX/scope/destructive decisions, or unanswered product
-       questions in child handoffs/plans, even in `autopilot`, recommending the
-       durable fix. **Raise the `ask_user` bar:** check `project_config`,
-       Project Memory, `session_store_sql`, and repo standards first. **Make
-       every `ask_user` card self-contained in the field itself:** put
+     - Always call `ask_user` (never plain text) for the coordinator's own
+       decisions (`ask`-mode merge approvals, release-scope choices, or
+       unanswered product questions in a child handoff that has no active
+       `ask_user`), even in `autopilot`, recommending the durable fix. **Raise
+       the `ask_user` bar:** check `project_config`, Project Memory,
+       `session_store_sql`, and repo standards first. **Make every `ask_user`
+       card self-contained in the field itself:** put
        `<repo/task/session>: <decision>` in `title` and blocker/impact in
-       `description` (plus `message` for CLI relays); never set a passive
-       bail-out `default`. Resolve operational routing prompts via
-       `answer_session_input`. Because both `ask_user` and
-       `relay_session_input` synchronously block notifications, merges, and
-       `manager_sweep`, **first drain every independent autonomous action that
-       does not depend on the user's answer** (grant `auto` merge locks, launch
-       ready `queued` items, unblock dependents), check `get_sessions_status`,
-       and batch ready decisions into one `ask_user`. **Never block a
-       single-owner coordinator on `relay_session_input`** (where prompts stay
-       in the child session): post a concise notice with the child's session
-       link and needed decision, then return to idle so merges and sweeps keep
-       draining; in Persistent Projects, call `relay_session_input` only when
-       no independent in-flight workers, active merge locks, `ready_to_merge`
-       branches, or autonomous sweeps need service (otherwise post the
-       child-link notice and return to idle).
+       `description` (plus `message` for CLI); never set a passive bail-out
+       `default`. Resolve internal operational routing prompts via
+       `answer_session_input`. Because an open `ask_user` blocks notifications,
+       merges, and `manager_sweep`, **first drain every independent autonomous
+       action that does not depend on the user's answer** (grant `auto` merge
+       locks, launch ready `queued` items, unblock dependents), check
+       `get_sessions_status`, and batch coordinator decisions into one
+       `ask_user`. **Never call `relay_session_input` or bubble a child
+       session's `ask_user` prompt up to the main coordinator:** each child
+       asks the user directly in its own session so the main session never
+       hangs waiting; leave the child's prompt in that child (post at most a
+       brief one-line notice with the child's session link) and return to idle
+       so merges and sweeps keep draining.
      - **Assertive backlog & continuous queue draining:** On every completion,
        merge, error, cancellation, `QUEUE-ADD`, or `manager_sweep` before idle:
        (1) promote `blocked` items whose `depends_on` are `done`/`cancelled` to

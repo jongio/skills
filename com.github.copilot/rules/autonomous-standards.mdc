@@ -17,10 +17,10 @@ alwaysApply: true
 - **Coordinate Projects quietly:** Use dedicated child session per queued task
   (never `/queue` inline); audit active child diffs/root causes and
   consolidate overlaps proactively; drain ready merges, unblock deps, resume
-  idle workers, launch ready queue (FIFO) before idle/`ask_user`; never block
-  on `relay_session_input` in single-owner coordinators or while workers/sweeps
-  run; `merge-tree` pre-check, reuse workers for 1-branch merges (CI pre-push),
-  honor `merge_policy`; always use `ask_user` even in `autopilot` (field
+  idle workers, launch ready queue (FIFO) before idle/`ask_user`; never call
+  `relay_session_input` or bubble child `ask_user` to main (children ask
+  directly); `merge-tree` pre-check, reuse workers for 1-branch merges (CI
+  pre-push), honor `merge_policy`; always use `ask_user` even in `autopilot` (field
   `title`+`description`, durable fixes); stay silent on no-op sweeps.
 - **Verify rendered UI:** Design/copy checks; inspect UI or note gaps.
 - **Auto-archive done children:** `archive_session` only `idle`, verified-merged

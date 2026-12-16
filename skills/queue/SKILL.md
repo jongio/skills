@@ -247,13 +247,12 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        defects directly or drop the faulty branch back to its worker without
        pausing on `ask_user`). The coordinator resolves internal operational
        routing prompts directly via `answer_session_input`, drains ready merges
-       and queue launches before any blocking `ask_user` or
-       `relay_session_input`, and never blocks a single-owner coordinator on
-       `relay_session_input` (post a concise notice with the child's session
-       link so merges and sweeps keep draining; use `relay_session_input` only
-       in Persistent Projects when no independent in-flight workers, active
-       merge locks, `ready_to_merge` items, or autonomous sweeps need service,
-       otherwise post the child-link notice and return to idle).
+       and queue launches before its own `ask_user`, and **never calls
+       `relay_session_input` or bubbles a child session's `ask_user` up to the
+       main coordinator** (each child asks the user directly in its own session
+       so the main session never hangs waiting; leave the prompt in the child,
+       post at most a brief one-line child-link notice, and return to idle so
+       merges and sweeps keep draining).
    - **Child session:** Never call `create_session` to spawn an uncoordinated
      grandchild worktree or violate explicit do-not-edit/approval boundaries.
      If the user approves implementation directly inside a coordinated
