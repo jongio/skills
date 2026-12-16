@@ -477,7 +477,7 @@ test("buildProjectOverview computes honest signals, release freeze, cadences, ve
       truncated: false,
       items: [
         { id: "Q-01", title: "Done item", kind: "feature", priority: "P1", status: "done", dependsOn: [], updatedAt: "2026-12-16T09:00:00Z" },
-        { id: "Q-02", title: "Release blocker", kind: "bug", priority: "P0", status: "in_progress", dependsOn: ["Q-01"], ownerSessionId: "s1", targetRepo: "example-org/core-app" },
+        { id: "Q-02", title: "Release blocker", kind: "release", priority: "P0", status: "in_progress", dependsOn: ["Q-01"], ownerSessionId: "s1", targetRepo: "example-org/core-app" },
         { id: "Q-03", title: "Cancelled item", kind: "feature", priority: "P2", status: "cancelled", dependsOn: [] },
       ],
     },
@@ -622,25 +622,44 @@ test("buildProjectOverview computes honest signals, release freeze, cadences, ve
   assert.equal(lockedPctOv.signals.workstream.percent, null);
   assert.deepEqual(lockedPctOv.identity.scopedSessionIds, []);
 
-  // Joined cross-repo release tracks via dependsOn register secondary-repo aliases for session matching
+  // Joined cross-repo release tracks via dependsOn merge diamond dependencies cleanly and register all repo aliases
   const joinedOv = buildProjectOverview({
     ownership: { mode: "self", coordinatorId: "coord-1", dbStatus: "ok" },
+    projectConfig: { hasTable: true, configuredRepos: [], settings: { releaseFreeze: "auto", maxParallelWorkers: "4" } },
     projectQueue: {
       hasTable: true,
       truncated: false,
       items: [
         { id: "Q-a", title: "Build 12 core", kind: "release", targetRepo: "example-org/repo-a", status: "in_progress", dependsOn: [] },
-        { id: "Q-b", title: "Build 12 api", kind: "release", targetRepo: "example-org/repo-b", status: "in_progress", dependsOn: ["Q-a"] },
+        { id: "Q-b", title: "Build 12 api", kind: "release", targetRepo: "example-org/repo-b", status: "in_progress", dependsOn: [] },
+        { id: "Q-c", title: "Build 12 bundle", kind: "release", targetRepo: "example-org/repo-c", status: "queued", dependsOn: ["Q-a", "Q-b"] },
+        { id: "Q-p0-bug", title: "Urgent bug", kind: "bug", priority: "P0", targetRepo: "example-org/repo-a", status: "in_progress", dependsOn: [] },
       ],
     },
     sessions: [
+      { id: "coord-1", title: "Coordinator", activity: "busy", prs: [] },
       { id: "s-b2", title: "Build 12 api helper", repo: "example-org/repo-b", branch: "build-12", activity: "busy", taskProgress: { done: 0, total: 1, percent: 0 }, prs: [] },
     ],
     now: () => nowMs,
   });
   const joinedBuild12 = joinedOv.releaseTracks.filter((t) => t.label === "Build 12");
   assert.equal(joinedBuild12.length, 1);
+  assert.equal(joinedBuild12[0].queueItems.length, 3);
   assert.equal(joinedBuild12[0].sessions[0].id, "s-b2");
+  // Coordinator is excluded from max_parallel_workers counts, while staying in identity.scopedSessionIds
+  assert.equal(joinedOv.signals.workers.busy, 1);
+  assert.equal(joinedOv.identity.scopedSessionIds.includes("coord-1"), true);
+  // Non-release P0 bug does NOT trigger automatic release_freeze
+  assert.equal(joinedOv.signals.releaseGate.frozen, false);
+  // Local-only configuredRepo with opaque key survives resolveScopedRepoTargets without leaking path
+  const localOnlyTargets = resolveScopedRepoTargets({
+    configuredRepos: [{ key: "local:1", repo: null, defaultBranch: "main", projectId: null, localPath: "/sample/local-only" }],
+    repositories: [],
+    projectScoped: true,
+  });
+  assert.equal(localOnlyTargets.length, 1);
+  assert.equal(localOnlyTargets[0].key, "local:1");
+  assert.equal(localOnlyTargets[0].localPath, "/sample/local-only");
 });
 
 test("releaseTracks maps active builds/releases across queue items, upstream deps, child sessions, and GitHub drafts without false positives", () => {
@@ -744,6 +763,7 @@ test("releaseTracks maps active builds/releases across queue items, upstream dep
   // Uncoordinated session-only "Build 12" sessions in two different repos stay partitioned per repo,
   // and idle 0-task sessions report "unknown" rather than falsely claiming "ready_to_ship" or "shipped".
   const multiRepoOv = buildProjectOverview({
+    ownership: { mode: "self", dbStatus: "ok" },
     sessions: [
       { id: "s-a", title: "Build 12 prep", repo: "example-org/repo-a", branch: "build-12", activity: "idle", taskProgress: { done: 0, total: 0, percent: null, truncated: false }, prs: [] },
       { id: "s-b", title: "Build 12 prep", repo: "example-org/repo-b", branch: "build-12", activity: "idle", taskProgress: { done: 0, total: 0, percent: null, truncated: false }, prs: [] },
@@ -759,6 +779,20 @@ test("releaseTracks maps active builds/releases across queue items, upstream dep
   assert.equal(build12Tracks.length, 2);
   assert.equal(build12Tracks[0].status, "unknown");
   assert.equal(multiRepoOv.releaseTracks.find((t) => t.id === "example-org/repo-a::build:9").status, "queue_done");
+
+  // Locked owner DB suppresses definite release-track completion/readiness
+  const lockedRelOv = buildProjectOverview({
+    ownership: { mode: "self", dbStatus: "locked", dbError: "SQLITE_BUSY" },
+    projectQueue: {
+      hasTable: true,
+      truncated: false,
+      items: [{ id: "Q-ready", title: "Cut Build 9", kind: "release", targetRepo: "example-org/repo-a", status: "ready_to_merge", dependsOn: [] }],
+    },
+    now: () => nowMs,
+  });
+  const lockedBuild9 = lockedRelOv.releaseTracks.find((t) => t.id === "example-org/repo-a::build:9");
+  assert.equal(lockedBuild9.status, "unknown");
+  assert.equal(lockedBuild9.progress.percent, null);
 });
 
 test("canonical Project owner resolution reads verified coordinator DB directly, scopes child views, and gates refresh_builds over HTTP", async (t) => {

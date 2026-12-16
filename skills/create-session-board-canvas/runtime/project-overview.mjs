@@ -65,7 +65,7 @@ export function extractReleaseIdentity(rawText, { allowBareSemver = false } = {}
   return null;
 }
 
-function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
+function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQueueVerified = true }) {
   const tracks = new Map();
   const queueById = new Map(queueItems.map((q) => [q.id, q]));
 
@@ -81,7 +81,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
         queueItems: new Map(),
         sessions: new Map(),
         repos: new Set(),
-        githubRelease: null,
+        githubReleases: new Map(),
       };
       tracks.set(key, track);
     }
@@ -91,6 +91,30 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
   // 1. Discover queue release tracks partitioned by repo unless explicitly linked via depends_on
   const queueTracksByRepoToken = new Map();
   const trackByQueueItemId = new Map();
+
+  const mergeTracks = (target, source) => {
+    if (!source || target === source) return;
+    for (const s of source.sources) target.sources.add(s);
+    for (const [qId, qVal] of source.queueItems.entries()) {
+      const existing = target.queueItems.get(qId);
+      if (!existing || (existing.viaDependency && !qVal.viaDependency)) {
+        target.queueItems.set(qId, qVal);
+      }
+      trackByQueueItemId.set(qId, target);
+    }
+    for (const [sId, sVal] of source.sessions.entries()) {
+      if (!target.sessions.has(sId)) target.sessions.set(sId, sVal);
+    }
+    for (const r of source.repos) target.repos.add(r);
+    for (const [rKey, rel] of source.githubReleases.entries()) {
+      if (!target.githubReleases.has(rKey)) target.githubReleases.set(rKey, rel);
+    }
+    for (const [aliasKey, mapped] of queueTracksByRepoToken.entries()) {
+      if (mapped === source) queueTracksByRepoToken.set(aliasKey, target);
+    }
+    tracks.delete(source.id);
+  };
+
   for (const item of queueItems) {
     const isReleaseKind = item.kind === "release";
     const ident =
@@ -99,29 +123,30 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
       (isReleaseKind ? { key: `queue:${item.id}`, label: item.title, sortNum: 0 } : null);
     if (!ident) continue;
 
-    // Reuse an existing track across repos ONLY if an explicit depends_on edge connects this item to it.
-    let track = null;
+    // Collect ALL existing tracks connected via explicit depends_on edges (in either direction) for the same token.
+    const connected = new Set();
     for (const depId of item.dependsOn || []) {
       const linked = trackByQueueItemId.get(depId);
-      if (linked && linked.tokenKey === ident.key) {
-        track = linked;
-        break;
+      if (linked && linked.tokenKey === ident.key) connected.add(linked);
+    }
+    for (const other of queueItems) {
+      if ((other.dependsOn || []).includes(item.id)) {
+        const linked = trackByQueueItemId.get(other.id);
+        if (linked && linked.tokenKey === ident.key) connected.add(linked);
       }
     }
-    if (!track) {
-      for (const other of queueItems) {
-        if ((other.dependsOn || []).includes(item.id)) {
-          const linked = trackByQueueItemId.get(other.id);
-          if (linked && linked.tokenKey === ident.key) {
-            track = linked;
-            break;
-          }
-        }
-      }
-    }
+
     const repoTokenKey = `${item.targetRepo || "workspace"}::${ident.key}`;
+    const existingByRepo = queueTracksByRepoToken.get(repoTokenKey);
+    if (existingByRepo) connected.add(existingByRepo);
+
+    let track = null;
+    for (const candidate of connected) {
+      if (!track) track = candidate;
+      else mergeTracks(track, candidate);
+    }
     if (!track) {
-      track = queueTracksByRepoToken.get(repoTokenKey) || ensureTrack(repoTokenKey, ident.label, ident.sortNum, { coordinated: true });
+      track = ensureTrack(repoTokenKey, ident.label, ident.sortNum, { coordinated: true });
       track.tokenKey = ident.key;
     }
     // Always register this repo/token alias so sessions and GitHub releases in joined secondary repos attach to this track.
@@ -212,18 +237,22 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
       if (scopedMatch) {
         scopedMatch.sources.add("github_release");
         if (repoEntry.repo) scopedMatch.repos.add(repoEntry.repo);
-        scopedMatch.githubRelease ||= { ...rel, repo: repoEntry.repo };
+        if (!scopedMatch.githubReleases.has(repoKey)) {
+          scopedMatch.githubReleases.set(repoKey, { ...rel, repo: repoEntry.repo });
+        }
       } else if (rel.isDraft || rel.isPrerelease) {
         const key = `${repoKey}::gh-release:${rel.tagName}`;
         const track = ensureTrack(key, rel.name || rel.tagName, 0, { coordinated: false });
         track.sources.add("github_release");
         if (repoEntry.repo) track.repos.add(repoEntry.repo);
-        track.githubRelease ||= { ...rel, repo: repoEntry.repo };
+        if (!track.githubReleases.has(repoKey)) {
+          track.githubReleases.set(repoKey, { ...rel, repo: repoEntry.repo });
+        }
       }
     }
   }
 
-  // 4. Finalize status, progress, and sorting (never overstate "Shipped" or "Ready to ship" without concrete evidence!)
+  // 4. Finalize status, progress, and sorting (never overstate "Shipped" or "Ready to ship" without complete verified evidence!)
   return [...tracks.values()]
     .map((track) => {
       const allQ = [...track.queueItems.values()].sort(
@@ -234,6 +263,22 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
         const score = (s) => (s.awaitingOperator ? 0 : s.activity === "busy" ? 1 : s.activity === "waiting" ? 2 : 3);
         return score(a) - score(b) || a.title.localeCompare(b.title);
       });
+
+      const trackReleases = [...track.githubReleases.values()];
+      const primaryGithubRelease =
+        trackReleases.find((r) => r.isDraft) ||
+        trackReleases.find((r) => r.isPrerelease) ||
+        trackReleases[0] ||
+        null;
+      const anyDraftGh = trackReleases.some((r) => r.isDraft);
+      const allParticipatingReposPublished = Boolean(
+        trackReleases.length > 0 &&
+          (track.repos.size === 0 || [...track.repos].every((r) => track.githubReleases.has(r))) &&
+          trackReleases.every((r) => !r.isDraft && !r.isPrerelease),
+      );
+
+      const queueBacked = allQ.length > 0;
+      const queueEvidenceTrusted = !queueBacked || ownerQueueVerified;
 
       const anyBlockedQueue = activeQ.some((q) => q.status === "blocked");
       const anyWaitingSession = childSessions.some((s) => s.awaitingOperator);
@@ -249,16 +294,19 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
       const anyReadyQueue = activeQ.some((q) => q.status === "ready_to_merge");
       const allDoneQueue = activeQ.length > 0 && activeQ.every((q) => q.status === "done");
       const allCancelledQueue = allQ.length > 0 && activeQ.length === 0 && childSessions.length === 0;
-      const publishedGh = Boolean(
-        track.githubRelease && !track.githubRelease.isDraft && !track.githubRelease.isPrerelease,
-      );
 
       let status = "unknown";
-      if (allCancelledQueue) {
+      if (!queueEvidenceTrusted) {
+        status = anyBlockedQueue || anyWaitingSession || anyFailingCi
+          ? "blocked"
+          : anyInProgressQueue || anyBusySession || anyIncompleteSession
+            ? "in_progress"
+            : "unknown";
+      } else if (allCancelledQueue) {
         status = "cancelled";
       } else if (anyBlockedQueue || anyWaitingSession || anyFailingCi) {
         status = "blocked";
-      } else if (publishedGh && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession) {
+      } else if (allParticipatingReposPublished && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession) {
         status = "shipped";
       } else if (anyInProgressQueue || anyBusySession || anyIncompleteSession) {
         status = "in_progress";
@@ -267,7 +315,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
       } else if (allDoneQueue || anyCompleteSessionTasks) {
         // Tasks are done, but no published GitHub release or ready_to_merge queue state has been verified.
         status = "queue_done";
-      } else if (track.githubRelease?.isDraft) {
+      } else if (anyDraftGh) {
         status = "draft";
       }
 
@@ -277,7 +325,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
         progress = {
           done,
           total: activeQ.length,
-          percent: Math.floor((done * 100) / activeQ.length),
+          percent: ownerQueueVerified ? Math.floor((done * 100) / activeQ.length) : null,
           unit: "queue_items",
         };
       } else if (childSessions.length > 0) {
@@ -302,7 +350,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
         sources: [...track.sources],
         repos: [...track.repos],
         progress,
-        githubRelease: track.githubRelease,
+        githubRelease: primaryGithubRelease,
         queueItems: allQ.map((q) => ({
           id: q.id,
           title: q.title,
@@ -610,7 +658,7 @@ export function resolveScopedRepoTargets({
     const safeProjectId = idMatchAgrees ? cfg.projectId : hostMatch?.id || null;
     upsert({
       repo: cfg.repo || (hostMatch?.github_repo && isRepoFullName(hostMatch.github_repo) ? hostMatch.github_repo : null),
-      name: cfg.repo || hostMatch?.name,
+      name: cfg.repo || hostMatch?.name || cfg.key,
       defaultBranch: cfg.defaultBranch || hostMatch?.default_branch || "main",
       projectId: safeProjectId,
       localPath: cfg.localPath || hostMatch?.main_repo_path || null,
@@ -725,7 +773,8 @@ export function buildProjectOverview({
 
     if (
       item.priority === "P0" &&
-      !["done", "cancelled"].includes(item.status)
+      !["done", "cancelled"].includes(item.status) &&
+      (item.kind === "release" || Boolean(extractReleaseIdentity(item.title, { allowBareSemver: false })))
     ) {
       activeP0Count += 1;
     }
@@ -937,10 +986,13 @@ export function buildProjectOverview({
     }
   }
 
-  // 4. Workers & capacity signal
-  const busySessions = sessions.filter((s) => s.activity === "busy");
-  const waitingSessions = sessions.filter((s) => s.activity === "waiting");
-  const idleSessions = sessions.filter((s) => s.activity === "idle");
+  // 4. Workers & capacity signal (exclude the canonical coordinator itself from max_parallel_workers capacity counts)
+  const workerPool = ownership?.coordinatorId
+    ? sessions.filter((s) => s.id !== ownership.coordinatorId)
+    : sessions;
+  const busySessions = workerPool.filter((s) => s.activity === "busy");
+  const waitingSessions = workerPool.filter((s) => s.activity === "waiting");
+  const idleSessions = workerPool.filter((s) => s.activity === "idle");
   const maxParallelRaw = settings?.maxParallelWorkers || null;
   const parsedCap = maxParallelRaw && /^\d+$/.test(maxParallelRaw) ? Number(maxParallelRaw) : null;
 
@@ -954,7 +1006,7 @@ export function buildProjectOverview({
   });
 
   // 6. Active release tracks & child session mapping
-  const releaseTracks = buildReleaseTracks({ queueItems, sessions, repos });
+  const releaseTracks = buildReleaseTracks({ queueItems, sessions, repos, ownerQueueVerified });
 
   // 7. Velocity (30d daily buckets from real done timestamps & scoped fetched runs)
   const scopedRepoSlugs = new Set(repos.map((r) => r.repo).filter(Boolean));
@@ -992,7 +1044,7 @@ export function buildProjectOverview({
         busy: busySessions.length,
         waiting: waitingSessions.length,
         idle: idleSessions.length,
-        total: sessions.length,
+        total: workerPool.length,
         maxParallelRaw,
         maxParallelCap: parsedCap,
         mode: settings?.workerMode || null,

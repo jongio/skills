@@ -104,8 +104,9 @@ function parseConfiguredRepos(raw) {
     const key = repo || projectId || (localPath ? `local:${internal.length + 1}` : null);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    internal.push({ repo, defaultBranch, projectId, localPath });
+    internal.push({ key, repo, defaultBranch, projectId, localPath });
     publicView.push({
+      key,
       repo,
       defaultBranch,
       projectId,
