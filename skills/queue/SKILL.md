@@ -148,7 +148,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        dispatch parallel worktree subagents only when 2+ disjoint items run
        concurrently, and after `queue` finishes intake, hand off serialized
        single-slot items directly to `go` in their isolated worktree without
-       wrapper subagent ping-pong.
+       wrapper subagent ping-pong. After each ephemeral worktree's exact head
+       is verified merged to `<default>` with clean `git status`, remove the
+       worktree, run `git worktree prune`, and delete its merged local branch.
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected), `local_push_policy`, `issue_tracking` and any linked
        `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, and any
@@ -164,9 +166,10 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        context never enters a public repo, use `create_issue` or `--body-file`,
        and assign when applicable), persist `owner/repo#N` in
        `project_queue.issue_ref`, and pass `issue_ref` into the worker kickoff
-       so `pr` automatically links the PR (`Fixes #N` / `Relates to`) or
+       so `pr` automatically links the PR (`Fixes #N` / `Relates to`),
        `local-main` closes/updates the issue with the verified pushed
-       `<default>` commit SHA once merged. Keep merge execution
+       `<default>` commit SHA once merged, or declined speculative/out-of-scope
+       audit issues close with `--reason "not planned"` (`NOT_PLANNED`). Keep merge execution
        coordinator-gated (never pass
        `--merge=auto` to coordinated workers: workers stop at pre-merge handoff
        pinned to the exact head OID; once `merge-tree`, required `architect`

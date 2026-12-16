@@ -178,13 +178,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `accepted_unverified_ui_platforms_json` while keeping merge execution
        coordinator-gated (workers stop at exact-head pre-merge handoff until
        `merge-tree`, required `architect` review, and `merge_policy` clear).
-       When `issue_tracking` is `auto` (globally or per `target_repo`), search
-       open issues first to deduplicate before creating one concise issue
-       (verify visibility so private context never enters a public repo; prefer
-       `create_issue` or `--body-file`; assign when configured), save
-       `owner/repo#N` in `project_queue.issue_ref`, and reconcile on completion
-       (`Fixes #N`/`Relates to` in `pr`, or close with the pushed `<default>`
-       SHA in `local-main`).
+       When `issue_tracking` is `auto`, deduplicate open issues before creating
+       one concise issue (check visibility so private context stays off public
+       repos; use `create_issue` or `--body-file`), save `owner/repo#N` in
+       `project_queue.issue_ref`, and reconcile on completion (`Fixes #N` in
+       `pr`, pushed `<default>` SHA in `local-main`, or `--reason "not planned"`
+       when declining speculative/out-of-scope work).
      - **Cross-repo delivery:** When approved work spans attached repos (at
        intake or mid-task), keep isolated worktrees and honor explicit
        do-not-edit/approval limits; route missing upstream prerequisites
@@ -235,19 +234,16 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `project_config`, Project Memory, `session_store_sql`, and repo
        standards first to reuse approved non-secret paths/settings and pick the
        clear repo-standard option. **Make every `ask_user` card self-contained
-       in the field itself:** Copilot App's pinned card renders each field's
-       `title`, `description`, and choices/`default` without always showing
-       `ask_user.message`, so put `<repo or task ID / session>: <specific
-       decision>` in every field's `title` and state what is blocked, why, and
-       choice impact in `description` (plus `message` for CLI relays). Never
-       set `default` to a passive bail-out string on a text field. When a child
-       pauses solely for internal operational routing within coordinator
-       authority, answer directly via `answer_session_input`. Because an open
-       `ask_user` blocks child notifications, **first drain every independent
-       autonomous action that does not depend on the user's answer** (grant
-       `auto` merge locks, launch ready non-overlapping `queued` items, unblock
-       dependents), check `get_sessions_status` for pending child input, and
-       batch ready decisions into one `ask_user` call.
+       in the field itself:** put `<repo/task/session>: <decision>` in each
+       field's `title` and blocker/impact in `description` (plus `message` for
+       CLI relays). Never set `default` to a passive bail-out string on a text
+       field. When a child pauses solely for internal operational routing within
+       coordinator authority, answer directly via `answer_session_input`.
+       Because an open `ask_user` blocks child notifications, **first drain
+       every independent autonomous action that does not depend on the user's
+       answer** (grant `auto` merge locks, launch ready non-overlapping
+       `queued` items, unblock dependents), check `get_sessions_status` for
+       pending child input, and batch ready decisions into one `ask_user` call.
      - **Assertive backlog & continuous queue draining:** Drive the backlog to
        zero. On every completion, merge, error, cancellation, or `QUEUE-ADD`
        turn before idle: (1) promote `blocked` items whose `depends_on` are all
@@ -273,20 +269,19 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `HEAD` OID for squash/rebase PRs, or strictly read-only with zero
        edits), (2) zero open work or unacted-on findings remain, and (3) zero
        open questions, concerns, or automations exist. Archive merged worktrees
-       when marking work `done` and sweep verified-done stragglers. **Do not
-       auto-archive read-only audit, review, planning, or research chats that
-       returned actionable findings, recommendations, or options:** summarize,
-       prompt via `ask_user` (batching multi-repo audits), and keep open until
-       dispositioned. Stop worktree-local background build daemons or preview
-       servers before handoff or archiving.
-   - Reconcile managed automations idempotently using persisted IDs
-     (`manager_automation_id`, `architect_session_id`,
-     `architect_automation_id`): reuse or update via `save_session_automation`
-     when enabled, and explicitly call `save_session_automation(clear: true)`
-     when a re-run confirms switching `manager_sweep` or
-     `architect_automation` to `off` (disclose host-only features as
-     unavailable on plain CLI/Codex). Ask separately before editing any tracked
-     repo file.
+       when marking work `done` and sweep verified-done stragglers; on
+       CLI/Codex without `archive_session`, remove verified merged ephemeral
+       worktrees, run `git worktree prune`, and delete their merged local
+       branches. **Do not auto-archive read-only audit, review, planning, or
+       research chats that returned actionable findings, recommendations, or
+       options:** summarize, prompt via `ask_user` (batching multi-repo
+       audits), and keep open until dispositioned. Stop worktree-local
+       background build daemons or preview servers before handoff or archiving.
+   - Reconcile managed automations via persisted IDs (`manager_automation_id`,
+     `architect_session_id`, `architect_automation_id`): update with
+     `save_session_automation`, or call `save_session_automation(clear: true)`
+     when set `off` (disclose unavailable host features on CLI/Codex). Ask
+     before editing tracked repo files.
 
 4. **Print a compact config summary** (repos/local paths, `worktree_root`,
    delivery/push/merge/worker mode, PR reviewers, model routing, automations,

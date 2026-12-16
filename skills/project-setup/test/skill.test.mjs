@@ -114,6 +114,8 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "Do not auto-archive read-only audit, review, planning, or research chats that returned actionable findings",
     "worktree-local background build daemons",
     "archive_session",
+    "git worktree prune",
+    '--reason "not planned"',
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

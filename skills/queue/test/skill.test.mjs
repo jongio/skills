@@ -93,6 +93,8 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "answer_session_input",
     "in each field's `title`",
     "even in `autopilot`",
+    "git worktree prune",
+    '--reason "not planned"',
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }
