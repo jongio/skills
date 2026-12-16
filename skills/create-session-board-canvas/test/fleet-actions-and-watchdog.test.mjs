@@ -377,6 +377,27 @@ test("recovery watchdog stays observational during evaluate and enforces manual 
   assert.equal(res.attempt, 1);
   assert.equal(dispatched.length, 1);
   assert.equal(watchdog.snapshot().history.length, 1);
+
+  // Per-session attempt numbering stays strictly monotonic past the 50-entry history cap and across reloads.
+  const store50 = memoryStore();
+  const monoNow = () => Date.parse("2026-04-12T12:00:00.000Z");
+  const wd50 = await createRecoveryWatchdog({
+    store: store50,
+    now: monoNow,
+    recoverSession: async () => {},
+  });
+  for (let i = 1; i <= 52; i += 1) {
+    const out = await wd50.triggerManual({ ...candidate, id: "sess-mono" });
+    assert.equal(out.attempt, i);
+  }
+  await wd50.triggerManual({ ...candidate, id: "sess-other" });
+  const reloaded = await createRecoveryWatchdog({
+    store: store50,
+    now: monoNow,
+    recoverSession: async () => {},
+  });
+  assert.equal((await reloaded.triggerManual({ ...candidate, id: "sess-mono" })).attempt, 53);
+  assert.equal(reloaded.snapshot().history.length, 50);
 });
 
 test("HTTP capability token gates all fleet operator actions and serves unified web assets", async (t) => {

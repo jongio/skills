@@ -140,6 +140,18 @@ export async function createRecoveryWatchdog({
 } = {}) {
   const loaded = await store?.load?.(null);
   const history = Array.isArray(loaded?.history) ? structuredClone(loaded.history.slice(-50)) : [];
+  const attemptsBySession = Object.create(null);
+  if (loaded?.attemptsBySession && typeof loaded.attemptsBySession === "object") {
+    for (const [sid, count] of Object.entries(loaded.attemptsBySession)) {
+      if (isSafeKey(sid) && Number.isInteger(count) && count > 0) attemptsBySession[sid] = count;
+    }
+  }
+  for (const item of history) {
+    if (!item?.sessionId || !isSafeKey(item.sessionId)) continue;
+    const prev = attemptsBySession[item.sessionId] || 0;
+    const observed = Number.isInteger(item.attempt) && item.attempt > 0 ? item.attempt : prev + 1;
+    attemptsBySession[item.sessionId] = Math.max(prev, observed);
+  }
   const inFlight = new Set();
 
   async function evaluate(sessions = []) {
@@ -178,7 +190,7 @@ export async function createRecoveryWatchdog({
         throw new Error(classified.reason || "Session has a non-retryable blocker");
       }
       const prompt = buildRecoveryPrompt(session, classified);
-      const attempt = history.filter((item) => item.sessionId === session.id).length + 1;
+      const attempt = (attemptsBySession[session.id] || 0) + 1;
       await recoverSession({
         sessionId: session.id,
         prompt,
@@ -186,6 +198,7 @@ export async function createRecoveryWatchdog({
         reason: classified.reason || "Manual operator recovery wake",
         manual: true,
       });
+      attemptsBySession[session.id] = attempt;
       history.push({
         sessionId: session.id,
         at: new Date(currentMs).toISOString(),
@@ -196,7 +209,7 @@ export async function createRecoveryWatchdog({
       if (history.length > 50) history.splice(0, history.length - 50);
       let warning = null;
       try {
-        await store?.save?.({ version: 1, history });
+        await store?.save?.({ version: 1, history, attemptsBySession: { ...attemptsBySession } });
       } catch (err) {
         warning = `Recovery wake sent, but history persistence failed: ${err?.message || String(err)}`;
       }
@@ -211,6 +224,6 @@ export async function createRecoveryWatchdog({
   return {
     evaluate,
     triggerManual,
-    snapshot: () => structuredClone({ version: 1, history }),
+    snapshot: () => structuredClone({ version: 1, history, attemptsBySession: { ...attemptsBySession } }),
   };
 }
