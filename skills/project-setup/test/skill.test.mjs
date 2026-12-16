@@ -366,3 +366,45 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
     );
   }
 });
+
+test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode workers", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Live GitHub PR state reconciliation (PR mode):",
+    "idle `in_progress` and `ready_to_merge` workers when `delivery_mode=pr`",
+    "gh pr view --json",
+    "`state`, `isDraft`, `reviewDecision`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`",
+    "gh api graphql",
+    "unresolved `reviewThreads`",
+    "Wake the worker via `send_session_message` if CI is still running without an external gate, if CI failed, if new review comments or unresolved `reviewThreads` appeared, or if merge conflicts arose",
+    "`isDraft` is `false`, and no active release-hold linkage blocks it, advance to the merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer merge lock under `merge_policy=auto`)",
+    "When `state` is `MERGED`, reconcile the `project_queue` row to `done` and run the 3-part archive gate below to call `archive_session`",
+    "When `state` is `CLOSED`, reconcile to `cancelled` and archive under the 3-part gate when `git status` is clean and `HEAD` matches the closed PR's `headRefOid`",
+    "confirmed `cancelled` closed PR whose `headRefOid` matches the child's exact `HEAD` OID",
+    "Stay silent when an idle PR worker is legitimately waiting on an external maintainer workflow approval or review",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing live PR reconciliation guidance: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "idle `in_progress`/`ready_to_merge` PR-mode workers",
+    "gh pr view --json",
+    "`state`, `isDraft`, `reviewDecision`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`",
+    "gh api graphql",
+    "unresolved `reviewThreads`",
+    "wake via `send_session_message` if CI runs without an external gate, CI failed, new comments/threads arrived, or merge conflicts arose",
+    "advance non-draft, unheld green PRs to the merge gate (`ask_user` under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`)",
+    "reconcile `done` on `MERGED` or `cancelled` on `CLOSED` (archiving under the 3-part gate when clean `HEAD` matches `headRefOid`, else confirming via `ask_user`)",
+    "stay silent on clean external waits",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing live PR reconciliation guidance: ${phrase}`,
+    );
+  }
+});

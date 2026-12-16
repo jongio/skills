@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Queue
@@ -157,6 +157,20 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
        matches a merged PR) for unhanded-off commits or delivery-mode drift
        (such as open PRs in `local-main`) and recover errored/drifted workers.
+       For idle `in_progress` and `ready_to_merge` PR-mode workers on
+       completion wakeups and `manager_sweep`, inspect live GitHub PR state
+       read-only via `gh pr view --json` (`state`, `isDraft`, `reviewDecision`,
+       `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus `gh api
+       graphql` for unresolved `reviewThreads`: wake the worker via
+       `send_session_message` if CI is still running without an external gate,
+       CI failed, new review comments/threads appeared, or merge conflicts
+       arose; when checks, expected reviews, and approvals are green, `isDraft`
+       is `false`, and no active release-hold blocks it, advance to the merge
+       gate (`ask_user` under `merge_policy=ask` or single-writer merge lock
+       under `merge_policy=auto`); reconcile `done` on `MERGED` or `cancelled`
+       on `CLOSED` and archive under the 3-part gate when clean `HEAD` matches
+       `headRefOid` (confirming via `ask_user` if unpushed local commits
+       diverge); stay silent on clean external waits.
      - Outside `/queue` intake (on completion wakeups and `manager_sweep`),
        reconcile all unarchived coordinated children (from
        `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue`

@@ -20,7 +20,8 @@ and local multi-session workspaces.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups; opt-in 15-45m runs the canonical
   [manager-sweep.md](references/manager-sweep.md) checklist covering
-  overlap/velocity checks, `ready_to_merge` drain and release-hold verification
+  overlap/velocity checks, live GitHub PR state reconciliation for idle
+  PR-mode workers, `ready_to_merge` drain and release-hold verification
   with held/blocked counts, `done`/`cancelled` unarchived-child straggler and
   post-disposition audit cleanup, and flagging stale manual-only `queued` items
   out-of-band via `execution: "coordinator_subagent"` on Persistent Projects or

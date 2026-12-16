@@ -21,6 +21,28 @@ clean no-op sweeps when all four checks find nothing actionable.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
 
+- **Live GitHub PR state reconciliation (PR mode):** For idle `in_progress` and
+  `ready_to_merge` workers when `delivery_mode=pr`, inspect live PR state
+  read-only via `gh pr view --json` (`state`, `isDraft`, `reviewDecision`,
+  `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus `gh api graphql`
+  for unresolved `reviewThreads`:
+  - Wake the worker via `send_session_message` if CI is still running without
+    an external gate, if CI failed, if new review comments or unresolved
+    `reviewThreads` appeared, or if merge conflicts arose (`mergeStateStatus`
+    conflicting/dirty).
+  - When checks, expected reviews, and approvals are green, `isDraft` is
+    `false`, and no active release-hold linkage blocks it, advance to the merge
+    gate (`ask_user` under `merge_policy=ask` or per-repo single-writer merge
+    lock under `merge_policy=auto`).
+  - When `state` is `MERGED`, reconcile the `project_queue` row to `done` and
+    run the 3-part archive gate below to call `archive_session`. When `state`
+    is `CLOSED`, reconcile to `cancelled` and archive under the 3-part gate
+    when `git status` is clean and `HEAD` matches the closed PR's `headRefOid`
+    (zero unpushed local commits); if unpushed local commits diverge from
+    `headRefOid`, confirm via `ask_user` before archiving.
+  - Stay silent when an idle PR worker is legitimately waiting on an external
+    maintainer workflow approval or review with no new failures, comments,
+    conflicts, or state changes.
 - Drain eligible `ready_to_merge` branches through the per-repo single-writer
   merge lock, promote unblocked `blocked` rows to `queued` (preserving active
   release-hold `depends_on` edges), resume unblocked `owner_session_id`
@@ -57,7 +79,9 @@ clean no-op sweeps when all four checks find nothing actionable.
   1. `get_session` confirms `idle` (never archive a `busy` child).
   2. Clean `git status` plus either (`git rev-list --count <base>..HEAD == 0`
      and `git merge-base --is-ancestor`), a merged PR matching the child's
-     exact `HEAD` OID, or a zero-edit dispositioned audit/planning session with
+     exact `HEAD` OID, a confirmed `cancelled` closed PR whose `headRefOid`
+     matches the child's exact `HEAD` OID with zero unpushed local commits, or
+     a zero-edit dispositioned audit/planning session with
      `git rev-list --count <base>..HEAD == 0`.
   3. Zero open work or undispositioned findings remain, and zero pending
      inputs/questions or attached automations exist.
