@@ -177,11 +177,10 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        In `manager_sweep`, `architect` sweeps, or on-demand audits, inspect
        `reasoning_effort` drag, `context_tier` compaction, redundant
        post-rebase full suites, and queue/merge-lock/retry stalls (silent when
-       stalls (silent when healthy). Propose tuning via `ask_user` (never
-       mutate config silently) and write tuning updates atomically with
-       matching millisecond UTC `updated_at`/`changed_at` in
-       `velocity_tuning_history_json` (`project_config`) for before/after
-       speed measurement.
+       healthy). Propose tuning via `ask_user` (never mutate config silently)
+       and write tuning updates atomically with matching millisecond UTC
+       `updated_at`/`changed_at` in `velocity_tuning_history_json`
+       (`project_config`) for before/after speed measurement.
      - Never run `/queue` tasks inline on multi-session hosts; launch one
        worktree child per item (pass `workspace_type: "worktree"` explicitly,
        and when an `origin` remote exists fetch `origin/<default>` and
