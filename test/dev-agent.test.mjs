@@ -72,6 +72,8 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /hash-verified local `\.tools\/` caches/);
   assert.match(source, /Any GitHub\s+PR\/issue\/comment write still invokes `pr`/);
   assert.match(source, /single-quoted\s+`@'\.\.\.'@`/);
+  assert.match(source, /Check file line counts before `view_range`/);
+  assert.match(source, /required object schemas on external\/media tools/);
 });
 
 test("dev agent and its evals use ASCII punctuation and no workstation paths", () => {

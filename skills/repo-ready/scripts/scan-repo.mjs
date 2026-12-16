@@ -234,11 +234,78 @@ export function checkFile(dir, entry) {
 }
 
 /**
+ * Optional check for .gitattributes line-ending normalization rules so
+ * cross-platform Windows/WSL repositories catch CRLF churn early.
+ *
+ * @param {string} dir - Repository root directory.
+ * @returns {{ status: 'ok'|'incomplete'|'missing', hasTextAuto: boolean, hasShellLf: boolean, recommendation: string|null }}
+ */
+export function checkLineEndingNormalization(dir) {
+  const full = join(dir, '.gitattributes');
+  if (!existsSync(full)) {
+    return {
+      status: 'missing',
+      hasTextAuto: false,
+      hasShellLf: false,
+      recommendation:
+        'Add .gitattributes with `* text=auto` and explicit LF/CRLF rules (for example `*.sh text eol=lf`) to prevent cross-platform Windows/WSL CRLF churn.',
+    };
+  }
+
+  let content = '';
+  try {
+    content = readFileSync(full, 'utf-8');
+  } catch {
+    return {
+      status: 'incomplete',
+      hasTextAuto: false,
+      hasShellLf: false,
+      recommendation:
+        'Ensure .gitattributes is readable and includes `* text=auto` with explicit LF/CRLF rules to prevent cross-platform Windows/WSL CRLF churn.',
+    };
+  }
+
+  const parsedLines = content
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'))
+    .map(line => line.split(/\s+/));
+
+  const hasTextAuto = parsedLines.some(
+    ([pattern, ...attrs]) =>
+      pattern === '*' &&
+      attrs.some(
+        a => a === 'text' || a === 'text=auto' || a === 'eol=lf' || a === 'eol=crlf'
+      )
+  );
+  const hasShellLf = parsedLines.some(
+    ([pattern, ...attrs]) => pattern === '*.sh' && attrs.includes('eol=lf')
+  );
+
+  if (!hasTextAuto) {
+    return {
+      status: 'incomplete',
+      hasTextAuto,
+      hasShellLf,
+      recommendation:
+        'Add `* text=auto` (and explicit LF/CRLF rules such as `*.sh text eol=lf`) to .gitattributes to normalize line endings across Windows/WSL.',
+    };
+  }
+
+  return {
+    status: 'ok',
+    hasTextAuto,
+    hasShellLf,
+    recommendation: null,
+  };
+}
+
+/**
  * Scan a repository against the full file catalog.
  *
  * @param {string} dir - Repository root directory.
  * @param {{ audience?: string }} options - Filter by audience.
- * @returns {Array<{ id: string, tier: number, tierLabel: string, path: string, description: string, status: 'present'|'missing', foundPath?: string }>}
+ * @returns {Array<{ id: string, tier: number, tierLabel: string, path: string, description: string, status: 'present'|'missing', foundPath?: string, normalization?: object }>}
  */
 export function scanRepo(dir, options = {}) {
   const audience = options.audience || 'all';
@@ -255,7 +322,7 @@ export function scanRepo(dir, options = {}) {
     }
 
     const check = checkFile(dir, entry);
-    return {
+    const result = {
       id: entry.id,
       tier: entry.tier,
       tierLabel: entry.tierLabel,
@@ -265,6 +332,12 @@ export function scanRepo(dir, options = {}) {
       status: check.exists ? 'present' : 'missing',
       foundPath: check.foundPath,
     };
+
+    if (entry.id === 'gitattributes') {
+      result.normalization = checkLineEndingNormalization(dir);
+    }
+
+    return result;
   }).filter(Boolean);
 }
 
@@ -293,6 +366,14 @@ export function formatReport(results) {
       lines.push(`| ${icon} | \`${path}\` | ${r.description} |`);
     }
     lines.push('');
+  }
+
+  const gitattributes = results.find(r => r.id === 'gitattributes');
+  if (gitattributes?.normalization?.recommendation) {
+    lines.push(
+      `> **Line-ending normalization (optional):** ${gitattributes.normalization.recommendation}`,
+      ''
+    );
   }
 
   const present = results.filter(r => r.status === 'present').length;

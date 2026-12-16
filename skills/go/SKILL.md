@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
 ---
 
 # Go
@@ -148,6 +148,10 @@ stop and say which step and why.
    disjoint files inside this worktree (respecting host capacity and edit
    before build order), keeping unified verification, review, `ready`, and
    delivery in `go`.
+   Before staging, committing, or rebasing, run
+   `git diff --ignore-cr-at-eol --stat` and restore any untouched CRLF-only
+   files (`git checkout -- <file>`) so line-ending churn does not break pushes
+   or rebases.
    Run focused checks and finish the scoped Test Doctor assessment.
 4. **Review.** Check scope, regressions, duplication, call contracts, lifecycle
    symmetry, and fail-closed mutations. For external effects or single-use
