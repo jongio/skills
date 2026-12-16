@@ -799,10 +799,20 @@ function CadencesCard({ cadences, newAutomationDeepLink, onInspectSession }) {
   </section>`;
 }
 
-function ProjectSettingsCard({ settings }) {
+function ProjectSettingsCard({ settings, identity, hostSessionId, invoke }) {
+  const [runningSetup, setRunningSetup] = useState(false);
+  const [setupFeedback, setSetupFeedback] = useState("");
   const configured = Boolean(settings?.configured && settings?.values);
   const v = settings?.values || {};
   const routingEntries = Object.entries(v.modelRouting || {});
+  const targetSessionId =
+    identity?.ownershipMode === "coordinator" && identity?.coordinatorId
+      ? identity.coordinatorId
+      : hostSessionId || identity?.coordinatorId || null;
+  const targetLabel =
+    identity?.ownershipMode === "coordinator" && identity?.coordinatorId
+      ? (identity.coordinatorTitle || identity.coordinatorId)
+      : "this session";
   const cells = [
     { icon: "git-merge", label: "Delivery mode", value: v.deliveryMode || "Not set" },
     { icon: "git-pull-request", label: "Merge policy", value: v.mergePolicy || "Not set" },
@@ -814,14 +824,47 @@ function ProjectSettingsCard({ settings }) {
     { icon: "sliders-horizontal", label: "Worker mode", value: v.workerMode || "Not set" },
   ];
 
+  async function handleRerunSetup() {
+    if (runningSetup || !targetSessionId) return;
+    setRunningSetup(true);
+    setSetupFeedback("");
+    try {
+      await invoke("send_message", {
+        targetSessionId,
+        message: "Run /project-setup to review and update project settings.",
+        deliveryMode: "immediate",
+      });
+      setSetupFeedback(`Sent /project-setup to ${targetLabel}.`);
+    } catch (err) {
+      setSetupFeedback(err?.message || "Could not start /project-setup.");
+    } finally {
+      setRunningSetup(false);
+    }
+  }
+
   return html`<section class="ck-card ov-section-card" aria-labelledby="ov-settings-heading">
     <div class="ov-section-head">
       <div class="ov-section-title">
         <${Icon} name="settings" size=${16} />
         <h2 id="ov-settings-heading">Project settings</h2>
       </div>
-      <span class="ck-caption">read-only</span>
+      <div class="ov-section-actions">
+        ${targetSessionId ? html`
+          <button
+            type="button"
+            class="ck-btn ck-btn-sm"
+            disabled=${runningSetup}
+            onClick=${handleRerunSetup}
+            title=${`Run /project-setup in ${targetLabel}`}
+          >
+            <${Icon} name="sliders-horizontal" size=${12} />
+            ${runningSetup ? "Starting…" : configured ? "Rerun setup" : "Run setup"}
+          </button>
+        ` : html`<span class="ck-caption">read-only</span>`}
+      </div>
     </div>
+
+    ${setupFeedback && html`<p class="ck-caption inbox-feedback" role="status">${setupFeedback}</p>`}
 
     ${!configured ? html`
       <div class="ck-empty compact-empty">
@@ -975,6 +1018,7 @@ function VelocityCard({ velocity }) {
 
 export function OverviewWorkspace({
   fleet,
+  sessionId,
   invoke,
   onSelectScope,
   fetchingBuilds,
@@ -1067,7 +1111,12 @@ export function OverviewWorkspace({
           newAutomationDeepLink=${overview.newAutomationDeepLink}
           onInspectSession=${inspectSession}
         />
-        <${ProjectSettingsCard} settings=${overview.settings} />
+        <${ProjectSettingsCard}
+          settings=${overview.settings}
+          identity=${identity}
+          hostSessionId=${sessionId}
+          invoke=${invoke}
+        />
         <${VelocityCard} velocity=${overview.velocity} />
       </aside>
     </div>

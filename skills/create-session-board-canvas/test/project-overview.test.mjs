@@ -1089,10 +1089,12 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(popText, /Build overview/);
   assert.match(popText, /example-org\/core-app/);
   assert.match(popText, /Manager sweep/);
+  assert.match(popText, /Rerun setup/);
   assert.match(popText, /non-allowlisted key omitted/);
   assert.match(popText, /Cancelled items \(\s*1\s*\)/);
 
   assert.match(emptyText, /Project database locked\s*:\s*SQLITE_BUSY/);
+  assert.match(emptyText, /Run setup/);
   assert.match(emptyText, /No project_queue table found/);
   assert.match(emptyText, /No project_config found/);
   assert.match(emptyText, /No repositories attached/);

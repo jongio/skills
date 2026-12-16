@@ -601,6 +601,7 @@ function App({ state, invoke, connected }) {
 
     ${activeScope === "overview" ? html`<${OverviewWorkspace}
       fleet=${model.fleet}
+      sessionId=${model.sessionId}
       invoke=${invoke}
       onSelectScope=${selectScope}
       fetchingBuilds=${fetchingBuilds}
