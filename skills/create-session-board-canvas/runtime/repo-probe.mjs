@@ -11,7 +11,7 @@ const MAX_BUFFER_BYTES = 256 * 1024;
 const MAX_MANIFEST_BYTES = 16 * 1024;
 const MAX_CONCURRENCY = 4;
 
-const GIT_SAFE_FLAGS = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
+const GIT_SAFE_FLAGS = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
 
 async function defaultRunGit(cwd, args, { timeoutMs = DEFAULT_TIMEOUT_MS, signal } = {}) {
   const { stdout } = await execFileAsync("git", [...GIT_SAFE_FLAGS, ...args], {

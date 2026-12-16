@@ -357,10 +357,22 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     const localCommit = rawCommit && SAFE_COMMIT_RE.test(rawCommit) ? rawCommit : null;
     const { issueRef, issueUrl, issueDeepLink } = parseIssueRef(row.issue_ref);
     const rawDepArray = Array.isArray(row.depends_on) ? row.depends_on : parseJsonSafe(row.depends_on);
-    const dependsOn = parseStringList(row.depends_on, 24, 122);
-    if (Array.isArray(rawDepArray) && rawDepArray.filter((d) => cleanScalar(d, 122)).length > dependsOn.length) {
+    const distinctDeps = [];
+    const seenDeps = new Set();
+    if (Array.isArray(rawDepArray)) {
+      for (const rawDep of rawDepArray) {
+        const depId = String(rawDep ?? "").trim();
+        if (!depId) continue;
+        qualifyQueueId(depId);
+        if (seenDeps.has(depId)) continue;
+        seenDeps.add(depId);
+        distinctDeps.push(depId);
+      }
+    }
+    if (distinctDeps.length > 24) {
       depsTruncated = true;
     }
+    const dependsOn = distinctDeps.slice(0, 24);
 
     items.push({
       id,

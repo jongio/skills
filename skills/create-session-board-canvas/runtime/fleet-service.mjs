@@ -625,12 +625,12 @@ export function createFleetService({
   }
 
   async function refreshFleet() {
-    if (inFlightRefresh) {
+    while (inFlightRefresh) {
       if (!overviewActive || inFlightRefreshOverviewEpoch === overviewEpoch) {
         return inFlightRefresh;
       }
       // Overview became active under a newer generation while an older refresh was running;
-      // wait for the older refresh to settle, then run a fresh overview-scoped pass.
+      // wait for the older refresh to settle, then re-check coalescing before starting a new pass.
       await inFlightRefresh.catch(() => {});
       if (stopped || activeViewers.size === 0) return structuredClone(state);
     }

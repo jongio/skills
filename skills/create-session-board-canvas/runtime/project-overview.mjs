@@ -157,13 +157,22 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQ
     trackByQueueItemId.set(item.id, track);
     if (item.targetRepo) track.repos.add(item.targetRepo);
 
-    // Include direct upstream depends_on items explicitly linked to this coordinated release item
-    for (const depId of item.dependsOn || []) {
+    // Traverse the transitive depends_on closure with a visited set so indirect blockers enter the release track.
+    const depQueue = [...(item.dependsOn || [])];
+    const visitedDeps = new Set([item.id]);
+    while (depQueue.length > 0) {
+      const depId = depQueue.shift();
+      if (!depId || visitedDeps.has(depId)) continue;
+      visitedDeps.add(depId);
       const dep = queueById.get(depId);
-      if (dep && !track.queueItems.has(dep.id)) {
+      if (!dep) continue;
+      if (!track.queueItems.has(dep.id)) {
         track.queueItems.set(dep.id, { ...dep, viaDependency: true });
         trackByQueueItemId.set(dep.id, track);
         if (dep.targetRepo) track.repos.add(dep.targetRepo);
+      }
+      for (const nextDep of dep.dependsOn || []) {
+        if (!visitedDeps.has(nextDep)) depQueue.push(nextDep);
       }
     }
   }
@@ -185,7 +194,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQ
       awaitingOperator: Boolean(session.awaitingOperator),
       operatorAttentionMessage: session.operatorAttentionMessage || null,
       taskProgress: session.taskProgress || { done: 0, total: 0, percent: null, truncated: false },
-      prs: prs.slice(0, 3).map((pr) => ({
+      prs: prs.map((pr) => ({
         url: pr.url,
         reference: pr.reference,
         state: pr.state,
@@ -278,11 +287,13 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQ
       );
 
       const queueBacked = allQ.length > 0;
-      const queueEvidenceTrusted = !queueBacked || ownerQueueVerified;
+      const anyUnknownQueueStatus = activeQ.some((q) => q.status === "unknown");
+      const anyMissingPrereq = activeQ.some((q) => (q.dependsOn || []).some((depId) => !queueById.has(depId)));
+      const queueEvidenceTrusted = !queueBacked || (ownerQueueVerified && !anyUnknownQueueStatus && !anyMissingPrereq);
 
       const anyBlockedQueue = activeQ.some((q) => q.status === "blocked");
       const anyWaitingSession = childSessions.some((s) => s.awaitingOperator);
-      const anyFailingCi = childSessions.some((s) => s.prs.some((pr) => pr.ciStatus === "failed"));
+      const anyFailingCi = childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN" && pr.ciStatus === "failed"));
       const anyBusySession = childSessions.some((s) => s.activity === "busy");
       const anyIncompleteSession = childSessions.some(
         (s) => s.taskProgress.truncated || (s.taskProgress.total > 0 && s.taskProgress.done < s.taskProgress.total),
@@ -362,7 +373,7 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQ
           issueUrl: q.issueUrl,
           viaDependency: Boolean(q.viaDependency),
         })),
-        sessions: childSessions,
+        sessions: childSessions.map((s) => ({ ...s, prs: s.prs.slice(0, 3) })),
       };
     })
     .sort((a, b) => {
@@ -423,7 +434,7 @@ function normalizeRecentRuns(item) {
           ? [item.last_run]
           : [];
   return raw.slice(-5).map((run) => ({
-    outcome: normalizeAutomationOutcome(run?.status || run?.conclusion || run?.outcome || run),
+    outcome: normalizeAutomationOutcome(run?.conclusion || run?.outcome || run?.status || run),
     at: run?.completed_at || run?.started_at || run?.updated_at || run?.at || null,
   }));
 }
@@ -825,7 +836,7 @@ export function buildProjectOverview({
   const reconciledPrsByRepo = new Map();
   for (const s of sessions) {
     for (const pr of s.prs || []) {
-      if (!pr?.url || pr.state !== "OPEN") continue;
+      if (!pr?.url) continue;
       const prRepo = prRepoFromUrl(pr.url) || (s.repo && isRepoFullName(s.repo) ? s.repo : null);
       if (!prRepo) continue;
       let repoMap = reconciledPrsByRepo.get(prRepo);
@@ -843,10 +854,16 @@ export function buildProjectOverview({
       if (nextMs > prevMs) {
         repoMap.set(pr.url, pr);
       } else if (nextMs === prevMs) {
-        const headsConflict = Boolean(prev.headRefOid && pr.headRefOid && prev.headRefOid !== pr.headRefOid);
-        const statusConflict = prev.ciStatus !== pr.ciStatus;
-        if (headsConflict || statusConflict) {
-          repoMap.set(pr.url, { ...prev, ciStatus: "unknown" });
+        const nextTerminal = pr.state === "MERGED" || pr.state === "CLOSED";
+        const prevTerminal = prev.state === "MERGED" || prev.state === "CLOSED";
+        if (nextTerminal && !prevTerminal) {
+          repoMap.set(pr.url, pr);
+        } else if (!prevTerminal) {
+          const headsConflict = Boolean(prev.headRefOid && pr.headRefOid && prev.headRefOid !== pr.headRefOid);
+          const statusConflict = prev.ciStatus !== pr.ciStatus;
+          if (headsConflict || statusConflict) {
+            repoMap.set(pr.url, { ...prev, ciStatus: "unknown" });
+          }
         }
       }
     }
@@ -855,7 +872,7 @@ export function buildProjectOverview({
   const repos = repoTargets.map((target) => {
     const repoSessions = sessions.filter((s) => s.repo && target.repo && s.repo === target.repo);
     const openPrs = target.repo && reconciledPrsByRepo.has(target.repo)
-      ? [...reconciledPrsByRepo.get(target.repo).values()]
+      ? [...reconciledPrsByRepo.get(target.repo).values()].filter((pr) => pr.state === "OPEN")
       : [];
     for (const pr of openPrs) {
       openPrCount += 1;
