@@ -1682,6 +1682,17 @@ function normalizeSessionEntry(raw) {
   const archived = Boolean(
     raw.archived || raw.archived_at || raw.archivedAt || activity === "archived" || activity === "closed",
   );
+  const hasPendingInput = Boolean(
+    awaitingInputs.length > 0 ||
+      activity === "waiting" ||
+      activity === "attention" ||
+      raw.awaiting_user_input ||
+      raw.awaitingUserInput ||
+      raw.awaiting_plan_approval ||
+      raw.awaitingPlanApproval ||
+      raw.pending_plan ||
+      raw.pendingPlan,
+  );
   return {
     id,
     name: String(raw.name ?? raw.title ?? "").trim(),
@@ -1689,7 +1700,7 @@ function normalizeSessionEntry(raw) {
     activity,
     archived,
     awaitingInputs,
-    hasPendingInput: awaitingInputs.length > 0 || activity === "waiting",
+    hasPendingInput,
     hasError: Boolean(lastError) || activity === "error" || activity === "failed",
     lastError: lastError ? String(lastError.message || lastError.type || lastError).slice(0, 160) : null,
   };
@@ -2094,9 +2105,12 @@ function computeRecoveryPlan(state, options = {}) {
     }
   }
 
-  // Surface any live child awaiting_input not yet recorded in project_decisions
-  // and hold queue items owned by any waiting child before scheduling merges or promotions.
-  const waitingSessionIds = new Set(liveInputs.map((i) => i.sessionId).filter(Boolean));
+  // Hold queue items owned by any live session awaiting user input or plan approval
+  // (including status-only waiting/attention signals without detailed awaiting_input objects).
+  const waitingSessionIds = new Set([
+    ...liveInputs.map((i) => i.sessionId).filter(Boolean),
+    ...activeLiveSessions.filter((s) => s.hasPendingInput).map((s) => s.id),
+  ]);
   for (const item of activeItems) {
     const ownerId = String(item.owner_session_id ?? "").trim();
     if (ownerId && waitingSessionIds.has(ownerId)) {
@@ -2278,9 +2292,19 @@ function computeRecoveryPlan(state, options = {}) {
   const skippedDuplicates = [];
   const heldBySurfaceOverlap = [];
 
-  const candidateReady = activeItems.filter(
+  // Evaluate eligible idle-owner resumes BEFORE fresh unowned dispatches (preserving priority/FIFO within each group).
+  const isEligibleIdleResume = (item) => {
+    const oid = String(item.owner_session_id ?? "").trim();
+    const sess = oid ? sessionMap.get(oid) : null;
+    return Boolean(sess && !sess.archived && sess.activity === "idle" && !sess.hasPendingInput && !sess.hasError);
+  };
+  const allReady = activeItems.filter(
     (item) => item.status === "queued" || promotedIds.has(item.id),
   );
+  const candidateReady = [
+    ...allReady.filter(isEligibleIdleResume),
+    ...allReady.filter((item) => !isEligibleIdleResume(item)),
+  ];
 
   for (const item of candidateReady) {
     const depCheck = item.depends_on_malformed ? { ok: false, value: [] } : parseJsonArrayStrict(item.depends_on);
@@ -2372,7 +2396,10 @@ function computeRecoveryPlan(state, options = {}) {
         continue;
       }
       if (isAuditLikeText(s.name) !== itemIsAudit) continue;
-      const score = topicSimilarity(s.name, `${item.title} ${item.description}`);
+      const score = Math.max(
+        topicSimilarity(s.name, item.title),
+        topicSimilarity(s.name, `${item.title} ${item.description}`),
+      );
       if (score >= 0.5 && score > bestScore) {
         bestScore = score;
         matchingLive = s;
