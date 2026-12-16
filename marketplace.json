@@ -161,14 +161,14 @@
     {
       "name": "secops-doctor",
       "source": "./skills/secops-doctor",
-      "description": "Audit repository and application security across OWASP/STRIDE, secrets, workflows, containers, and Cloudflare with Public Repo Stealth Mode.",
-      "version": "1.0.0"
+      "description": "Defensive source-code, configuration, and architecture security audits across auth/BOLA, IAP/webhooks/TOCTOU, serverless/actor concurrency, native FFI, containers, Cloudflare, and CI/CD with Public Repo Stealth Mode.",
+      "version": "1.1.0"
     },
     {
       "name": "release-doctor",
       "source": "./skills/release-doctor",
       "description": "Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "diff",
@@ -180,7 +180,7 @@
       "name": "ready",
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
-      "version": "1.1.0"
+      "version": "1.1.1"
     },
     {
       "name": "gut-check",

@@ -49,7 +49,7 @@ installed individually or all at once as one plugin.
 | [`create-session-board-canvas`](skills/create-session-board-canvas/) | Show a live session progress board with canonical tasks, blockers, and primary/subagent updates. |
 | [`repo-maintain`](skills/repo-maintain/) | Run an end-to-end repository maintenance pass across governance, dependencies, security, refactoring, coverage, docs, skills, and evals on a single rolling branch. |
 | [`eval-doctor`](skills/eval-doctor/) | Audit, author, and harden AI skill and prompt evaluations with Vally, github/evals, deterministic graders, and safe github/evals-action CI workflows. |
-| [`secops-doctor`](skills/secops-doctor/) | Audit repository and application security across OWASP/STRIDE, secrets, workflows, containers, and Cloudflare with Public Repo Stealth Mode. |
+| [`secops-doctor`](skills/secops-doctor/) | Defensive source-code, configuration, and architecture security audits across auth/BOLA, IAP/webhooks/TOCTOU, serverless/actor concurrency, native FFI, containers, Cloudflare, and CI/CD with Public Repo Stealth Mode. |
 | [`release-doctor`](skills/release-doctor/) | Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release. |
 | [`diff`](skills/diff/) | Open a GitHub-style side-by-side diff viewer in a Copilot App canvas or local browser with inline review comments and structured review triage. |
 | [`ready`](skills/ready/) | Check whether a change is ready to commit or submit for review, with evidence for each required check. |

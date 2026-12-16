@@ -29,4 +29,5 @@ test("release-doctor checks unreleased commits, semver classification, cross-man
   assert.match(skill, /CHANGELOG\.md/);
   assert.match(skill, /check-runs/);
   assert.match(skill, /\.github\/maintain\.json/);
+  assert.match(skill, /Audit release and publish scripts for pinned HTTPS endpoints, disabled credentialed redirects, and stdin\/env secret handling/);
 });

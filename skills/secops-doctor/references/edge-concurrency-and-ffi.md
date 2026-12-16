@@ -1,0 +1,21 @@
+# Serverless Edge, Actor Concurrency, Anti-Cheat & Native FFI Checks
+
+Load this checklist when auditing Cloudflare Workers/Pages, serverless APIs, WebSockets, Durable Objects or stateful actors, shared feeds/lobbies, authoritative game/domain logic, or native C/C++/WASM/JNI/Swift FFI boundaries.
+
+## 1. Serverless Edge, Cloudflare Workers & Web Security
+
+- **Cloudflare config & web headers (`wrangler.toml` / `wrangler.jsonc`):** Keep secrets in encrypted Worker secrets or secret bindings, never in plaintext `[vars]`. Reject wildcard `Access-Control-Allow-Origin: *` paired with `Access-Control-Allow-Credentials: true` and validate an exact origin allowlist. Enforce `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, CSRF protections on cookie-authenticated mutations, safe XSS output encoding, and Turnstile or rate limits on public mutation endpoints.
+- **Rate-limit key construction:** Audit every rate-limiter key builder across authenticated and unauthenticated routes. Flag unauthenticated or pre-auth paths that drop client IP (or trusted edge IP) from the key whenever a caller-supplied string (header, query parameter, handle, email, or token prefix) matches a subject-scoped key pattern, which allows callers to bypass limits by rotating that string.
+- **Parameterized SQL & SSRF redirect guards:** Verify all SQL and D1 queries bind untrusted values as parameters (never interpolate request input into SQL fragments, table/column names, or `IN (...)` clauses). On outbound `fetch()` calls driven by user-influenced URLs, validate scheme (`https:`) and host allowlist, block metadata (`169.254.169.254`), RFC 1918, loopback, link-local, and IPv6 loopback/ULA/link-local/IPv4-mapped ranges (`::1`, `fc00::/7`, `fe80::/10`, `::ffff:127.0.0.1`, `::ffff:169.254.169.254`), pass `redirect: "error"` (or re-validate every redirect target hop), and pin the connection to the validated IP (or route through a safe egress proxy) so DNS rebinding cannot switch destinations between lookup and connect.
+- **Global `ORDER BY ... LIMIT N` eviction & shared-resource caps:** Flag shared lobbies, feeds, invites, or leaderboards backed by global `ORDER BY ... LIMIT N` queries when authenticated or guest users can insert unbounded rows without per-owner caps, TTLs, or input validation, allowing low-cost eviction of legitimate entries.
+
+## 2. Stateful Actors & WebSocket Concurrency
+
+- **Read-`await`-write races (Durable Objects / actors):** Inspect handlers that load in-memory or storage state, yield across non-storage `await` points (`fetch`, RPC calls, `crypto.subtle`, timers), and write state back. Require an explicit in-actor serialization mutex (`blockConcurrencyWhile` or a per-actor promise queue) or optimistic version/CAS checks before persisting updates.
+- **WebSocket authorization & framing:** Verify authentication and room/tenant membership both at upgrade time and on every state-mutating message. Enforce message-size limits, per-connection rate caps, and room-scoped broadcast isolation.
+
+## 3. Authoritative Game/Domain Anti-Cheat & Native FFI Memory Safety
+
+- **Server-authoritative validation & hidden-state secrecy:** Validate moves, scores, timers, cooldowns, and inventory or economy changes on the server rather than trusting client-computed outcomes. Inspect API responses, snapshots, and WebSocket broadcasts to confirm hidden state (unrevealed decks, opponent hands, fog-of-war positions, answer keys) is stripped before the reveal event.
+- **RNG predictability:** Require CSPRNG (`crypto.getRandomValues` or OS CSPRNG) with server-owned seeds for shuffles, match tokens, loot rolls, and nonces. Flag `Math.random()`, timestamp seeds, and client-supplied seeds on security- or fairness-sensitive paths.
+- **Native FFI memory safety (C/C++/WASM/JNI/Swift):** Audit every FFI entry point that receives buffers, slices, strings, lengths, offsets, or opaque handles. Verify explicit bounds checks against actual buffer length, overflow-safe arithmetic before allocation or indexing (`offset + count * stride` checked for wraparound), NUL-termination assumptions, WASM linear-memory slice bounds, and ownership/lifetime safety across async callbacks.

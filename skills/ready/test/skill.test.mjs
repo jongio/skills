@@ -80,6 +80,8 @@ test("safety check screens public or unknown-visibility changes for private repo
   assert.match(skill, /In public or unknown-visibility repos \(fail closed\)/);
   assert.match(skill, /private repo references, internal URLs or personal home paths/);
   assert.match(skill, /Flag secrets or private data by location and kind, never value/);
+  assert.match(skill, /auth\/tenant isolation, IAP\/webhook\/quota state transitions, stateful actor concurrency, or native FFI boundaries/);
+  assert.match(skill, /secops-doctor audit/);
 });
 
 test("design checklist, quality guide, and second look cover architecture, reuse, and experiment hygiene", async () => {

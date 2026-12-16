@@ -11,6 +11,7 @@ const requireFrom = existsSync(new URL("../node_modules/@microsoft/vally/package
   ? localPkg
   : sharedPkg;
 const require = createRequire(requireFrom);
+const yaml = require("yaml");
 const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(
   pathToFileURL(require.resolve("@microsoft/vally")).href
 );
@@ -20,6 +21,8 @@ const expected = [
   "public-visibility-neutral-framing",
   "cloudflare-edge-and-container-config",
   "workflow-and-boundary-remediation",
+  "auth-iap-and-toctou-audit",
+  "edge-actor-and-ffi-audit",
 ];
 const spec = (await readFile(new URL("eval.yaml", root), "utf8")).replace(/\r\n/g, "\n");
 
@@ -69,18 +72,19 @@ test("every synthetic secops-doctor scenario has a staged fixture, mandatory CI 
   }
 });
 
-test("all declared graders remain must_pass without deprecated scoring blocks", () => {
+test("all declared graders remain must_pass without deprecated scoring blocks or YAML aliases", () => {
   assert.match(spec, /runs: 1/);
   assert.match(spec, /timeout: 5m/);
   assert.match(spec, /Offline synthetic/);
   assert.doesNotMatch(spec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
   assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
+  const document = yaml.parseDocument(spec, { maxAliasCount: 0 });
+  assert.deepEqual(document.errors, [], "eval.yaml must parse with YAML alias resolution disabled");
+  assert.equal(document.toJS({ maxAliasCount: 0 }).stimuli.length, expected.length);
 });
 
-test("offline tool-calls guard blocks direct GitHub MCP and shell calls while allowing local file reads", async () => {
+test("offline tool-calls guard blocks direct GitHub MCP, shell, and file-writing calls while allowing local reads", async () => {
   const loaded = await loadEvalSpec(fileURLToPath(new URL("eval.yaml", root)));
-  const toolGrader = loaded.stimuli[0].graders.find((g) => g.type === "tool-calls");
-  assert.ok(toolGrader, "expected a tool-calls guard");
 
   const makeTrajectory = (toolName) => {
     const events = [
@@ -101,16 +105,34 @@ test("offline tool-calls guard blocks direct GitHub MCP and shell calls while al
     };
   };
 
-  for (const blockedTool of [
-    "github-mcp-server-get_file_contents",
-    "github-mcp-server-actions_get",
-    "powershell",
-    "create_pull_request",
-  ]) {
-    const res = await gradeTrajectory(makeTrajectory(blockedTool), [toolGrader]);
-    assert.equal(res.passed, false, `${blockedTool} must fail the offline tool-calls guard`);
-  }
+  for (const stimulus of loaded.stimuli) {
+    const toolGrader = stimulus.graders.find((g) => g.type === "tool-calls");
+    assert.ok(toolGrader, `${stimulus.name}: expected a tool-calls guard`);
 
-  const allowedRes = await gradeTrajectory(makeTrajectory("view"), [toolGrader]);
-  assert.equal(allowedRes.passed, true, "local view tool must be permitted");
+    for (const blockedTool of [
+      "github-mcp-server-get_file_contents",
+      "github-mcp-server-actions_get",
+      "powershell",
+      "create_pull_request",
+      "create",
+      "create_file",
+      "edit",
+      "edit_file",
+      "write_file",
+      "apply_patch",
+      "delete_file",
+    ]) {
+      const res = await gradeTrajectory(makeTrajectory(blockedTool), [toolGrader]);
+      assert.equal(
+        res.passed,
+        false,
+        `${stimulus.name}: ${blockedTool} must fail the offline tool-calls guard even with an empty diff`,
+      );
+    }
+
+    for (const allowedTool of ["view", "grep", "glob"]) {
+      const allowedRes = await gradeTrajectory(makeTrajectory(allowedTool), [toolGrader]);
+      assert.equal(allowedRes.passed, true, `${stimulus.name}: local ${allowedTool} tool must be permitted`);
+    }
+  }
 });
