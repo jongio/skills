@@ -95,6 +95,10 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "even in `autopilot`",
     "git worktree prune",
     '--reason "not planned"',
+    "including read-only research, audit, and triage sessions",
+    "never blocks a single-owner coordinator on `relay_session_input`",
+    "Never call `create_session` to spawn an uncoordinated grandchild worktree",
+    "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
   }

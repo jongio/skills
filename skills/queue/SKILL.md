@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Queue
@@ -118,18 +118,21 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      backlog down to zero: promote `blocked` rows whose `depends_on` are all
      `done`/`cancelled` to `queued` (dropping speculative same-repo holds while
      keeping concrete file, contract, and active outage/upstream holds),
-     immediately retry/recover errored workers, keep the single-writer merge
-     pipeline moving across `ready_to_merge` branches, resume any parked
-     `owner_session_id` whose upstream merged, and immediately launch/drain
-     ready non-overlapping `queued` items up to `max_parallel_workers` (when
-     `auto`, check host CPU/RAM/disk health before each launch and keep scaling
-     non-overlapping workers while the machine stays healthy; honor inline
-     updates like `"set max_parallel_workers to auto"` or `"bump workers to 8"`
-     by updating `project_config` in place and draining immediately; order by
-     priority, then oldest-first FIFO so earlier user feedback is never
-     starved; when `project_queue` runs low, proactively pull or propose ready
-     items from discovered structured repo backlogs or triaged issues) unless
-     the user asked to defer or requested a scenario-only preview:
+     inspect idle non-archived worktrees for unhanded-off commits or
+     delivery-mode drift (such as open PRs in a `local-main` project) and
+     immediately retry/recover errored or drifted workers, keep the
+     single-writer merge pipeline moving across `ready_to_merge` branches,
+     resume any parked `owner_session_id` whose upstream merged, and
+     immediately launch/drain ready non-overlapping `queued` items up to
+     `max_parallel_workers` (when `auto`, check host CPU/RAM/disk health before
+     each launch and keep scaling non-overlapping workers while the machine
+     stays healthy; honor inline updates like `"set max_parallel_workers to
+     auto"` or `"bump workers to 8"` by updating `project_config` in place and
+     draining immediately; order by priority, then oldest-first FIFO so earlier
+     user feedback is never starved; when `project_queue` runs low, proactively
+     pull or propose ready items from discovered structured repo backlogs or
+     triaged issues) unless the user asked to defer or requested a
+     scenario-only preview:
      - In Copilot: read `project_config` before spawning and call
        `create_session` with `kickoff.agent` from `worker_agent`
        (`"jongio-skills:dev"` default for code work) whenever `create_session`
@@ -152,13 +155,16 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        is verified merged to `<default>` with clean `git status`, remove the
        worktree, run `git worktree prune`, and delete its merged local branch.
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
-       when selected), `local_push_policy`, `issue_tracking` and any linked
-       `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, and any
-       user-confirmed `accepted_unverified_ui_platforms_json` from
-       `project_config` in every
-       worker kickoff (so workers disclose host-unavailable UI platforms
-       honestly after compile/unit checks without stalling on repeat `ask_user`
-       prompts). When `issue_tracking` is `auto` (globally or for the item's
+       when selected), `merge_policy`, `local_push_policy`, `issue_tracking`
+       and any linked `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`,
+       any user-confirmed `accepted_unverified_ui_platforms_json`, and the
+       no-grandchild-spawn / coordinator-gated merge handoff rule from
+       `project_config` in **every worker kickoff - including read-only
+       research, audit, and triage sessions** (so workers disclose
+       host-unavailable UI platforms honestly without repeat `ask_user` prompts
+       and preserve Project delivery and handoff rules if the user approves
+       implementation directly inside that child). When `issue_tracking` is
+       `auto` (globally or for the item's
        `target_repo` in `issue_tracking_repos_json`) on live intake (never on
        scenario-only previews), search existing open issues in `target_repo`
        first to deduplicate and reuse any matching issue, otherwise create one
@@ -189,17 +195,24 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `description`, and full findings, options, and recommendations in
        `ask_user.message` (never setting `default` on a text field to a passive
        bail-out that the UI labels `(Recommended)`) so the pinned prompt card
-       is immediately clear on its own and the coordinator can relay via
-       `relay_session_input` without scraping logs (fix clear
+       is immediately clear on its own without scraping logs (fix clear
        in-scope review bugs on already-approved tasks directly instead of
        stopping to ask, and during batch merges either fix localized confirmed
        defects directly or drop the faulty branch back to its worker without
        pausing on `ask_user`). The coordinator resolves internal operational
-       routing prompts directly via `answer_session_input` and immediately
-       surfaces genuine user, product, UX, or scope questions via `ask_user`
-       (or `relay_session_input`).
-   - **Child session:** Never spawn an uncoordinated side worktree or violate
-     explicit do-not-edit/approval boundaries. When you discover a missing
+       routing prompts directly via `answer_session_input`, drains ready merges
+       and queue launches before any blocking `ask_user` or
+       `relay_session_input`, and never blocks a single-owner coordinator on
+       `relay_session_input` (post a concise notice with the child's session
+       link so merges and sweeps keep draining; use `relay_session_input` only
+       in Persistent Projects when no active merge locks or `ready_to_merge`
+       items are waiting).
+   - **Child session:** Never call `create_session` to spawn an uncoordinated
+     grandchild worktree or violate explicit do-not-edit/approval boundaries.
+     If the user approves implementation directly inside a coordinated
+     research, audit, or triage session, preserve the Project's confirmed
+     `delivery_mode` and coordinator-gated pre-merge handoff instead of
+     opening standalone PRs or merging directly. When you discover a missing
      prerequisite in another attached Project repo within approved scope, do
      not ask the user to manage repo routing: send a concise `QUEUE-ADD:`
      handoff via `send_session_message` to the coordinating Project primary

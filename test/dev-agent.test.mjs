@@ -64,6 +64,8 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /hypothetical-case scaffolding/);
   assert.match(source, /On base advances/i);
   assert.match(source, /Cross-repo prerequisites/i);
+  assert.match(source, /`delivery_mode`\/handoff/);
+  assert.match(source, /never call `create_session` for uncoordinated grandchild/);
   assert.match(source, /even in `autopilot`/);
   assert.match(source, /reuse `project_config` \/\s+Project Memory/);
   assert.match(source, /URL-aware confidentiality checks/);
