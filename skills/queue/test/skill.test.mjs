@@ -99,6 +99,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "never blocks a single-owner coordinator on `relay_session_input`",
     "no independent in-flight workers, active merge locks, `ready_to_merge` items, or autonomous sweeps need service",
     "Never call `create_session` to spawn an uncoordinated grandchild worktree",
+    "Launch repo-scoped audits, investigations, and \"audit X\" tasks",
     "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

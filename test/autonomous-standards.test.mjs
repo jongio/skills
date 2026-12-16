@@ -35,7 +35,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /keep\s+audits\/plans with findings open/);
   assert.match(rule, /no open work\/questions\/schedules/);
   assert.match(rule, /omit on scheduled\s+`architect`;\s+require `send_session_message` for findings\/errors/);
-  assert.match(rule, /`delivery_mode`\/handoff\s+rules on all kickoffs/);
+  assert.match(rule, /`delivery_mode`\/handoff on all kickoffs; repo audits use worktrees, not\s+chats/);
   assert.match(rule, /never\s+block\s+on\s+`relay_session_input` in single-owner coordinators or while workers\/sweeps\s+run/);
 });
 

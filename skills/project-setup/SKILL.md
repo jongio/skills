@@ -64,9 +64,11 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      `ask` (call `ask_user` on `ready_to_merge`; note open `ask_user` blocks
      notifications, so prefer `auto` for unattended multi-worker projects) or
      `auto` (explicit opt-in once all gates pass). `release_freeze` defaults to
-     `auto` (freeze lower-priority hardening/docs merges and heavy CI launches
-     while a `P0` release item is active, or set `on`/`off`) so `<default>` and
-     shared runners stay clear until the release ships.
+     `auto` (freeze lower-priority merges to `<default>` and heavy CI launches
+     while a `P0` release item is active, or set `on`/`off`, while still
+     allowing isolated `worktree` audits and branches to prepare verified
+     pre-merge handoffs) so `<default>` and shared runners stay clear until the
+     release ships.
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
      `worker_agent` (`"jongio-skills:dev"` in Copilot) in `project_config` and
@@ -193,11 +195,16 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        record upstream -> downstream `depends_on`, and verify the integrated
        cross-repo outcome before marking downstream `done`.
      - Keep branches small (fresh child after a committed deliverable or >2
-       follow-ups). For read-only audits on the same topic, reuse the existing
-       audit session instead of spawning a second similarly named audit session
-       (or fold fixes into the implementation worker); when switching session
-       types, use a distinct scope name and archive the zero-edit inventory
-       once consolidated. Pre-check merges with `git -C <main_repo_path>
+       follow-ups). **Launch repo-scoped audits and investigations in an
+       isolated `worktree` (`workspace_type: "worktree"`, never
+       `session_kind: "chat"`)** with a read-only-first phase gate so user
+       approval ("fix all") implements directly in that same worktree instead
+       of bouncing back to spawn a 3rd session; reserve `session_kind: "chat"`
+       for non-code work that never edits repo files (scheduled `architect`
+       sweeps or cross-repo strategy/policy chats). On the same topic, reuse
+       the existing audit session instead of spawning a second similarly named
+       audit session (or fold fixes into the implementation worker). Pre-check
+       merges with `git -C <main_repo_path>
        merge-tree --write-tree`. Enforce single-writer serialization per repo
        by **reusing the existing worker session** for single-branch merges:
        in `pr` mode resume its head-pinned merge (`gh pr merge

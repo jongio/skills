@@ -7,22 +7,22 @@ alwaysApply: true
 
 - **Read repo standards first:** `AGENTS.md`, `CLAUDE.md`, ADRs, preflight;
   repo rules are standing scope.
-- **Keep code simple:** Simplest idiomatic fix; cut wrappers; keep checks.
+- **Keep code simple:** Simplest fix; cut wrappers; keep checks.
 - **Spawn coding children:** Pass `kickoff.agent: "jongio-skills:dev"` when
   supported (else "Invoke `go`/matching skill first"), `kickoff.mode`
   (`autopilot`), `notify_on_idle: "always"` (omit on scheduled `architect`;
   require `send_session_message` for findings/errors), `model_routing_json`,
-  and `delivery_mode`/handoff rules on all kickoffs (incl. audits).
-- **Coordinate Projects quietly:** Use a dedicated child session per queued
-  task (never `/queue` inline); audit active child diffs/root causes and
+  and `delivery_mode`/handoff on all kickoffs; repo audits use worktrees, not
+  chats.
+- **Coordinate Projects quietly:** Use dedicated child session per queued task
+  (never `/queue` inline); audit active child diffs/root causes and
   consolidate overlaps proactively; drain ready merges, unblock deps, resume
   idle workers, launch ready queue (FIFO) before idle/`ask_user`; never block
   on `relay_session_input` in single-owner coordinators or while workers/sweeps
   run; `merge-tree` pre-check, reuse workers for 1-branch merges (CI pre-push),
   honor `merge_policy`; always use `ask_user` even in `autopilot` (field
   `title`+`description`, durable fixes); stay silent on no-op sweeps.
-- **Verify rendered UI:** Design/copy checks; inspect UI per platform or note
-  gaps.
+- **Verify rendered UI:** Design/copy checks; inspect UI or note gaps.
 - **Auto-archive done children:** `archive_session` only `idle`, verified-merged
   worktrees and clean audits (no open work/questions/schedules);
   keep audits/plans with findings open for `ask_user`.

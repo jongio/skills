@@ -83,9 +83,16 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      Conversely, for read-only audits or investigations on the same topic,
      reuse the active audit session (or fold concrete fixes directly into the
      implementation worker) instead of spawning a second overlapping audit
-     session. Automatically mark superseded release queue items (such as Build
-     N once Build N+1 replaces it) as `cancelled` after confirming zero
-     uncommitted work remains.
+     session. **Launch repo-scoped audits, investigations, and "audit X" tasks
+     that may lead to code changes in an isolated `worktree`
+     (`workspace_type: "worktree"`, never `session_kind: "chat"`)** with a
+     read-only-first phase gate so user approval ("fix all") executes directly
+     in that same worktree without bouncing back to spawn a 3rd session;
+     reserve `session_kind: "chat"` strictly for non-code work (scheduled
+     `architect` sweeps or cross-repo strategy/policy chats). Automatically
+     mark superseded release queue items (such as Build N once Build N+1
+     replaces it) as `cancelled` after confirming zero uncommitted work
+     remains.
    - **Blocking defects vs. pre-existing hardening:** Separate blocking defects
      (breaks the goal, risks data loss, or introduces a vulnerability in
      touched code) from pre-existing environment/infrastructure hardening;
@@ -93,9 +100,10 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      targeted bug fix on provisioning new hosts, VMs, or accounts.
    - **Release-freeze discipline:** Respect `release_freeze` in `project_config`
      (`on`, or automatic freeze while a `P0` release item is active): hold
-     merges and heavy CI launches for lower-priority hardening or docs items
-     behind the active release cut until the release ships, keeping `<default>`
-     and shared runners clear.
+     merges to `<default>` and heavy CI launches for lower-priority hardening or
+     docs items behind the active release cut until the release ships, keeping
+     `<default>` and shared runners clear (isolated `worktree` sessions may
+     still audit and prepare verified branches stopped at pre-merge handoff).
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for
