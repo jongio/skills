@@ -122,7 +122,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        matching workflow skill first (`go` with confirmed `delivery_mode` for
        implementation, or `test-doctor` / `secops-doctor` for specialist
        audits) so quality gates still run consistently.
-     - In Codex/other hosts: dedicated worktree thread/subagent (`git worktree`).
+     - In Codex/other hosts: resolve each item's `target_repo` checkout from
+       `project_config.repos_json` (or `code_root`) and launch a dedicated
+       worktree thread/subagent (`git worktree`) under `worktree_root`.
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected), `local_push_policy`, `issue_tracking` and any linked
        `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, relevant

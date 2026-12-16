@@ -33,6 +33,9 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   const normalized = skill.replace(/\s+/g, " ");
   for (const phrase of [
     "project_queue",
+    "repos_json",
+    "code_root",
+    "worktree_root",
     "project-state.mjs",
     "project_decisions",
     "skip repeated `PRAGMA` introspection",

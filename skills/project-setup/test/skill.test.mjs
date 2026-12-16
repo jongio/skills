@@ -32,6 +32,10 @@ test("portable skill frontmatter and section structure stay valid and concise", 
 test("workflow covers delivery_mode, project_config/project_queue, automations, and safety gates", () => {
   const normalized = skill.replace(/\s+/g, " ");
   for (const phrase of [
+    "repos_json",
+    "code_root",
+    "worktree_root",
+    "list_repositories",
     "delivery_mode",
     "issue_tracking",
     "issue_tracking_repos_json",

@@ -732,7 +732,7 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
   assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
   // Root abort settles sub-b; after TTL expires, tombstones still fail closed for delayed p-a/p-b callbacks
-  // without blocking unrelated fresh panels or explicit primary opens on p-a.
+  // even if a primary retry opens p-a, until the originating subagent tool call completes; unrelated panels stay open.
   tracker.observeEvent({ type: "abort" });
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1").agentId, "sub-b");
   assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
@@ -741,14 +741,21 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
   assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-b" }, "s1"), "agentId"), false);
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-fresh" }, "s1").agentId, null);
   tracker.observePreToolUse(
-    { toolCallId: "tc-prim-clear", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
+    { toolCallId: "tc-prim-retry", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
     { sessionId: "s1", agentId: null },
     "s1",
   );
-  assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
+  // Primary retry on tombstoned p-a must NOT promote a delayed sub-a callback to primary!
+  assert.equal(Object.hasOwn(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1"), "agentId"), false);
   tracker.observePostToolUse(
-    { toolCallId: "tc-prim-clear", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
+    { toolCallId: "tc-prim-retry", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
     { sessionId: "s1", agentId: null },
+    "s1",
+  );
+  // Completing the originating tc-a clears its tombstone; primary opens on p-a then succeed.
+  tracker.observePostToolUse(
+    { toolCallId: "tc-a", toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: "p-a" } },
+    { sessionId: "s1", agentId: "sub-a" },
     "s1",
   );
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-a" }, "s1").agentId, null);
@@ -797,6 +804,24 @@ test("canvas opener tracker attributes primary and direct UI opens without agent
     "s1",
   );
   assert.equal(tracker.resolveOpenContext({ sessionId: "s1", instanceId: "p-race" }, "s1").agentId, null);
+
+  // Overflowing >256 unresolved restricted tombstones fails closed even for the evicted oldest panel.
+  let overflowTime = 1000;
+  const overflowTracker = createCanvasOpenerTracker({ now: () => overflowTime, ttlMs: 100 });
+  for (let i = 0; i <= 260; i += 1) {
+    overflowTracker.observePreToolUse(
+      { toolCallId: `tc-ov-${i}`, toolName: "open_canvas", toolArgs: { canvasId: "session-progress", instanceId: `ov-${i}` } },
+      { sessionId: "s1", agentId: `sub-${i}` },
+      "s1",
+    );
+  }
+  overflowTracker.observeEvent({ type: "abort" });
+  overflowTime += 200;
+  assert.equal(
+    Object.hasOwn(overflowTracker.resolveOpenContext({ sessionId: "s1", instanceId: "ov-0" }, "s1"), "agentId"),
+    false,
+    "evicted tombstone panel must still fail closed after >256 unresolved restricted opens",
+  );
 
   // Mutating SQL detector flags writes and ignores read-only SELECT queries.
   assert.equal(isMutatingSqlTool({ toolName: "sql", toolArgs: { query: "INSERT INTO project_queue VALUES ('Q-01')" } }), true);
