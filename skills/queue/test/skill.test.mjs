@@ -104,6 +104,8 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "Prefix active-release session names:",
     "rename_session(force: true)",
     "include it in the current release or wait until after the release",
+    "preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or `architect` sweep message",
+    "excluding `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches a merged PR",
     "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

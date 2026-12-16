@@ -143,9 +143,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      backlog down to zero: promote `blocked` rows whose `depends_on` are all
      `done`/`cancelled` to `queued` (dropping speculative same-repo holds while
      keeping concrete file, contract, and active outage/upstream holds),
-     inspect idle non-archived worktrees for unhanded-off commits or
-     delivery-mode drift (such as open PRs in a `local-main` project) and
-     immediately retry/recover errored or drifted workers, keep the
+     inspect idle non-archived `in_progress` worktrees (excluding
+     `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
+     matches a merged PR) for unhanded-off commits or delivery-mode drift (such
+     as open PRs in a `local-main` project) and immediately retry/recover
+     errored or drifted workers, keep the
      single-writer merge pipeline moving across `ready_to_merge` branches,
      resume any parked `owner_session_id` whose upstream merged, and
      immediately launch/drain ready non-overlapping `queued` items up to
@@ -191,12 +193,14 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        implementation directly inside that child). When `issue_tracking` is
        `auto` (globally or for the item's
        `target_repo` in `issue_tracking_repos_json`) on live intake (never on
-       scenario-only previews), search existing open issues in `target_repo`
-       first to deduplicate and reuse any matching issue, otherwise create one
-       concise issue in `target_repo` (verify repo visibility first so private
-       context never enters a public repo, use `create_issue` or `--body-file`,
-       and assign when applicable), persist `owner/repo#N` in
-       `project_queue.issue_ref`, and pass `issue_ref` into the worker kickoff
+       scenario-only previews), preserve any verified `issue_ref` already
+       supplied by an incoming `QUEUE-ADD:` or `architect` sweep message, or
+       search existing open issues in `target_repo` first to deduplicate and
+       reuse any matching issue; otherwise create one concise issue in
+       `target_repo` (verify repo visibility first so private context never
+       enters a public repo, use `create_issue` or `--body-file`, and assign
+       when applicable), persist `owner/repo#N` in `project_queue.issue_ref`,
+       and pass `issue_ref` into the worker kickoff
        so `pr` automatically links the PR (`Fixes #N` / `Relates to`),
        `local-main` closes/updates the issue with the verified pushed
        `<default>` commit SHA once merged, or declined speculative/out-of-scope

@@ -96,12 +96,15 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        workers to audit live child diffs/overlap silently, zero noise).
      - `architect_automation`: default `off` (opt-in dedicated `architect`
        child spawned without `notify_on_idle` so unchanged-OID sweeps cause
-       zero coordinator wakeups; pass the coordinator session ID and require
-       `send_session_message` for findings, errors, or needed decisions in its
-       kickoff/schedule prompt while keeping clean sweeps silent; it compares
-       the selected target ref's OID against the last successfully swept target
-       ref OID, short-circuits silently when unchanged, and saves the new OID
-       only after completing).
+       zero coordinator wakeups; pass the coordinator session ID plus
+       `issue_tracking` / `issue_tracking_repos_json` so it deduplicates and
+       files GitHub issues directly for concrete verified findings when
+       `issue_tracking=auto` (checking repo visibility first) and includes
+       `issue_ref` via `send_session_message` for findings, errors, or needed
+       decisions while keeping clean sweeps silent; it compares the selected
+       target ref's OID against the last successfully swept target ref OID,
+       short-circuits silently when unchanged, and saves the new OID only after
+       completing).
      - `session_board`: `on-request` (default) or `auto`; open with explicit
        `input: { scope: "fleet" }` reading `project_queue` directly.
 
@@ -249,10 +252,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        `queued`, dropping speculative same-repo holds while keeping file,
        contract, and outage/upstream holds (bias toward parallel worktrees;
        split broad passes or launch with explicit file-exclusion boundaries);
-       (2) inspect idle non-archived worktrees for unhanded-off commits
-       (`git -C <worktree> rev-list --count origin/<default>..HEAD`),
-       delivery-mode drift (open PRs or uncoordinated grandchildren in
-       `local-main`), or silent errors and recover/steer immediately; (3)
+       (2) inspect idle non-archived `in_progress` worktrees (excluding
+       `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
+       matches a merged PR) for unhanded-off commits (`git -C <worktree>
+       rev-list --count origin/<default>..HEAD`), delivery-mode drift (open PRs
+       or uncoordinated grandchildren in `local-main`), or silent errors and
+       recover/steer immediately; (3)
        saturate the per-repo merge pipeline right after each push; (4) resume
        unblocked idle `owner_session_id` workers; (5) fill open slots up to
        `max_parallel_workers` (health-gated when `auto`) by priority then
