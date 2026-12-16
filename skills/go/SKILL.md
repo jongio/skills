@@ -27,10 +27,12 @@ dirty edits when present; in local-only repos with no `origin` remote, use local
 `<default>` as the base). If detection fails, stop and report it.
 
 In the main checkout, ask: **Create worktree (default)** or **Stay here**.
-Wait for the choice. When creating a worktree, fetch `origin/<default>` and
-branch from `origin/<default>` when an `origin` remote exists (or local
-`<default>` in local-only repos) outside the repository using the configured
-worktree root, or ask for one. Staying applies only to this run.
+Wait for the choice. When creating a worktree for a fresh task, fetch
+`origin/<default>` and branch from `origin/<default>` when an `origin` remote
+exists (or local `<default>` in local-only repos) outside the repository using
+the configured worktree root, or ask for one; when continuing an existing
+feature branch with unmerged commits, branch from `HEAD` (or ask before
+excluding them). Staying applies only to this run.
 Never move or discard existing edits without approval.
 
 ## Merge choice

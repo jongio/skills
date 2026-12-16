@@ -42,6 +42,7 @@ test("worktree selection protects existing edits and avoids unnecessary worktree
     "fetch origin/<default> before evaluating zero-local-commit guard",
   );
   assert.match(skill, /local-only repos/);
+  assert.match(skill, /continuing an existing\s+feature branch with unmerged commits, branch from `HEAD`/);
   assert.match(skill, /Never move or discard\s+existing edits without approval/);
 });
 
