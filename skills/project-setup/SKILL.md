@@ -35,70 +35,61 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
 
 2. **Confirm settings in one concise prompt (`ask_user` or host prompt).**
    Ask only what the user has not already specified:
-   - **`repos_json`**, **`code_root`**, & **`worktree_root`**: ask which
-     repositories to work with and where their local checkouts live (a shared
-     base folder like `<code-root>` or explicit per-repo paths, pre-populated
-     from cwd and `list_repositories`; register confirmed local paths via
-     `add_repository` when needed), plus where to place new worktrees
-     (`worktree_root`: host-managed in Copilot App or `<worktree-root>` on
+   - **`repos_json`**, **`code_root`**, & **`worktree_root`**: ask target repos
+     and checkout paths (pre-populated from cwd and `list_repositories`;
+     register local paths via `add_repository` when needed) plus
+     `worktree_root` (host-managed in Copilot App or `<worktree-root>` on
      CLI/Codex). Save `[{"repo","local_path","default_branch","project_id"}]`
      in `repos_json`.
    - **`delivery_mode`**: `pr` (default for shared/org repos) or `local-main`
      (opt-in for personal repos: isolated worktrees + `ready` == `READY` +
-     Completion Challenge + `git merge-tree`, then single-writer local merge
-     without GitHub PRs). Never infer `local-main` silently.
+     Completion Challenge + `git merge-tree`, then single-writer local merge).
+     Never infer `local-main` silently.
    - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or
-     `auto` (deduplicate open issues in `target_repo`, create one if missing,
-     save `owner/repo#N` in `project_queue.issue_ref`, auto-link PRs with
-     `Fixes #N` / `Relates to`, or close/update with the pushed `<default>`
-     commit SHA in `local-main`; optional per-repo overrides in
+     `auto` (deduplicate/create open issues in `target_repo`, save
+     `owner/repo#N` in `project_queue.issue_ref`, link PRs or close/update with
+     pushed `<default>` SHA; per-repo overrides in
      `issue_tracking_repos_json`).
-   - **`pr_copilot_review`** & **`pr_reviewers_json`** (when using PRs): ask
-     whether to request GitHub Copilot PR review (`auto` default per repo
-     visibility/policy, `on`, or `off` to pass `--no-copilot`) and whether any
-     additional human or team reviewers should be requested on PRs
-     (`pr_reviewers_json`, default `[]`, e.g. `["octocat", "org/team"]`).
-   - **`local_push_policy`** (only for `local-main`): `ask` (default) or
+   - **`pr_copilot_review`** & **`pr_reviewers_json`** (PR mode): Copilot PR
+     review (`auto`, `on`, or `off` for `--no-copilot`) and extra reviewers
+     (`pr_reviewers_json`, default `[]`).
+   - **`local_push_policy`** (`local-main` only): `ask` (default) or
      `auto-push`.
    - **`merge_policy`** & **`release_freeze`**: `merge_policy` defaults to
-     `ask` (call `ask_user` on `ready_to_merge`; note open `ask_user` blocks
-     notifications, so prefer `auto` for unattended multi-worker projects) or
-     `auto` (explicit opt-in once all gates pass). `release_freeze` defaults to
-     `auto` (freeze lower-priority merges to `<default>` and heavy CI launches
-     while a `P0` release item is active, or set `on`/`off`; when a new item
-     arrives during an active freeze without an explicit release target, ask
-     via `ask_user` whether to include it in the current release or wait until
-     after the release, still allowing isolated `worktree` audits and pre-merge
-     branches, and clear the freeze once the release ships) so `<default>` and
-     shared runners stay clear until the release ships.
+     `ask` (prefer `auto` for unattended multi-worker projects).
+     `release_freeze` defaults to `auto` (freeze only `<default>` merges, live
+     prod deploys, and heavy shared-runner CI contention for lower-priority
+     items while a `P0` release cut runs, or set `on`/`off`; never halt
+     worktree launches: keep launching non-overlapping queued items
+     asynchronously in isolated `worktree` sessions gated by host CPU/RAM/disk
+     health and file-overlap boundaries, stopping cleanly at `ready_to_merge`
+     so they merge once the freeze lifts; prefix active-release session names
+     within 40 chars, e.g. `[Release] ...` or `[Build N] ...`, via
+     `create_session.name` or `rename_session(force: true)` so release-cut
+     sessions stand out from post-release worktrees; when a new item arrives
+     during a freeze without a target, ask via `ask_user` whether to include it
+     in the current release or wait until after the release, and clear the
+     freeze once the release ships).
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
-     `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
-     `worker_agent` (`"jongio-skills:dev"` in Copilot) in `project_config` and
-     pass `kickoff.agent` when `create_session`'s schema declares it. When the
-     schema omits `kickoff.agent`, start `kickoff.prompt` by instructing the
-     worker to invoke the matching workflow skill first (`go` with confirmed
-     `delivery_mode`, `test-doctor`, `secops-doctor`, etc.).
+     `autopilot` (opt-in `plan`, passed as `kickoff.mode`); save `worker_agent`
+     (`"jongio-skills:dev"` in Copilot) in `project_config` and pass
+     `kickoff.agent` when declared. When the schema omits `kickoff.agent`,
+     instruct at the top of `kickoff.prompt` to invoke the matching skill first
+     (`go` with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
    - **`max_parallel_workers`**: default `auto` (health-gated: scale while host
-     RAM >= 20% or >= 4 GB, CPU below saturation, and ample disk remain; back
-     off new launches under pressure without killing active workers) or an
-     explicit integer (`2`, `4`, `8`). Allow inline updates in place and drain
-     ready work immediately.
-   - **`model_routing`** (optional): inspect live models, reasoning efforts,
-     and `context_tier` (`default` vs. `long_context`) from the host spawn
-     schema (never hardcode IDs) and store structured role objects in
-     `model_routing_json` (never bare strings), e.g.
-     `{"worker":{"model":"<id>","reasoning_effort":"<lvl>","context_tier":"default"}}`.
-     Drop an unsupported `reasoning_effort` or `context_tier` independently if
-     the model is valid. Advise pinning the coordinator itself to one steady
-     model in the UI picker instead of Auto/Fusion, and warn that children
-     inherit the coordinator model unless `model_routing_json` overrides it.
-   - **Host-unavailable UI platforms (when Step 1 finds a declared UI platform
-     with no live runner on this host):** Ask once whether to accept those
-     platforms as standing `Not verified (no local runner)` disclosures
-     (persisted in `accepted_unverified_ui_platforms_json`: workers still run
-     compile/unit checks, verify every available platform live, and disclose
-     unverified platforms without repeat `ask_user` prompts, tracking final
-     device/CI checks before release) or ask per worker (`ask` default).
+     RAM >= 20% or >= 4 GB, CPU below saturation, and disk remain; back off
+     without killing active workers) or an explicit integer (`2`, `4`, `8`).
+   - **`model_routing`** (optional): inspect live models, `reasoning_effort`,
+     and `context_tier` from the spawn schema and store structured objects in
+     `model_routing_json` (never bare strings), dropping unsupported fields
+     independently. Advise pinning the coordinator itself to one steady model
+     (children inherit it unless `model_routing_json` overrides).
+   - **Host-unavailable UI platforms (when Step 1 finds a declared platform
+     with no live runner):** Ask once whether to accept standing
+     `Not verified (no local runner)` disclosures in
+     `accepted_unverified_ui_platforms_json` (workers still run compile/unit
+     checks and verify available platforms live without repeat `ask_user`
+     prompts) or ask per worker (`ask` default).
    - **Optional schedules & board** (all `off` / `on-request` by default):
      - `manager_sweep`: default `off` (rely on `notify_on_idle: "always"`
        event wakeups; timed sweeps opt-in 15-45m, recommended for 3+ parallel

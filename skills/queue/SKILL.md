@@ -99,17 +99,28 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      queue pre-existing hardening as optional `P2` follow-ups and never block a
      targeted bug fix on provisioning new hosts, VMs, or accounts.
    - **Release-freeze discipline:** Respect `release_freeze` in `project_config`
-     (`on`, or automatic freeze while a `P0` release item is active): hold
-     merges to `<default>` and heavy CI launches for lower-priority hardening or
-     docs items behind the active release cut until the release ships, keeping
-     `<default>` and shared runners clear. When a new `/queue` item arrives
-     during an active freeze and the user did not specify whether it belongs in
-     the current release, ask via `ask_user` (with `<item>: Include in current
-     release or wait?` in `title`) whether to include it in the current release
-     or wait until after the release (isolated `worktree` sessions may still
-     audit and prepare verified branches stopped at pre-merge handoff; never
-     silently downgrade future repo tasks to read-only chats, and clear the
-     freeze once the release ships).
+     (`on`, or automatic freeze while a `P0` release item is active): freeze
+     only `<default>` branch merges, live prod deploys, and heavy shared-runner
+     CI contention for lower-priority items behind the active release cut until
+     the release ships, keeping `<default>` and shared runners clear. **Never
+     halt non-overlapping worktree launches during a freeze:** keep launching
+     non-overlapping queued items asynchronously in isolated `worktree`
+     sessions (gated by host CPU/RAM/disk health and file-overlap boundaries)
+     so they implement, verify, and stop cleanly at pre-merge handoff
+     (`ready_to_merge`), ready to merge immediately when the freeze lifts.
+     **Prefix active-release session names:** whenever spawning or designating
+     a session that belongs to the active release cut (release session or
+     release-blocking fix required before the cut), prefix its session name
+     within the 40-char limit (for example `[Release] ...` or `[Build N] ...`)
+     via `create_session.name` or by having an existing session call
+     `rename_session(force: true)` so active release work stands out
+     immediately in the sidebar from post-release async worktrees. When
+     a new `/queue` item arrives during an active freeze and the user did not
+     specify whether it belongs in the current release, ask via `ask_user`
+     (with `<item>: Include in current release or wait?` in `title`) whether to
+     include it in the current release or wait until after the release (never
+     silently stall ready items in To Do or downgrade repo tasks to read-only
+     chats, and clear the freeze once the release ships).
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for

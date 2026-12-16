@@ -100,6 +100,9 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "no independent in-flight workers, active merge locks, `ready_to_merge` items, or autonomous sweeps need service",
     "Never call `create_session` to spawn an uncoordinated grandchild worktree",
     "Launch repo-scoped audits, investigations, and \"audit X\" tasks",
+    "Never halt non-overlapping worktree launches during a freeze",
+    "Prefix active-release session names:",
+    "rename_session(force: true)",
     "include it in the current release or wait until after the release",
     "delivery-mode drift",
   ]) {
