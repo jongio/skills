@@ -122,6 +122,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "Never block a single-owner coordinator on `relay_session_input`",
     "no independent in-flight workers, active merge locks, `ready_to_merge` branches, or autonomous sweeps need service",
     "Launch repo-scoped audits and investigations in an isolated `worktree`",
+    "include it in the current release or wait until after the release",
     "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);

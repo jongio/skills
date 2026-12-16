@@ -65,10 +65,12 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
      notifications, so prefer `auto` for unattended multi-worker projects) or
      `auto` (explicit opt-in once all gates pass). `release_freeze` defaults to
      `auto` (freeze lower-priority merges to `<default>` and heavy CI launches
-     while a `P0` release item is active, or set `on`/`off`, while still
-     allowing isolated `worktree` audits and branches to prepare verified
-     pre-merge handoffs) so `<default>` and shared runners stay clear until the
-     release ships.
+     while a `P0` release item is active, or set `on`/`off`; when a new item
+     arrives during an active freeze without an explicit release target, ask
+     via `ask_user` whether to include it in the current release or wait until
+     after the release, still allowing isolated `worktree` audits and pre-merge
+     branches, and clear the freeze once the release ships) so `<default>` and
+     shared runners stay clear until the release ships.
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, passed as `kickoff.mode`); persist
      `worker_agent` (`"jongio-skills:dev"` in Copilot) in `project_config` and
