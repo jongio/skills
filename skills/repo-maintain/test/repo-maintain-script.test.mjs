@@ -1335,6 +1335,13 @@ test("naming-audit unwraps wrapped standalone config, enforces regex wholeWord, 
       "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: false && node scripts/repo-maintain.mjs naming-audit --require-config\n",
       "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config | true\n",
       "on: pull_request\njobs:\n  lint:\n    if: github.event_name == 'merge_group'\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n        type: string\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: |\n          if false; then\n            node scripts/repo-maintain.mjs naming-audit --require-config\n          fi\n",
+      "on: pull_request\njobs:\n  lint:\n    continue-on-error: ${{ true }}\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - continue-on-error: ${{ true }}\n        run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: {workflow_dispatch: {inputs: {pull_request: {type: string}}}}\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: |\n          set +o errexit\n          node scripts/repo-maintain.mjs naming-audit --require-config\n          true\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: |\n          check() (\n            node scripts/repo-maintain.mjs naming-audit --require-config\n          )\n",
     ]) {
       writeFileSync(wfPath, nonGateYaml, "utf8");
       assert.equal(detectNamingCiGate(tempRoot), false, `should reject non-gate workflow:\n${nonGateYaml}`);

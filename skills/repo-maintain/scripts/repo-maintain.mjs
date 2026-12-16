@@ -1774,6 +1774,57 @@ function stripYamlComment(line) {
   return line;
 }
 
+function extractInlinePrEvents(inline) {
+  const events = new Set();
+  const trimmed = inline.trim();
+  if (/^(?:pull_request|pull_request_target|merge_group)$/.test(trimmed)) {
+    events.add(trimmed);
+    return events;
+  }
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    let depth = 0;
+    let token = "";
+    for (let i = 1; i < trimmed.length - 1; i += 1) {
+      const ch = trimmed[i];
+      if (ch === "[" || ch === "{") depth += 1;
+      else if (ch === "]" || ch === "}") depth -= 1;
+      if (ch === "," && depth === 0) {
+        const item = stripMatchingQuotes(token);
+        if (/^(?:pull_request|pull_request_target|merge_group)$/.test(item)) events.add(item);
+        token = "";
+      } else {
+        token += ch;
+      }
+    }
+    const item = stripMatchingQuotes(token);
+    if (/^(?:pull_request|pull_request_target|merge_group)$/.test(item)) events.add(item);
+    return events;
+  }
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    let depth = 0;
+    let seg = "";
+    const checkKey = (rawSeg) => {
+      const colonIdx = rawSeg.indexOf(":");
+      if (colonIdx === -1) return;
+      const key = stripMatchingQuotes(rawSeg.slice(0, colonIdx));
+      if (/^(?:pull_request|pull_request_target|merge_group)$/.test(key)) events.add(key);
+    };
+    for (let i = 1; i < trimmed.length - 1; i += 1) {
+      const ch = trimmed[i];
+      if (ch === "{" || ch === "[") depth += 1;
+      else if (ch === "}" || ch === "]") depth -= 1;
+      if (ch === "," && depth === 0) {
+        checkKey(seg);
+        seg = "";
+      } else {
+        seg += ch;
+      }
+    }
+    checkKey(seg);
+  }
+  return events;
+}
+
 function workflowPrTriggerEvents(lines) {
   const events = new Set();
   for (let i = 0; i < lines.length; i += 1) {
@@ -1783,16 +1834,18 @@ function workflowPrTriggerEvents(lines) {
     if (!onMatch) continue;
     const inline = onMatch[1].trim();
     if (inline) {
-      for (const m of inline.matchAll(/\b(pull_request|pull_request_target|merge_group)\b/g)) {
-        events.add(m[1]);
-      }
+      for (const ev of extractInlinePrEvents(inline)) events.add(ev);
       continue;
     }
+    let childIndent = -1;
     for (let j = i + 1; j < lines.length; j += 1) {
       const sub = stripYamlComment(lines[j]);
       if (!sub.trim()) continue;
-      if (!/^\s+/.test(sub)) break;
-      const m = /^\s+(?:-\s+)?(pull_request|pull_request_target|merge_group)\b/.exec(sub);
+      const subIndent = sub.length - sub.trimStart().length;
+      if (subIndent === 0) break;
+      if (childIndent === -1) childIndent = subIndent;
+      if (subIndent !== childIndent) continue;
+      const m = /^(?:-\s+)?(pull_request|pull_request_target|merge_group)\b/.exec(sub.trim());
       if (m) events.add(m[1]);
     }
   }
@@ -2053,16 +2106,63 @@ function isConfiguredCheckCommandInvocation(tokens, checkTokens) {
   return true;
 }
 
+function isContinueOnErrorDisabled(value) {
+  return /^false$/i.test(unwrapGhExpression(value));
+}
+
+const SHELL_CONTROL_FLOW_KEYWORDS = new Set([
+  "if",
+  "then",
+  "elif",
+  "else",
+  "fi",
+  "for",
+  "while",
+  "until",
+  "do",
+  "done",
+  "case",
+  "esac",
+  "function",
+  "{",
+  "}",
+  "(",
+]);
+
 function workflowHasEnforcedNamingStep(lines, checkCommand, prEvents) {
   const checkTokens = checkCommand ? tokenizeShellCommand(checkCommand) : null;
   const runBlockHasEnforcedCommand = (rawBlockLines) => {
-    for (const logicalLine of joinShellLogicalLines(rawBlockLines)) {
+    const logicalLines = joinShellLogicalLines(rawBlockLines);
+    // Fail closed if the run block uses shell control-flow constructs, functions, or disables errexit
+    for (const logicalLine of logicalLines) {
+      for (const stmt of splitUnquotedShell(logicalLine, [";"])) {
+        for (const segment of splitUnquotedShell(stmt, ["&&", "||"])) {
+          const tokens = tokenizeShellCommand(segment.trim());
+          if (tokens.length === 0) continue;
+          if (
+            SHELL_CONTROL_FLOW_KEYWORDS.has(tokens[0]) ||
+            /^[A-Za-z_][A-Za-z0-9_]*\(\)$/.test(tokens[0]) ||
+            tokens[1] === "()"
+          ) {
+            return false;
+          }
+          if (
+            tokens[0] === "set" &&
+            (tokens.some((t) => /^\+[A-Za-z]*e/.test(t)) ||
+              tokens.some((t, idx) => t === "+o" && tokens[idx + 1] === "errexit"))
+          ) {
+            return false;
+          }
+        }
+      }
+    }
+    for (const logicalLine of logicalLines) {
       for (const stmt of splitUnquotedShell(logicalLine, [";"])) {
         for (const segment of splitUnquotedShell(stmt, ["&&"])) {
           const trimmed = segment.trim();
           if (!trimmed) continue;
           if (/^false(?:\s|$)/.test(trimmed)) break;
-          if (/^(?:if\b|!\s)/.test(trimmed)) continue;
+          if (/^!\s/.test(trimmed)) continue;
           const orParts = splitUnquotedShell(trimmed, ["||"]);
           if (
             orParts.length > 1 &&
@@ -2155,8 +2255,11 @@ function workflowHasEnforcedNamingStep(lines, checkCommand, prEvents) {
     }
 
     if (!inSteps) {
-      if (/^continue-on-error\s*:\s*true\b/i.test(trimmed)) {
-        currentJobDisabled = true;
+      const jobContinueOnError = /^continue-on-error\s*:\s*(.*)$/.exec(trimmed);
+      if (jobContinueOnError) {
+        if (!isContinueOnErrorDisabled(jobContinueOnError[1])) {
+          currentJobDisabled = true;
+        }
         continue;
       }
       const jobIf = /^if\s*:\s*(.*)$/.exec(trimmed);
@@ -2179,8 +2282,11 @@ function workflowHasEnforcedNamingStep(lines, checkCommand, prEvents) {
       stepIndent = indent;
     }
 
-    if (/^(?:-\s+)?continue-on-error\s*:\s*true\b/i.test(trimmed)) {
-      currentStepDisabled = true;
+    const stepContinueOnError = /^(?:-\s+)?continue-on-error\s*:\s*(.*)$/.exec(trimmed);
+    if (stepContinueOnError) {
+      if (!isContinueOnErrorDisabled(stepContinueOnError[1])) {
+        currentStepDisabled = true;
+      }
       continue;
     }
     const stepIf = /^(?:-\s+)?if\s*:\s*(.*)$/.exec(trimmed);
