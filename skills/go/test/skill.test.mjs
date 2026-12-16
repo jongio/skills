@@ -144,6 +144,7 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   assert.match(workflow, /rebuild `--expected-reviewers` from live `reviewRequests` plus prior human reviewers/);
   assert.match(workflow, /relaunch `pr-watch-daemon\.mjs watch` after every feedback disposition/);
   assert.match(workflow, /never stop or complete while any requested reviewer is still pending/);
+  assert.match(workflow, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head, yielding to idle only when explicitly gated on external maintainer workflow approval or a user-confirmed draft hold/i);
   assert.match(workflow, /Do not change shared behavior that existing callers rely on unless the request needs it/);
   const exit = skill.split("## Exit criteria")[1].replace(/\s+/g, " ");
   assert.match(exit, /one line per workflow step with its outcome/);

@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
 ---
 
 # Go
@@ -227,7 +227,13 @@ stop and say which step and why.
    monitoring under `pr`, rebuild `--expected-reviewers` from live
    `reviewRequests` plus prior human reviewers, relaunch
    `pr-watch-daemon.mjs watch` after every feedback disposition, and never stop
-   or complete while any requested reviewer is still pending.
+   or complete while any requested reviewer is still pending. Likewise, never
+   stop monitoring, send a pre-merge handoff, go idle, or call `task_complete`
+   while any required CI check on the current head is still `IN_PROGRESS`,
+   `QUEUED`, or `PENDING`: keep `pr-watch-daemon.mjs watch` running until both
+   CI checks and expected reviews finish on the current head, yielding to idle
+   only when explicitly gated on external maintainer workflow approval or a
+   user-confirmed draft hold.
 
 ## Session board and updates
 
