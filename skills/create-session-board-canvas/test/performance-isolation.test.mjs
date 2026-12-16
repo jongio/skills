@@ -384,3 +384,1050 @@ test("fleet service coalesces concurrent refreshes and backs off polling when ho
   // Slow RPC (>30ms) backs off the interval from 100ms to 200ms.
   assert.equal(fleetService.currentPollIntervalMs(), 200);
 });
+
+test("local fleet reader projects project_queue and fleet service parses live object activity, project_repo, and questions", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const coordDir = join(home, "session-state", "proj-coord-1");
+  mkdirSync(coordDir, { recursive: true });
+  writeFileSync(join(coordDir, "workspace.yaml"), "id: proj-coord-1\nname: Sample Project\n");
+  const db = new DatabaseSync(join(coordDir, "session.db"));
+  try {
+    db.exec(`
+      CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE todo_deps (todo_id TEXT NOT NULL, depends_on TEXT NOT NULL);
+      CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, priority TEXT DEFAULT 'P1', target_repo TEXT NOT NULL, predicted_surfaces TEXT DEFAULT '[]', ratchet INTEGER DEFAULT 0, status TEXT DEFAULT 'queued', depends_on TEXT DEFAULT '[]', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO project_queue (id, title, kind, target_repo, status, depends_on) VALUES
+        ('Q-01', 'Ship feature', 'feature', 'example-org/sample-app', 'done', '[]'),
+        ('Q-02', 'Verify layout', 'ux', 'example-org/sample-app', 'in_progress', '["Q-01"]'),
+        ('Q-03', 'Dropped task', 'bug', 'example-org/sample-app', 'cancelled', '[]');
+    `);
+  } finally {
+    db.close();
+  }
+
+  const localSnap = readLocalFleetSnapshot({ copilotHome: home, sqliteTimeoutMs: 50 });
+  const coordLocal = localSnap.sessions.find((s) => s.id === "proj-coord-1");
+  assert.ok(coordLocal);
+  assert.deepEqual(coordLocal.todos.map((row) => [row.id, row.status]), [
+    ["queue:Q-01", "done"],
+    ["queue:Q-02", "in_progress"],
+  ]);
+  assert.deepEqual(coordLocal.dependencies, [{ todoId: "queue:Q-02", dependsOn: "queue:Q-01" }]);
+
+  // Fleet reader fails closed (todosTruncated=true, no busy-lock misclassification) when a todo uses the reserved "queue:" prefix.
+  const badDir = join(home, "session-state", "bad-namespace-1");
+  mkdirSync(badDir, { recursive: true });
+  writeFileSync(join(badDir, "workspace.yaml"), "id: bad-namespace-1\nname: Bad Namespace\n");
+  const badDb = new DatabaseSync(join(badDir, "session.db"));
+  try {
+    badDb.exec(`
+      CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'done', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE todo_deps (todo_id TEXT NOT NULL, depends_on TEXT NOT NULL);
+      CREATE TABLE project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, target_repo TEXT NOT NULL, status TEXT DEFAULT 'in_progress', updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO todos (id, title, status) VALUES ('queue:Q-01', 'Spoofed', 'done');
+      INSERT INTO project_queue (id, title, kind, target_repo, status) VALUES ('Q-01', 'Real work', 'bug', 'example-org/sample-app', 'in_progress');
+    `);
+  } finally {
+    badDb.close();
+  }
+  const badSnap = readLocalFleetSnapshot({ copilotHome: home, sqliteTimeoutMs: 50 });
+  assert.equal(badSnap.stats.sqliteBusySkips, 0);
+  const badSess = badSnap.sessions.find((s) => s.id === "bad-namespace-1");
+  assert.equal(badSess?.todosTruncated, true);
+  assert.deepEqual(badSess?.todos, []);
+
+  const fleetService = createFleetService({
+    hostSessionId: "proj-coord-1",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-1", title: "Sample Project", app_url: "ghapp://sessions/proj-coord-1" },
+          {
+            type: "session",
+            id: "worker-1",
+            name: "UI worker",
+            project_repo: "example-org/sample-app",
+            coordinating_creator_session_id: "proj-coord-1",
+            app_url: "ghapp://sessions/worker-1",
+          },
+          {
+            type: "session",
+            id: "worker-2",
+            name: "Multi-question worker",
+            project_repo: "example-org/sample-app",
+            coordinating_creator_session_id: "proj-coord-1",
+            app_url: "ghapp://sessions/worker-2",
+          },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-coord-1", session_type: "agent", activity: { status: "idle" }, mode: "interactive" },
+          {
+            id: "worker-1",
+            project_repo: "example-org/sample-app",
+            activity: { status: "busy", busy_for_seconds: 42 },
+            mode: "autopilot",
+          },
+          {
+            id: "worker-2",
+            project_repo: "example-org/sample-app",
+            activity: { status: "busy", busy_for_seconds: 90, waiting_on: "user_input" },
+            mode: "plan",
+            awaiting_user_input: true,
+            awaiting_input: {
+              request_id: "req-multi-1",
+              prompt: "Choose behavior and scope",
+              questions: [
+                { id: "q1", text: "Behavior", choices: ["A", "B"] },
+                { id: "q2", text: "Scope", choices: ["X", "Y"] },
+              ],
+            },
+          },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => localSnap,
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const fleet = await fleetService.refreshFleet();
+  const coord = fleet.sessions.find((s) => s.id === "proj-coord-1");
+  assert.deepEqual(coord.taskProgress, { done: 1, total: 2, percent: 50, truncated: false });
+  assert.equal(coord.projectName, "Sample Project");
+
+  const w1 = fleet.sessions.find((s) => s.id === "worker-1");
+  assert.equal(w1.activity, "busy");
+  assert.equal(w1.busyDurationMs, 42000);
+  assert.equal(w1.repo, "example-org/sample-app");
+  assert.equal(w1.parentSessionId, "proj-coord-1");
+
+  const w2 = fleet.sessions.find((s) => s.id === "worker-2");
+  assert.equal(w2.activity, "waiting");
+  const w2Inbox = fleet.inbox.find((item) => item.sessionId === "worker-2" && item.kind === "ask_user");
+  assert.ok(w2Inbox);
+  assert.equal(w2Inbox.canAnswerInline, false, "multi-question forms must link to the session instead of single-answer reply");
+});
+
+test("local reader skips dot and empty non-session dirs and project coordinators scope fleet view to their own children", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const stateRoot = join(home, "session-state");
+  // Hidden internal lock directory and empty optimistic-chat placeholder must be ignored.
+  mkdirSync(join(stateRoot, ".session-operation-locks"), { recursive: true });
+  writeFileSync(join(stateRoot, ".session-operation-locks", "abc.lock"), "");
+  mkdirSync(join(stateRoot, "optimistic-chat-11111111-2222-3333-4444-555555555555", "files"), { recursive: true });
+  // Real sessions: coordinator + 1 coordinated child + 1 unrelated CLI session on another repo.
+  mkdirSync(join(stateRoot, "proj-coord-scope"), { recursive: true });
+  writeFileSync(join(stateRoot, "proj-coord-scope", "workspace.yaml"), "id: proj-coord-scope\nname: My Project\n");
+  mkdirSync(join(stateRoot, "child-scope-1"), { recursive: true });
+  writeFileSync(join(stateRoot, "child-scope-1", "workspace.yaml"), "id: child-scope-1\nrepository: example-org/app-a\n");
+  mkdirSync(join(stateRoot, "unrelated-cli-1"), { recursive: true });
+  writeFileSync(join(stateRoot, "unrelated-cli-1", "workspace.yaml"), "id: unrelated-cli-1\nrepository: example-org/other-repo\nclient_name: github/cli\n");
+
+  const localSnap = readLocalFleetSnapshot({ copilotHome: home, sqliteTimeoutMs: 50 });
+  assert.deepEqual(
+    localSnap.sessions.map((s) => s.id).sort(),
+    ["child-scope-1", "proj-coord-scope", "unrelated-cli-1"],
+  );
+
+  const fleetService = createFleetService({
+    hostSessionId: "proj-coord-scope",
+    executeHostTool: async (name) => {
+      if (name === "list_repositories") {
+        return [
+          { id: "r1", name: "app-a", github_repo: "example-org/app-a", default_branch: "main" },
+          { id: "r2", name: "other-repo", github_repo: "example-org/other-repo", default_branch: "main" },
+        ];
+      }
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-scope", title: "My Project" },
+          { type: "session", id: "child-scope-1", name: "Child A", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
+          { type: "session", id: "unrelated-desktop-1", name: "Other Project Session", project_repo: "example-org/other-repo" },
+          { type: "chat", id: "unrelated-chat-1", title: "Random chat" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        // Persistent Project receives only itself + its coordinated child.
+        return [
+          { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
+          { id: "child-scope-1", project_repo: "example-org/app-a", activity: { status: "busy", busy_for_seconds: 12 } },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => localSnap,
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const fleet = await fleetService.refreshFleet();
+  assert.equal(fleet.coordinatorScoped, true);
+  assert.equal(fleet.projectScoped, true);
+  assert.deepEqual(
+    fleet.sessions.map((s) => s.id).sort(),
+    ["child-scope-1", "proj-coord-scope"],
+  );
+  assert.equal(fleet.projects.some((p) => p.key === "example-org/other-repo"), false);
+
+  // Equal-sized catalog and status responses (only this Project + its child) must STILL enforce projectScoped and exclude unrelated local CLI sessions!
+  const equalSizedFleet = createFleetService({
+    hostSessionId: "proj-coord-scope",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-scope", title: "My Project" },
+          { type: "session", id: "child-scope-1", name: "Child A", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
+          { id: "child-scope-1", project_repo: "example-org/app-a", activity: { status: "busy" }, coordinating_creator_session_id: "proj-coord-scope" },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => localSnap,
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => equalSizedFleet.shutdown());
+  const eqSnap = await equalSizedFleet.refreshFleet();
+  assert.equal(eqSnap.coordinatorScoped, false);
+  assert.equal(eqSnap.projectScoped, true);
+  assert.deepEqual(
+    eqSnap.sessions.map((s) => s.id).sort(),
+    ["child-scope-1", "proj-coord-scope"],
+  );
+  assert.equal(eqSnap.sessions.some((s) => s.id === "unrelated-cli-1"), false);
+
+  // 1. Standalone host receiving a partial status response (no Project/parent metadata) must NOT be trapped in projectScoped.
+  const standaloneFleet = createFleetService({
+    hostSessionId: "standalone-host",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "session", id: "standalone-host", name: "Host", project_repo: "example-org/app-a" },
+          { type: "session", id: "other-desktop", name: "Sibling", project_repo: "example-org/other-repo" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [{ id: "standalone-host", activity: { status: "idle" } }];
+      }
+      return [];
+    },
+    workerClient: { scan: async () => localSnap, stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => standaloneFleet.shutdown());
+  const standaloneSnap = await standaloneFleet.refreshFleet();
+  assert.equal(standaloneSnap.coordinatorScoped, true);
+  assert.equal(standaloneSnap.projectScoped, false);
+  assert.equal(standaloneSnap.sessions.some((s) => s.id === "other-desktop"), true);
+  assert.equal(standaloneSnap.sessions.some((s) => s.id === "unrelated-cli-1"), true);
+
+  // 2. Conflicting parent metadata excludes another Project's worker even if it appears in get_sessions_status.
+  const projectWithForeignWorker = createFleetService({
+    hostSessionId: "proj-coord-scope",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        return [
+          { type: "chat", id: "proj-coord-scope", title: "My Project" },
+          { type: "session", id: "child-scope-1", name: "Own Child", project_repo: "example-org/app-a", coordinating_creator_session_id: "proj-coord-scope" },
+          { type: "session", id: "foreign-child", name: "Other Project Child", project_repo: "example-org/other-repo", coordinating_creator_session_id: "other-project-99" },
+          { type: "session", id: "reassigned-child", name: "Reassigned Child", project_repo: "example-org/other-repo", coordinating_creator_session_id: "other-project-99" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-coord-scope", session_type: "agent", activity: { status: "idle" } },
+          { id: "foreign-child", activity: { status: "busy" }, coordinating_creator_session_id: "other-project-99" },
+          // Stale status response claiming Project A ownership must NOT override catalog ownership by Project B.
+          { id: "reassigned-child", activity: { status: "idle" }, coordinating_creator_session_id: "proj-coord-scope" },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => ({
+        ...localSnap,
+        sessions: [
+          ...localSnap.sessions,
+          { id: "reassigned-child", name: "Reassigned Child", repository: "example-org/other-repo", todos: [], updatedAt: new Date().toISOString() },
+        ],
+      }),
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => projectWithForeignWorker.shutdown());
+  await projectWithForeignWorker.setViewerActive("panel-proj-a", true);
+  const ownedSnap = projectWithForeignWorker.snapshot();
+  assert.equal(ownedSnap.projectScoped, true);
+  assert.deepEqual(ownedSnap.sessions.map((s) => s.id).sort(), ["child-scope-1", "proj-coord-scope"]);
+});
+
+test("reopen awaiting slow service.refresh does not override a newer set_scope('session') transition", async (t) => {
+  let blockRefresh = false;
+  let releaseRefresh = () => {};
+  let refreshStarted = () => {};
+  const refreshStartedPromise = new Promise((r) => { refreshStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "reopen-race-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      if (blockRefresh) {
+        refreshStarted();
+        await new Promise((r) => { releaseRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "reopen-race-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "reopen-race-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel in fleet mode first.
+  const panel = await runtime.openInstance({
+    instanceId: "panel-race",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "reopen-race-host", agentId: null },
+  });
+  assert.equal(fleetService.isPolling(), true);
+
+  // Start a fleet reopen blocked on service.refresh(), then switch to "session" before refresh resolves.
+  blockRefresh = true;
+  const pendingReopen = runtime.openInstance({
+    instanceId: "panel-race",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "reopen-race-host", agentId: null },
+  });
+  await refreshStartedPromise;
+
+  const actionUrl = new URL("/action", panel.url);
+  actionUrl.search = new URL(panel.url).search;
+  const switchRes = await fetch(actionUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actionName: "set_scope", input: { scope: "session" } }),
+  });
+  assert.equal(switchRes.status, 200);
+  assert.equal(fleetService.isPolling(), false);
+
+  // Now let the stale reopen's refresh finish; session scope must remain active and polling must stay off.
+  releaseRefresh();
+  await pendingReopen;
+  assert.equal(fleetService.isPolling(), false);
+  const stateUrl = new URL("/state", panel.url);
+  stateUrl.search = new URL(panel.url).search;
+  const finalState = await (await fetch(stateUrl)).json();
+  assert.equal(finalState.activeScope, "session");
+});
+
+test("concurrent opens of two primary panels keep both registered as fleet viewers", async (t) => {
+  let refreshCount = 0;
+  let releaseFirstRefresh = () => {};
+  let firstRefreshStarted = () => {};
+  const firstRefreshPromise = new Promise((r) => { firstRefreshStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "two-panel-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      refreshCount += 1;
+      if (refreshCount === 1) {
+        firstRefreshStarted();
+        await new Promise((r) => { releaseFirstRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "two-panel-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "two-panel-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A first (blocks in service.refresh), then start panel B concurrently before releasing refresh.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "two-panel-host", agentId: null },
+  });
+  await firstRefreshPromise;
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "two-panel-host", agentId: null },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  releaseFirstRefresh();
+  const [panelA, panelB] = await Promise.all([openA, openB]);
+  assert.equal(fleetService.isPolling(), true);
+
+  // Closing panel B must keep panel A registered as a fleet viewer with polling and projects scope active.
+  await runtime.closeInstance("panel-b");
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  // Closing panel A stops polling cleanly.
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+  assert.ok(panelB.url);
+});
+
+test("closing a newer concurrent fleet panel before refresh completes preserves fleet scope for the surviving panel", async (t) => {
+  let refreshCount = 0;
+  let releaseFirstRefresh = () => {};
+  let firstRefreshStarted = () => {};
+  const firstRefreshPromise = new Promise((r) => { firstRefreshStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "cancel-winner-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      refreshCount += 1;
+      if (refreshCount === 1) {
+        firstRefreshStarted();
+        await new Promise((r) => { releaseFirstRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "cancel-winner-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "cancel-winner-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A (blocks in service.refresh), then open panel B concurrently, then close B BEFORE releasing refresh.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "cancel-winner-host", agentId: null },
+  });
+  await firstRefreshPromise;
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "cancel-winner-host", agentId: null },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  await runtime.closeInstance("panel-b");
+
+  // Release refresh: surviving panel A must win the transition, enter projects scope, and start fleet polling.
+  releaseFirstRefresh();
+  const [panelA] = await Promise.all([openA, openB]);
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+});
+
+test("closing one of two concurrent panels during fleet discovery preserves fleet scope for the surviving panel", async (t) => {
+  let releaseDiscovery = () => {};
+  let discoveryStarted = () => {};
+  const discoveryStartedPromise = new Promise((r) => { discoveryStarted = r; });
+  let scanCalls = 0;
+
+  const progressService = await createProgressService({
+    sessionId: "discovery-close-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "discovery-close-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: {
+      scan: async () => {
+        scanCalls += 1;
+        if (scanCalls === 1) {
+          discoveryStarted();
+          await new Promise((r) => { releaseDiscovery = r; });
+        }
+        return { sessions: [], stats: {} };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "discovery-close-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A (finishes progress refresh, then blocks in fleet discovery) and panel B concurrently.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "discovery-close-host", agentId: null },
+  });
+  await discoveryStartedPromise;
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "discovery-close-host", agentId: null },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Close panel B WHILE fleet discovery is still in flight for panel A.
+  await runtime.closeInstance("panel-b");
+  releaseDiscovery();
+  const [panelA] = await Promise.all([openA, openB]);
+
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+});
+
+test("closing the initiating panel during fleet discovery still schedules polling for a surviving concurrent panel", async (t) => {
+  let releaseDiscovery = () => {};
+  let discoveryStarted = () => {};
+  const discoveryStartedPromise = new Promise((r) => { discoveryStarted = r; });
+  let scanCalls = 0;
+
+  const progressService = await createProgressService({
+    sessionId: "discovery-close-initiator-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "discovery-close-initiator-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: {
+      scan: async () => {
+        scanCalls += 1;
+        if (scanCalls === 1) {
+          discoveryStarted();
+          await new Promise((r) => { releaseDiscovery = r; });
+        }
+        return { sessions: [], stats: {} };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "discovery-close-initiator-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open panel A (initiates fleet discovery), then open panel B while discovery is pending.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "discovery-close-initiator-host", agentId: null },
+  });
+  await discoveryStartedPromise;
+  const panelB = await runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "discovery-close-initiator-host", agentId: null },
+  });
+
+  // Close initiating panel A BEFORE discovery completes; surviving panel B must retain projects scope and start polling.
+  await runtime.closeInstance("panel-a");
+  releaseDiscovery();
+  await openA;
+
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlB = new URL("/state", panelB.url);
+  stateUrlB.search = new URL(panelB.url).search;
+  const stateB = await (await fetch(stateUrlB)).json();
+  assert.equal(stateB.activeScope, "projects");
+
+  await runtime.closeInstance("panel-b");
+  assert.equal(fleetService.isPolling(), false);
+});
+
+test("stale fleet refresh from a prior viewer epoch cannot restore revoked project ownership", async (t) => {
+  let scanCall = 0;
+  let releaseFirstScan = () => {};
+  let firstScanStarted = () => {};
+  const firstScanPromise = new Promise((r) => { firstScanStarted = r; });
+
+  let phase = 1;
+  const fleet = createFleetService({
+    hostSessionId: "proj-stale-owner",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        if (phase === 1) {
+          return [
+            { type: "chat", id: "proj-stale-owner", title: "Project A" },
+            { type: "session", id: "reassigned-w1", name: "Worker 1", coordinating_creator_session_id: "proj-stale-owner" },
+          ];
+        }
+        if (phase === 2) {
+          return [
+            { type: "chat", id: "proj-stale-owner", title: "Project A" },
+            { type: "session", id: "reassigned-w1", name: "Worker 1", coordinating_creator_session_id: "other-project" },
+          ];
+        }
+        // Phase 3: catalog omits reassigned-w1, local scan still has its folder.
+        return [{ type: "chat", id: "proj-stale-owner", title: "Project A" }];
+      }
+      if (name === "get_sessions_status") {
+        return [{ id: "proj-stale-owner", session_type: "agent", activity: { status: "idle" } }];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => {
+        scanCall += 1;
+        if (scanCall === 1) {
+          firstScanStarted();
+          await new Promise((r) => { releaseFirstScan = r; });
+        }
+        return {
+          sessions: [
+            { id: "proj-stale-owner", name: "Project A", todos: [], updatedAt: new Date().toISOString() },
+            { id: "reassigned-w1", name: "Worker 1", todos: [], updatedAt: new Date().toISOString() },
+          ],
+          stats: {},
+        };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleet.shutdown());
+
+  // Epoch 1 starts slow discovery with stale ownership for reassigned-w1.
+  const staleActivate = fleet.setViewerActive("panel-1", true);
+  await firstScanPromise;
+
+  // Close panel-1 (advances viewerEpoch) and reopen panel-2 in Phase 2 where ownership is revoked.
+  await fleet.setViewerActive("panel-1", false);
+  phase = 2;
+  await fleet.setViewerActive("panel-2", true);
+  assert.equal(fleet.snapshot().sessions.some((s) => s.id === "reassigned-w1"), false);
+
+  // Release the stale Epoch 1 refresh; it must NOT re-add reassigned-w1 to confirmedOwnedIds.
+  releaseFirstScan();
+  await staleActivate;
+
+  // Phase 3 omits reassigned-w1 from catalog; it must remain excluded from Project A's board.
+  phase = 3;
+  const finalSnap = await fleet.refreshFleet();
+  assert.equal(finalSnap.sessions.some((s) => s.id === "reassigned-w1"), false);
+});
+
+test("catalog ownership revocation persists when later refreshes omit the worker while status and local artifacts stay stale", async (t) => {
+  let phase = 1;
+  const fleet = createFleetService({
+    hostSessionId: "proj-a",
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") {
+        if (phase === 1) {
+          return [
+            { id: "proj-a", name: "Project A", session_type: "agent" },
+            { id: "moved-w1", name: "Worker 1", parent_session_id: "proj-a", coordinating_creator_session_id: "proj-a" },
+          ];
+        }
+        if (phase === 2) {
+          return [
+            { id: "proj-a", name: "Project A", session_type: "agent" },
+            { id: "moved-w1", name: "Worker 1", parent_session_id: "proj-b", coordinating_creator_session_id: "proj-b" },
+          ];
+        }
+        if (phase === 3) {
+          return [{ id: "proj-a", name: "Project A", session_type: "agent" }];
+        }
+        return [
+          { id: "proj-a", name: "Project A", session_type: "agent" },
+          { id: "moved-w1", name: "Worker 1", parent_session_id: "proj-a", coordinating_creator_session_id: "proj-a" },
+        ];
+      }
+      if (name === "get_sessions_status") {
+        return [
+          { id: "proj-a", name: "Project A", session_type: "agent", activity: { status: "idle" } },
+          {
+            id: "moved-w1",
+            name: "Worker 1",
+            parent_session_id: "proj-a",
+            coordinating_creator_session_id: "proj-a",
+            activity: { status: "busy", waiting_on: "user_input" },
+            awaiting_user_input: true,
+            awaiting_input: { request_id: "req-stale", prompt: "Stale prompt" },
+          },
+        ];
+      }
+      return [];
+    },
+    workerClient: {
+      scan: async () => ({
+        sessions: [
+          { id: "proj-a", name: "Project A", todos: [], updatedAt: new Date().toISOString() },
+          { id: "moved-w1", name: "Worker 1", todos: [{ id: "t1", title: "Work", status: "in_progress" }], updatedAt: new Date().toISOString() },
+        ],
+        stats: {},
+      }),
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleet.shutdown());
+
+  // Snapshot 1: owned by Project A -> present in A's board and inbox.
+  const snap1 = await fleet.refreshFleet();
+  assert.equal(snap1.sessions.some((s) => s.id === "moved-w1"), true);
+  assert.equal(snap1.inbox.some((item) => item.sessionId === "moved-w1"), true);
+
+  // Snapshot 2: catalog reparents moved-w1 to Project B while status still says A -> excluded.
+  phase = 2;
+  const snap2 = await fleet.refreshFleet();
+  assert.equal(snap2.sessions.some((s) => s.id === "moved-w1"), false);
+  assert.equal(snap2.inbox.some((item) => item.sessionId === "moved-w1"), false);
+
+  // Snapshot 3: catalog omits moved-w1 while stale status + local artifacts remain -> MUST stay excluded.
+  phase = 3;
+  const snap3 = await fleet.refreshFleet();
+  assert.equal(snap3.sessions.some((s) => s.id === "moved-w1"), false);
+  assert.equal(snap3.inbox.some((item) => item.sessionId === "moved-w1"), false);
+
+  // Snapshot 4: authoritative catalog re-ownership by Project A restores moved-w1 cleanly.
+  phase = 4;
+  const snap4 = await fleet.refreshFleet();
+  assert.equal(snap4.sessions.some((s) => s.id === "moved-w1"), true);
+});
+
+test("pending panel C opening and closing during panel A set_scope('projects') still registers surviving panel B", async (t) => {
+  let blockThirdRefresh = false;
+  let releaseThirdRefresh = () => {};
+  let thirdRefreshStarted = () => {};
+  const thirdRefreshPromise = new Promise((r) => { thirdRefreshStarted = r; });
+
+  let scanCount = 0;
+  let releaseFirstScan = () => {};
+  let firstScanStarted = () => {};
+  const firstScanPromise = new Promise((r) => { firstScanStarted = r; });
+
+  const progressService = await createProgressService({
+    sessionId: "abc-scope-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => {
+      if (blockThirdRefresh) {
+        blockThirdRefresh = false;
+        thirdRefreshStarted();
+        await new Promise((r) => { releaseThirdRefresh = r; });
+      }
+      return { plan: { exists: false, content: null }, rows: [], dependencies: [] };
+    },
+  });
+  const fleetService = createFleetService({
+    hostSessionId: "abc-scope-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: {
+      scan: async () => {
+        scanCount += 1;
+        if (scanCount === 1) {
+          firstScanStarted();
+          await new Promise((r) => { releaseFirstScan = r; });
+        }
+        return { sessions: [], stats: {} };
+      },
+      stop: async () => {},
+      isRunning: () => false,
+    },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "abc-scope-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Open A and B in default session scope.
+  const panelA = await runtime.openInstance({
+    instanceId: "panel-a",
+    input: {},
+    ctx: { sessionId: "abc-scope-host", agentId: null },
+  });
+  const panelB = await runtime.openInstance({
+    instanceId: "panel-b",
+    input: {},
+    ctx: { sessionId: "abc-scope-host", agentId: null },
+  });
+
+  // Switch A to projects (blocks in fleet discovery while activating A).
+  const actionUrlA = new URL("/action", panelA.url);
+  actionUrlA.search = new URL(panelA.url).search;
+  const switchPromise = fetch(actionUrlA, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actionName: "set_scope", input: { scope: "projects" } }),
+  });
+  await firstScanPromise;
+
+  // Start opening C (blocks in service.refresh), then close both A and C before discovery or refresh finishes.
+  blockThirdRefresh = true;
+  const openC = runtime.openInstance({
+    instanceId: "panel-c",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "abc-scope-host", agentId: null },
+  });
+  await thirdRefreshPromise;
+
+  await runtime.closeInstance("panel-a");
+  await runtime.closeInstance("panel-c");
+  releaseFirstScan();
+  releaseThirdRefresh();
+  await Promise.all([switchPromise.catch(() => {}), openC]);
+
+  // Surviving panel B must remain in projects scope with active fleet polling.
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlB = new URL("/state", panelB.url);
+  stateUrlB.search = new URL(panelB.url).search;
+  const stateB = await (await fetch(stateUrlB)).json();
+  assert.equal(stateB.activeScope, "projects");
+
+  await runtime.closeInstance("panel-b");
+  assert.equal(fleetService.isPolling(), false);
+});
+
+test("panel A finishing refresh while panel B is still refreshing preserves fleet scope when B closes after A returns", async (t) => {
+  let refreshCall = 0;
+  let releaseRefreshA = () => {};
+  let releaseRefreshB = () => {};
+  let refreshAStarted = () => {};
+  let refreshBStarted = () => {};
+  const refreshAPromise = new Promise((r) => { refreshAStarted = r; });
+  const refreshBPromise = new Promise((r) => { refreshBStarted = r; });
+
+  const baseService = await createProgressService({
+    sessionId: "a-before-b-host",
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
+  });
+  const progressService = {
+    ...baseService,
+    refresh: async () => {
+      refreshCall += 1;
+      if (refreshCall === 1) {
+        refreshAStarted();
+        await new Promise((r) => { releaseRefreshA = r; });
+        return baseService.snapshot();
+      }
+      if (refreshCall === 2) {
+        refreshBStarted();
+        await new Promise((r) => { releaseRefreshB = r; });
+        return baseService.snapshot();
+      }
+      return baseService.refresh();
+    },
+  };
+  const fleetService = createFleetService({
+    hostSessionId: "a-before-b-host",
+    pollIntervalMs: 50,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleetService.shutdown());
+
+  const canvasConfig = createProgressCanvas(progressService, "a-before-b-host", { fleetService });
+  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
+  t.after(() => runtime.shutdown());
+
+  // Start opening panel A and panel B concurrently, both in fleet scope.
+  const openA = runtime.openInstance({
+    instanceId: "panel-a",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "a-before-b-host", agentId: null },
+  });
+  await refreshAPromise;
+
+  const openB = runtime.openInstance({
+    instanceId: "panel-b",
+    input: { scope: "fleet" },
+    ctx: { sessionId: "a-before-b-host", agentId: null },
+  });
+  await refreshBPromise;
+
+  // Release panel A's refresh while panel B is still refreshing; A must commit fleet scope instead of yielding to uncommitted B.
+  releaseRefreshA();
+  const panelA = await openA;
+
+  // Now close panel B before B's refresh finishes; A must remain open in projects scope with active fleet polling.
+  await runtime.closeInstance("panel-b");
+  releaseRefreshB();
+  await openB;
+
+  assert.equal(fleetService.isPolling(), true);
+  const stateUrlA = new URL("/state", panelA.url);
+  stateUrlA.search = new URL(panelA.url).search;
+  const stateA = await (await fetch(stateUrlA)).json();
+  assert.equal(stateA.activeScope, "projects");
+
+  await runtime.closeInstance("panel-a");
+  assert.equal(fleetService.isPolling(), false);
+});
+
+test("failed sqlite read after db change marks cached tasks stale/incomplete until a fresh read succeeds", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const stateRoot = join(home, "session-state");
+  const sid = "stale-after-lock";
+  const dir = join(stateRoot, sid);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "workspace.yaml"), `id: ${sid}\nname: Stale Lock Session\n`);
+
+  const dbPath = join(dir, "session.db");
+  const db = new DatabaseSync(dbPath);
+  db.exec("CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT, description TEXT, status TEXT, updated_at TEXT);");
+  db.exec("INSERT INTO todos VALUES ('t1', 'First task', '', 'done', '2026-04-16T00:00:00Z');");
+  db.close();
+
+  const cache = createLocalFleetCache();
+  const snap1 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s1 = snap1.sessions.find((s) => s.id === sid);
+  assert.equal(s1?.todosTruncated, false);
+  assert.equal(s1?.todos.length, 1);
+
+  // Hold a rollback-journal EXCLUSIVE lock after bumping the DB mtime so the reader sees a signature change and hits SQLITE_BUSY.
+  const writer2 = new DatabaseSync(dbPath);
+  writer2.exec("PRAGMA journal_mode = DELETE;");
+  writer2.exec("BEGIN EXCLUSIVE;");
+  writer2.exec("INSERT INTO todos VALUES ('t2', 'Locked write', '', 'pending', '2026-04-16T00:02:00Z');");
+  const bumped = new Date(Date.now() + 5000);
+  utimesSync(dbPath, bumped, bumped);
+
+  const snapLocked = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10, sqliteTimeoutMs: 1 });
+  const sLocked = snapLocked.sessions.find((s) => s.id === sid);
+  assert.equal(snapLocked.stats.sqliteBusySkips, 1);
+  assert.equal(sLocked?.todosTruncated, true, "failed read on changed DB must mark cached tasks truncated/stale");
+
+  // Verify fleet progress refuses to report 100% completion while truncated is true.
+  const fleet = createFleetService({
+    hostSessionId: sid,
+    executeHostTool: async () => [],
+    workerClient: { scan: async () => snapLocked, stop: async () => {}, isRunning: () => false },
+  });
+  t.after(() => fleet.shutdown());
+  const lockedFleet = await fleet.refreshFleet();
+  const lockedEntry = lockedFleet.sessions.find((s) => s.id === sid);
+  assert.equal(lockedEntry?.taskProgress?.truncated, true);
+  assert.equal(lockedEntry?.taskProgress?.percent, null);
+
+  // Release the lock; the next successful read clears todosTruncated and exposes both tasks cleanly.
+  writer2.exec("COMMIT;");
+  writer2.close();
+  const snapRecovered = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const sRecovered = snapRecovered.sessions.find((s) => s.id === sid);
+  assert.equal(sRecovered?.todosTruncated, false);
+  assert.equal(sRecovered?.todos.length, 2);
+});
+
+test("local fleet reader tails lifecycle, prompt, subagent, error, and root-abort events accurately", (t) => {
+  const home = makeTempCopilotHome(t);
+  const stateRoot = join(home, "session-state");
+  const sid = "event-tail-lifecycle";
+  const dir = join(stateRoot, sid);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "workspace.yaml"), `id: ${sid}\nname: Lifecycle Session\n`);
+  const eventsPath = join(dir, "events.jsonl");
+
+  const lines = [
+    "{not-valid-json",
+    JSON.stringify({ type: "user.message", timestamp: "2026-12-01T00:00:01Z", data: {} }),
+    JSON.stringify({ type: "assistant.turn_start", timestamp: "2026-12-01T00:00:02Z", data: {} }),
+    JSON.stringify({ type: "subagent.started", timestamp: "2026-12-01T00:00:03Z", data: { agentId: "sub-1", name: "Explore" } }),
+    JSON.stringify({ type: "subagent.failed", timestamp: "2026-12-01T00:00:04Z", data: { agentId: "sub-1", name: "Explore", error: "timeout" } }),
+    JSON.stringify({ type: "subagent.completed", timestamp: "2026-12-01T00:00:05Z", data: { agentId: "sub-2", name: "Check", cancelled: true } }),
+    JSON.stringify({ type: "user_input.requested", timestamp: "2026-12-01T00:00:06Z", data: { requestId: "hook-skip", question: "Ignored", resolvedByHook: true } }),
+    JSON.stringify({ type: "user_input.requested", timestamp: "2026-12-01T00:00:07Z", data: { requestId: "req-1", question: "Deploy?", choices: ["Yes", "No"], allowFreeform: false } }),
+    JSON.stringify({ type: "exit_plan_mode.requested", timestamp: "2026-12-01T00:00:08Z", data: { requestId: "plan-1", summary: "Ship v2" } }),
+    JSON.stringify({ type: "permission.requested", timestamp: "2026-12-01T00:00:09Z", data: { requestId: "perm-1", toolName: "powershell" } }),
+    JSON.stringify({ type: "elicitation.requested", timestamp: "2026-12-01T00:00:10Z", data: { requestId: "el-1", message: "Auth required" } }),
+    JSON.stringify({ type: "session.error", timestamp: "2026-12-01T00:00:11Z", data: { message: "Stream reset" } }),
+  ];
+  writeFileSync(eventsPath, `${lines.join("\n")}\n`);
+
+  const cache = createLocalFleetCache();
+  const snap1 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s1 = snap1.sessions.find((s) => s.id === sid);
+  assert.equal(s1?.tailState.activity, "waiting");
+  assert.equal(s1?.tailState.lastError?.message, "Stream reset");
+  assert.equal(s1?.tailState.awaitingInputs.length, 1);
+  assert.equal(s1?.tailState.awaitingInput?.requestId, "req-1");
+  assert.equal(s1?.tailState.pendingPlan?.requestId, "plan-1");
+  assert.equal(s1?.tailState.pendingPermission?.requestId, "perm-1");
+  assert.equal(s1?.tailState.pendingElicitation?.requestId, "el-1");
+  assert.equal(s1?.tailState.subagents.find((a) => a.id === "sub-1")?.state, "failed");
+  assert.equal(s1?.tailState.subagents.find((a) => a.id === "sub-2")?.state, "cancelled");
+
+  // Incremental append resolves prompts, starts a new turn (clearing failed subagents), then root abort cancels active subagents.
+  const moreLines = [
+    JSON.stringify({ type: "user_input.completed", timestamp: "2026-12-01T00:00:12Z", data: { requestId: "req-1" } }),
+    JSON.stringify({ type: "exit_plan_mode.completed", timestamp: "2026-12-01T00:00:13Z", data: { requestId: "plan-1" } }),
+    JSON.stringify({ type: "permission.completed", timestamp: "2026-12-01T00:00:14Z", data: { requestId: "perm-1" } }),
+    JSON.stringify({ type: "elicitation.completed", timestamp: "2026-12-01T00:00:15Z", data: { requestId: "el-1" } }),
+    JSON.stringify({ type: "assistant.turn_start", timestamp: "2026-12-01T00:00:16Z", data: {} }),
+    JSON.stringify({ type: "subagent.started", timestamp: "2026-12-01T00:00:17Z", data: { agentId: "sub-3", name: "Builder" } }),
+    JSON.stringify({ type: "abort", timestamp: "2026-12-01T00:00:18Z", data: {} }),
+  ];
+  writeFileSync(eventsPath, `${[...lines, ...moreLines].join("\n")}\n`);
+  const snap2 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s2 = snap2.sessions.find((s) => s.id === sid);
+  assert.equal(s2?.tailState.activity, "idle");
+  assert.equal(s2?.tailState.rootCancelled, true);
+  assert.equal(s2?.tailState.lastError, null);
+  assert.equal(s2?.tailState.awaitingInputs.length, 0);
+  assert.equal(s2?.tailState.pendingPlan, null);
+  assert.equal(s2?.tailState.pendingPermission, null);
+  assert.equal(s2?.tailState.pendingElicitation, null);
+  assert.equal(s2?.tailState.subagents.some((a) => a.id === "sub-1"), false);
+  assert.equal(s2?.tailState.subagents.find((a) => a.id === "sub-3")?.state, "cancelled");
+
+  // Truncating/rotating events.jsonl resets the tail parser cleanly instead of keeping stale state.
+  writeFileSync(eventsPath, `${JSON.stringify({ type: "assistant.turn_end", timestamp: "2026-12-01T00:01:00Z", data: {} })}\n`);
+  const snap3 = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 10 });
+  const s3 = snap3.sessions.find((s) => s.id === sid);
+  assert.equal(s3?.tailState.rootCancelled, false);
+  assert.equal(s3?.tailState.completedTurns, 1);
+});

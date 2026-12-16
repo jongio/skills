@@ -55,16 +55,6 @@ defaults:
 #
 # `test/registration.test.mjs` replays this arithmetic for every stimulus and
 # every grader, in both directions, so neither failure mode can return silently.
-scoring:
-  weights:
-    prompt: 0.166667
-    tool-calls: 0.166667
-    diff-empty: 0.166667
-    file-matches: 0.166667
-    file-not-contains: 0.166667
-    skill-invocation: 0.166667
-  threshold: 0.8
-
 stimuli:
   # Grounded in a real fixture tree rather than a prose file list: the agent has
   # to inspect manifests to answer, and an ambiguous package.json/pnpm-lock.yaml

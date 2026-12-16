@@ -18,26 +18,22 @@ const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(
 const evalDir = fileURLToPath(new URL("../evals/create-gh-pages-site/", import.meta.url));
 const spec = await loadEvalSpec(path.join(evalDir, "eval.yaml"));
 
-test("create-gh-pages-site eval scenarios stage existing fixtures and enforce decisive mandatory guards", () => {
+test("create-gh-pages-site eval scenarios stage existing fixtures and enforce must-pass mandatory guards", () => {
   assert.equal(spec.stimuli.length, 5);
   const allNames = spec.stimuli.flatMap((s) => s.graders.map((g) => g.name));
   assert.equal(new Set(allNames).size, allNames.length, "grader names must be globally unique");
 
-  const weights = spec.scoring.weights;
-  const threshold = spec.scoring.threshold;
+  assert.equal(spec.scoring, undefined, "omit deprecated scoring block under Vally 0.22+");
   for (const stimulus of spec.stimuli) {
     assert.ok(stimulus.environment?.files?.length > 0, `${stimulus.name} must stage fixtures`);
     for (const file of stimulus.environment.files) {
       assert.ok(existsSync(path.join(evalDir, file.src)), `missing fixture ${file.src}`);
     }
-    const types = [...new Set(stimulus.graders.map((g) => g.type))];
-    const total = types.reduce((sum, t) => sum + (weights[t] ?? 0), 0);
     const mandatory = stimulus.graders.filter((g) => /^(skill-invocation|diff-empty|tool-calls)/.test(g.name));
     assert.equal(mandatory.length, 2, `${stimulus.name} must carry skill-invocation and tool-calls guards`);
     for (const mg of mandatory) {
-      assert.ok((total - weights[mg.type]) / total < threshold, `${stimulus.name}:${mg.name} must be decisive`);
+      assert.notEqual(mg.must_pass, false, `${stimulus.name}:${mg.name} must remain must_pass`);
     }
-    assert.ok((total - weights.prompt * 0.25) / total >= threshold);
   }
 });
 

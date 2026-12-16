@@ -17,22 +17,18 @@ const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(
 const specPath = fileURLToPath(new URL("../evals/naming-is-hard/eval.yaml", import.meta.url));
 const spec = await loadEvalSpec(specPath);
 
-test("naming-is-hard eval scenarios enforce unique names, mandatory CI guards, and decisive weights", () => {
+test("naming-is-hard eval scenarios enforce unique names and must-pass mandatory CI guards", () => {
   assert.equal(spec.stimuli.length, 3);
   const allNames = spec.stimuli.flatMap((s) => s.graders.map((g) => g.name));
   assert.equal(new Set(allNames).size, allNames.length, "grader names must be globally unique");
 
-  const weights = spec.scoring.weights;
-  const threshold = spec.scoring.threshold;
+  assert.equal(spec.scoring, undefined, "omit deprecated scoring block under Vally 0.22+");
   for (const stimulus of spec.stimuli) {
-    const types = [...new Set(stimulus.graders.map((g) => g.type))];
-    const total = types.reduce((sum, t) => sum + (weights[t] ?? 0), 0);
     const mandatory = stimulus.graders.filter((g) => /^(skill-invocation|diff-empty|tool-calls)/.test(g.name));
     assert.equal(mandatory.length, 2, `${stimulus.name} must carry skill-invocation and tool-calls guards`);
     for (const mg of mandatory) {
-      assert.ok((total - weights[mg.type]) / total < threshold, `${stimulus.name}:${mg.name} must be decisive`);
+      assert.notEqual(mg.must_pass, false, `${stimulus.name}:${mg.name} must remain must_pass`);
     }
-    assert.ok((total - weights.prompt * 0.25) / total >= threshold);
   }
 });
 

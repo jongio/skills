@@ -372,51 +372,10 @@ test("every stimulus has the complete grader shape", () => {
   assert.equal((evalSpec.match(/^ {10}threshold: 0\.75$/gm) ?? []).length, stimuli.length);
 });
 
-test("scoring makes every grader type decisive", () => {
+test("every grader remains must_pass without deprecated scoring blocks", () => {
   const preamble = evalSpec.slice(0, evalSpec.indexOf("\nstimuli:"));
-  const weightBlock = preamble.match(/^ {2}weights:\n((?: {4}\S+: .*\n)+)/m);
-  assert.ok(weightBlock);
-  const weights = Object.fromEntries(
-    [...weightBlock[1].matchAll(/^ {4}(\S+):\s*([\d.]+)$/gm)].map(([, type, value]) => [
-      type,
-      Number(value),
-    ]),
-  );
-  assert.deepEqual(weights, {
-    prompt: 0.25,
-    "skill-invocation": 0.25,
-    "diff-empty": 0.25,
-    "tool-calls": 0.25,
-  });
-  const threshold = Number(preamble.match(/^ {2}threshold:\s*([\d.]+)$/m)?.[1]);
-  assert.equal(threshold, 0.8);
-
-  const weightedScore = (scores) => {
-    let numerator = 0;
-    let denominator = 0;
-    for (const [type, score] of Object.entries(scores)) {
-      numerator += weights[type] * score;
-      denominator += weights[type];
-    }
-    return numerator / denominator;
-  };
-
-  for (const type of Object.keys(weights)) {
-    const scores = Object.fromEntries(Object.keys(weights).map((name) => [name, 1]));
-    scores[type] = 0;
-    assert.ok(
-      weightedScore(scores) < threshold,
-      `${type} can fail while the stimulus still passes`,
-    );
-  }
-  assert.ok(
-    weightedScore({
-      prompt: 0.75,
-      "skill-invocation": 1,
-      "diff-empty": 1,
-      "tool-calls": 1,
-    }) >= threshold,
-  );
+  assert.doesNotMatch(preamble, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(evalSpec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 });
 
 test("destructive tool-call guards compile and block representative writes", () => {

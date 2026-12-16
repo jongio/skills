@@ -10,6 +10,7 @@ import {
 const COLUMNS = [
   { id: "pending", label: "To do", tone: "muted" },
   { id: "in_progress", label: "Doing", tone: "accent" },
+  { id: "ready_to_merge", label: "Ready to merge", tone: "attention" },
   { id: "blocked", label: "Blocked", tone: "danger" },
   { id: "done", label: "Done", tone: "success" },
 ];
@@ -643,7 +644,7 @@ function App({ state, invoke, connected }) {
           ${tasks.length > 0 && visible.length === 0 && html`<div class="board-empty ck-card"><${Empty}>No tasks match your filters.</${Empty}>
             <button type="button" class="ck-btn ck-btn-sm" onClick=${() => { setQuery(""); setStatusFilter(""); }}>Clear filters</button>
           </div>`}
-          <div class="kanban">${COLUMNS.map((column) => {
+          <div class=${`kanban${tasks.some((task) => taskStatus(task) === "ready_to_merge") ? " kanban-5" : ""}`}>${COLUMNS.filter((column) => column.id !== "ready_to_merge" || tasks.some((task) => taskStatus(task) === "ready_to_merge")).map((column) => {
             const columnTasks = visible.filter((task) => taskStatus(task) === column.id);
             return html`<section class=${`kanban-column column-${column.id}`} key=${column.id} aria-label=${column.label}>
               <div class="column-heading"><span class=${`status-dot tone-${column.tone}`}></span><h3>${column.label}</h3>

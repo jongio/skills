@@ -54,6 +54,8 @@ installed individually or all at once as one plugin.
 | [`diff`](skills/diff/) | Open a GitHub-style side-by-side diff viewer in a Copilot App canvas or local browser with inline review comments and structured review triage. |
 | [`ready`](skills/ready/) | Check whether a change is ready to commit or submit for review, with evidence for each required check. |
 | [`gut-check`](skills/gut-check/) | Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping. |
+| [`project-setup`](skills/project-setup/) | Configure coordinated Project settings, delivery mode (`pr` vs. `local-main`), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview. |
+| [`queue`](skills/queue/) | Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns. |
 
 **How the delivery workflow skills fit together:** triage issues with
 [`backlog-groom`](skills/backlog-groom/), plan and implement with
@@ -79,10 +81,12 @@ turns a one-line prompt into a working canvas:
 
 ## Dev agent
 
-[`dev`](agents/dev.agent.md) is a lightweight (~3 KB) selectable skill-routing agent. Before acting, it checks installed skills, invokes the matching workflow skill (`go`, `pr`, `ready`, `git-tidy`, `refactor`, `test-doctor`, `deps-doctor`, etc.), and holds that skill's read-only and approval gates - while handling plain questions and small direct local edits without over-triggering.
+This plugin ships two lightweight, permission-free role agents under [`agents/`](agents/) (mirrored to `com.github.copilot/agents/`):
 
-- From a checkout: `copilot --plugin-dir . --agent jongio-skills:dev`
-- With the complete plugin installed: `copilot --agent jongio-skills:dev`
+- [`dev`](agents/dev.agent.md) - implementation worker that checks installed skills first, invokes the matching workflow skill (`go`, `pr`, `ready`, `queue`, `project-setup`, `git-tidy`, `refactor`, `test-doctor`, `deps-doctor`, etc.), and holds every read-only and approval gate while handling plain questions and small local edits without over-triggering.
+- [`architect`](agents/architect.agent.md) - architecture and quality-bar guardian owning What, Why, and Quality Bar: runs scheduled delta-only sweeps of the default branch (short-circuiting silently when target ref OID is unchanged), stewards ADRs and cross-repo extraction waves, runs selective 1-turn pre-merge reviews, and converts recurring defects into permanent deterministic repo checks.
+- From a checkout: `copilot --plugin-dir . --agent jongio-skills:dev` (or `:architect`)
+- With the complete plugin installed: `copilot --agent jongio-skills:dev` (or `:architect`)
 - Project-local copy: place `agents/dev.agent.md` at `.github/agents/dev.agent.md` and run `copilot --agent dev`
 
 See [`evals/dev/README.md`](evals/dev/README.md) for the routing evals and paired A/B benchmark results against Copilot's built-in `general-purpose` subagent.
@@ -254,7 +258,7 @@ curl -fsSL https://raw.githubusercontent.com/jongio/skills/main/install.sh | bas
 ./install.sh --clean-only
 ```
 
-**Global agent rules:** Installing `jongio-skills` in GitHub Copilot automatically enables [`com.github.copilot/rules/public-repo-confidentiality.mdc`](com.github.copilot/rules/public-repo-confidentiality.mdc) and [`com.github.copilot/rules/no-negative-parallelism.mdc`](com.github.copilot/rules/no-negative-parallelism.mdc) (`alwaysApply: true`) without modifying any personal dotfiles. The confidentiality rule keeps private repository references and personal home-directory paths out of public repositories and checks outgoing PRs, issues, comments, commits, branch names, and diffs before posting publicly. The direct-writing rule instructs agents to state points positively and avoid rhetorical negative parallelism across chat replies, summaries, PR text, issues, docs, slides, and commit messages. For other coding agents, pass `--install-global-rules` (`-InstallGlobalRules` on PowerShell) to opt in to appending or updating marked `<!-- jongio-skills:<rule-id>:start/end -->` blocks in `~/.agents/AGENTS.md` and targeted non-Copilot global instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`) without overwriting existing content; pass `--remove-global-rules` (`-RemoveGlobalRules`) to strip only those blocks.
+**Global agent rules:** Installing `jongio-skills` in GitHub Copilot automatically enables [`com.github.copilot/rules/public-repo-confidentiality.mdc`](com.github.copilot/rules/public-repo-confidentiality.mdc), [`com.github.copilot/rules/no-negative-parallelism.mdc`](com.github.copilot/rules/no-negative-parallelism.mdc), and [`com.github.copilot/rules/autonomous-standards.mdc`](com.github.copilot/rules/autonomous-standards.mdc) (`alwaysApply: true`) without modifying any personal dotfiles. The confidentiality rule keeps private repository references and personal home-directory paths out of public repositories and checks outgoing PRs, issues, comments, commits, branch names, and diffs before posting publicly. The direct-writing rule instructs agents to state points positively and avoid rhetorical negative parallelism across chat replies, summaries, PR text, issues, docs, slides, and commit messages. The autonomous-standards rule sets concise fallback engineering defaults for repo-first standards, child spawns (`jongio-skills:dev`), quiet Project coordination, FIFO queue draining, rendered UI checks, and gated child archiving. For other coding agents, pass `--install-global-rules` (`-InstallGlobalRules` on PowerShell) to opt in to appending or updating marked `<!-- jongio-skills:<rule-id>:start/end -->` blocks in `~/.agents/AGENTS.md` and targeted non-Copilot global instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`) without overwriting existing content; pass `--remove-global-rules` (`-RemoveGlobalRules`) to strip only those blocks.
 
 Or run each agent's native CLI plugin commands directly:
 
@@ -372,10 +376,10 @@ new plugin content.
 
 ## Dependency maintenance
 
-Active development tooling uses Vally **0.21.0**, pinned in the shared CI tools
+Active development tooling uses Vally **0.22.0**, pinned in the shared CI tools
 and each skill's manifest and lockfile. The active `create-skill` generator uses
 the same pin. The `create-skills-repo` bundled authoring snapshot and its shared
-Vally tooling also use 0.21.0 to preserve byte-for-byte authoring parity and
+Vally tooling also use 0.22.0 to preserve byte-for-byte authoring parity and
 generated-skill compatibility. Intentional evaluation fixtures and unrelated
 template dependencies retain their independent version snapshots.
 
@@ -391,10 +395,10 @@ The site resolves patched `http-cache-semantics` (4.3.0), `sharp` (0.35.6), and
 `undici` (8.14.0) directly through Astro 7.4.13 and `unifont`, so the earlier
 scoped overrides have been removed.
 
-Vally 0.21.0 tooling locks resolve `@github/copilot-sdk` 1.0.34 (with `zod`
+Vally 0.22.0 tooling locks resolve `@github/copilot-sdk` 1.0.34 (with `zod`
 4.6.7 directly), `cross-spawn` 7.1.2, `hono` 4.13.23, and `@hono/node-server`
 2.1.11 without temporary overrides. `skills/create-skill` and its bundled
-`create-skills-repo` snapshot resolve `@azure/msal-node` 7.2.3 directly through
+`create-skills-repo` snapshot resolve `@azure/msal-node` 7.2.4 directly through
 `@azure/identity` 4.14.1, so the temporary MSAL and Zod overrides have been
 removed.
 

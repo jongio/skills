@@ -2,6 +2,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { mergeCanonicalTasks, readProjectQueueFromDb } from "./queue-source.mjs";
 
 const MAX_PLAN_BYTES = 64 * 1024;
 const MAX_BOARD_BYTES = 512 * 1024;
@@ -202,9 +203,15 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
           dependsOn: String(row.depends_on || ""),
         })).filter((row) => row.todoId && row.dependsOn)
       : [];
-    const todosTruncated = rawTodos.length > 2000 || rawDeps.length > 5000;
-    const todos = todosTruncated ? rawTodos.slice(0, 2000) : rawTodos;
-    const dependencies = todosTruncated ? rawDeps.slice(0, 5000) : rawDeps;
+    const baseTodos = rawTodos.length > 2000 ? rawTodos.slice(0, 2000) : rawTodos;
+    const baseDeps = rawDeps.length > 5000 ? rawDeps.slice(0, 5000) : rawDeps;
+    const queue = tables.has("project_queue")
+      ? readProjectQueueFromDb(db, { limit: 2001 })
+      : { rows: [], dependencies: [], truncated: false };
+    const merged = mergeCanonicalTasks(baseTodos, baseDeps, queue.rows, queue.dependencies);
+    const todosTruncated = rawTodos.length > 2000 || rawDeps.length > 5000 || Boolean(queue.truncated);
+    const todos = merged.rows;
+    const dependencies = merged.dependencies;
     const workflows = tables.has("workflow_runs")
       ? db.prepare("SELECT id, status FROM workflow_runs LIMIT 50").all().map((row) => ({
           id: String(row.id || ""),
@@ -219,6 +226,13 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
       : [];
     return { ok: true, todos, dependencies, todosTruncated, workflows, factories };
   } catch (error) {
+    if (error?.code === "QUEUE_IDENTITY_ERROR") {
+      return {
+        ok: false,
+        locked: false,
+        identityError: String(error.message).slice(0, 200),
+      };
+    }
     return { ok: false, locked: true, error: String(error?.message || error).slice(0, 200) };
   } finally {
     try { db?.close(); } catch { /* ensure zero retained handles */ }
@@ -455,7 +469,7 @@ export function readLocalFleetSnapshot({
 
   const candidates = [];
   for (const entry of dirEntries) {
-    if (!entry.isDirectory() || !SAFE_SESSION_ID.test(entry.name)) continue;
+    if (!entry.isDirectory() || entry.name.startsWith(".") || !SAFE_SESSION_ID.test(entry.name)) continue;
     const sessionDir = join(stateRoot, entry.name);
     let subEntries = null;
     try {
@@ -468,7 +482,7 @@ export function readLocalFleetSnapshot({
     const dbStat = safeStat(join(sessionDir, "session.db"));
     const walStat = dbStat ? safeStat(join(sessionDir, "session.db-wal")) : null;
     const dirStat = safeStat(sessionDir);
-    if (!wsStat && !dirStat && !eventsStat && !dbStat) continue;
+    if (!wsStat && !eventsStat && !dbStat) continue;
     const lockState = probeSessionLocks(sessionDir, subEntries, pidAlive);
     const isLive = Boolean(lockState.alive || serversBySession.has(entry.name));
     const recencyMs = Math.max(
@@ -530,10 +544,23 @@ export function readLocalFleetSnapshot({
         cached.todosTruncated = todosTruncated;
         cached.workflows = workflows;
         cached.factories = factories;
-        // Only mark the cache current if no concurrent commit altered the DB or non-empty WAL during our read.
+        cached.dbSignature = postSignature === preSignature ? postSignature : null;
+      } else if (dbResult.identityError) {
+        // Namespace/schema violation is permanent until DB changes; fail closed without masking as a busy lock.
+        const postSignature = computeDbSignature(dbPath);
+        todos = [];
+        dependencies = [];
+        todosTruncated = true;
+        cached.todos = todos;
+        cached.dependencies = dependencies;
+        cached.todosTruncated = true;
         cached.dbSignature = postSignature === preSignature ? postSignature : null;
       } else {
         stats.sqliteBusySkips += 1;
+        // DB signature changed but the read failed/timed out: mark cached tasks stale/incomplete so
+        // fleet progress never reports 100% completion until a fresh read succeeds.
+        todosTruncated = true;
+        cached.todosTruncated = true;
       }
     } else if (!preSignature) {
       todos = [];

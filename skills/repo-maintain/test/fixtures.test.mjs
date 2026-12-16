@@ -58,35 +58,10 @@ test("every synthetic repo-maintain scenario has a staged fixture, mandatory CI 
   }
 });
 
-test("scoring weights are decisive in both directions across all declared grader types", () => {
+test("all declared graders remain must_pass without deprecated scoring blocks", () => {
   assert.match(spec, /runs: 1/);
   assert.match(spec, /timeout: 5m/);
   assert.match(spec, /Offline synthetic/);
-
-  const weights = Object.fromEntries(
-    [...spec.matchAll(/^    (prompt|diff-empty|skill-invocation): ([\d.]+)$/gm)].map(
-      ([, kind, value]) => [kind, Number(value)],
-    ),
-  );
-  const threshold = Number(spec.match(/^  threshold: ([\d.]+)$/m)[1]);
-  const totalWeight = weights.prompt + weights["diff-empty"] + weights["skill-invocation"];
-
-  // Failing any single grader type (score 0 while the other two score 1.0) must fall below threshold.
-  for (const failedType of ["prompt", "diff-empty", "skill-invocation"]) {
-    const remainingWeight = totalWeight - weights[failedType];
-    const normalizedScore = remainingWeight / totalWeight;
-    assert.ok(
-      normalizedScore < threshold,
-      `failing ${failedType} must fail the trial (got ${normalizedScore} >= ${threshold})`,
-    );
-  }
-
-  // Passing both behavioral guards (1.0) plus a 4/5 judge score (0.75) must pass threshold.
-  const passingJudgeFourScore =
-    (weights["diff-empty"] * 1.0 + weights["skill-invocation"] * 1.0 + weights.prompt * 0.75) /
-    totalWeight;
-  assert.ok(
-    passingJudgeFourScore >= threshold,
-    `4/5 prompt + passing guards must pass threshold (got ${passingJudgeFourScore} < ${threshold})`,
-  );
+  assert.doesNotMatch(spec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 });

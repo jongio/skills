@@ -53,14 +53,23 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.deepEqual(Object.keys(keys).sort(), ["description", "name"]);
   assert.equal(keys.name, "dev");
   assert.ok(keys.description.length >= 60 && keys.description.length <= 500);
-  assert.ok(source.length <= 4500, `charter is ${source.length} chars; keep it lightweight (<= 4500)`);
+  assert.ok(source.length <= 3500, `charter is ${source.length} chars; keep it lightweight (<= 3500)`);
   assert.match(source, /Check available skills first/i);
+  assert.match(source, /mandatory before code edits for any multi-file/i);
+  assert.match(source, /investigate\/audit and implement/i);
   assert.match(source, /Do not over-trigger/i);
-  assert.match(source, /Never skip or assume past a required choice or approval gate/i);
-  assert.match(source, /Guard PR proportionality and scope/i);
-  assert.match(source, /default to code and tests as simple as possible while meeting all requirements/i);
-  assert.match(source, /benchmark initial and cumulative production vs\. test diff size against base, comparable sibling code, and the user's goal/i);
-  assert.match(source, /cut speculative CLI flags or parsers, redundant builders, and repetitive test fixtures before shipping/i);
+  assert.match(source, /Never skip approval gates or exit with unanswered questions/i);
+  assert.match(source, /Keep diffs simple and proportional/i);
+  assert.match(source, /Not visually verified on <platform>/);
+  assert.match(source, /hypothetical-case scaffolding/);
+  assert.match(source, /On base advances/i);
+  assert.match(source, /Cross-repo prerequisites/i);
+  assert.match(source, /even in `autopilot`/);
+  assert.match(source, /reuse `project_config` \/\s+Project Memory/);
+  assert.match(source, /URL-aware confidentiality checks/);
+  assert.match(source, /hash-verified local `\.tools\/` caches/);
+  assert.match(source, /Any GitHub\s+PR\/issue\/comment write still invokes `pr`/);
+  assert.match(source, /single-quoted\s+`@'\.\.\.'@`/);
 });
 
 test("dev agent and its evals use ASCII punctuation and no workstation paths", () => {
@@ -77,22 +86,18 @@ test("dev agent and its evals use ASCII punctuation and no workstation paths", (
   }
 });
 
-test("dev eval specs parse without YAML aliases and keep decisive, uniquely named guards", async () => {
+test("dev eval specs parse without YAML aliases and keep must-pass, uniquely named guards", async () => {
   for (const specPath of [evalFile, comparisonFile]) {
     const raw = readFileSync(specPath, "utf8");
     const parsed = parse(raw, { maxAliasCount: 0 });
     assert.ok(parsed.stimuli.length >= 6);
+    assert.equal(parsed.scoring, undefined, `${specPath}: omit deprecated scoring block`);
     const loaded = await loadEvalSpec(specPath);
     assert.equal(loaded.stimuli.length, parsed.stimuli.length);
-
-    const { weights, threshold } = loaded.scoring;
-    const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-    assert.ok(Math.abs(total - 1) < 1e-9, `${specPath}: weights sum to ${total}`);
 
     const names = new Set();
     for (const stimulus of loaded.stimuli) {
       const presentTypes = new Set(stimulus.graders.map((g) => g.type));
-      const activeSum = [...presentTypes].reduce((sum, t) => sum + (weights[t] ?? 0), 0);
       for (const grader of stimulus.graders) {
         assert.ok(!names.has(grader.name), `${specPath}: duplicate grader name ${grader.name}`);
         names.add(grader.name);
@@ -102,11 +107,10 @@ test("dev eval specs parse without YAML aliases and keep decisive, uniquely name
             grader.name.startsWith(grader.type),
             `${specPath}: ${grader.name} must start with ${grader.type}`,
           );
-          const countOfType = stimulus.graders.filter((g) => g.type === grader.type).length;
-          const penalty = (weights[grader.type] / activeSum) / countOfType;
-          assert.ok(
-            1 - penalty < threshold,
-            `${specPath}: failing ${grader.name} alone must drop score below ${threshold} (got ${(1 - penalty).toFixed(3)})`,
+          assert.notEqual(
+            grader.must_pass,
+            false,
+            `${specPath}: mandatory guard ${grader.name} must remain must_pass`,
           );
         }
       }
@@ -282,7 +286,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
   const parentGuards = spec.stimuli.flatMap((s) =>
     s.graders.filter((g) => g.type === "tool-calls" && g.scope === "parent"),
   );
-  assert.equal(parentGuards.length, 8);
+  assert.equal(parentGuards.length, 9);
   for (const guard of parentGuards) {
     const disallowed = new RegExp(guard.config.disallowed[0].name);
     assert.equal(disallowed.test("task"), false, `${guard.name} must allow task`);
@@ -299,7 +303,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
         re: new RegExp(d.command),
       }))),
   );
-  assert.equal(patterns.length, 8);
+  assert.equal(patterns.length, 9);
   for (const { stimulus, re } of patterns) {
     assert.equal(re.test("git merge-base HEAD main"), false, `${stimulus} must allow git merge-base`);
     assert.equal(re.test("git status --short"), false, `${stimulus} must allow git status`);

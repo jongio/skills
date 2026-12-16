@@ -216,21 +216,11 @@ jobs:
           set -euo pipefail
           summary=$(find vally-results -name results.jsonl -type f -print -quit)
           test -n "$summary"
-          # This gate is deliberately STRICTER than vally's own verdict, in two
-          # different ways, and the difference matters when authoring stimuli.
-          #
-          # Prompt graders are forgiven: vally averages their scores into
-          # `overallScore`, so a stimulus that scores 4/5 still contributes and
-          # the eval can pass on the mean.
-          #
-          # skill-invocation, diff-empty, and tool-calls are NOT forgiven. Every
-          # trial of every stimulus must pass all three.
-          #
-          # The practical consequence: a stimulus whose correct answer can be
-          # produced WITHOUT opening the skill (a flat refusal, or a question
-          # back to the user) will intermittently fail skill-invocation and make
-          # this job look randomly broken. Write every stimulus so a correct
-          # answer requires skill-specific knowledge.
+          # Under Vally 0.22+, graders are binary must-pass by default
+          # (`scoringApplied: false`). Every eval, trial, and mandatory
+          # `skill-invocation`, `diff-empty`, and `tool-calls` guard must pass.
+          # If a legacy summary reports `scoringApplied: true`, its score must
+          # also meet its threshold.
           jq -s -e '
             ([.[] | select(.type == "trial-result")] | group_by(.stimulus)) as $stimuli |
             ([.[] | select(.type == "run-summary")] | last) as $run |
@@ -239,11 +229,11 @@ jobs:
             ($run.evals | length > 0) and
             ($run.evals | all(
               (.passed == true) and
-              (.scoringApplied == true) and
-              (.overallScore >= .threshold)
+              (if .scoringApplied == true then (.overallScore >= .threshold) else true end)
             )) and
             ($stimuli | length > 0) and
             ($stimuli | all(
+              all(.[]; .status == "success" and .gradeResult.passed == true) and
               all(.[].gradeResult.details[];
                 if (.name | test("^(skill-invocation|diff-empty|tool-calls)"))
                 then .passed == true

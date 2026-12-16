@@ -4,14 +4,22 @@ import { join } from "node:path";
 import { createProgressService } from "./progress.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "./canvas.mjs";
 import { createCanvasRuntime } from "./canvas-kit/server.mjs";
-import { userStore, workspaceStore, sessionStore } from "./canvas-kit/storage.mjs";
+import { workspaceStore, sessionStore } from "./canvas-kit/storage.mjs";
 import { validate } from "./canvas-kit/validate.mjs";
 import { createFleetService } from "./fleet-service.mjs";
 import { createFleetWorkerClient } from "./fleet-worker-client.mjs";
-import { actorFor, createFeedbackGate, createProgressEventGate, isProgressEvent, progressInputSchema, readSessionSources } from "./host.mjs";
+import {
+  actorFor,
+  createCanvasOpenerTracker,
+  createProgressEventGate,
+  isMutatingSqlTool,
+  isProgressEvent,
+  progressInputSchema,
+  readSessionSources,
+} from "./host.mjs";
 import { acquireProvider } from "./provider.mjs";
 import { createTrackingSync, trackingChangeKind, trackingResult } from "./references.mjs";
-import { acquireFleetLeader, createRecoveryWatchdog } from "./watchdog.mjs";
+import { createRecoveryWatchdog } from "./watchdog.mjs";
 
 // One SDK connection is required: disconnect/rejoin loses canvas callbacks on
 // the supported host. An OS-owned session lease prevents duplicate loaders.
@@ -33,6 +41,15 @@ if (lease) {
     properties: { scope: { type: "string", enum: ["session", "fleet", "projects", "inbox"] } },
     additionalProperties: false,
   };
+  const canvasOpener = createCanvasOpenerTracker();
+  let stopped = false;
+  let refreshTimer;
+  function scheduleRefresh() {
+    if (stopped || !service) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => service.refresh().catch(() => {}), 100);
+    refreshTimer.unref?.();
+  }
   const canvas = createCanvas({
     id: "session-progress",
     displayName: "Session Board Canvas",
@@ -49,17 +66,33 @@ if (lease) {
       },
     })),
     open: async (ctx) => {
+      const capturedOpenCtx = process.env.SESSION_ID
+        ? canvasOpener.resolveOpenContext(ctx, process.env.SESSION_ID)
+        : null;
       await ready;
       checkSession(ctx, session);
-      return runtime.openInstance({ instanceId: ctx.instanceId, input: ctx.input, ctx });
+      const openCtx = capturedOpenCtx && session.sessionId === process.env.SESSION_ID
+        ? capturedOpenCtx
+        : canvasOpener.resolveOpenContext(ctx, session.sessionId);
+      return runtime.openInstance({ instanceId: ctx.instanceId, input: ctx.input, ctx: openCtx });
     },
     onClose: async (ctx) => { await ready; await runtime.closeInstance(ctx.instanceId); },
   });
-  const feedbackGate = createFeedbackGate();
   const session = await joinSession({
     hooks: {
+      onPreToolUse: async (input, invocation) => {
+        if (invocation.sessionId !== process.env.SESSION_ID) return;
+        canvasOpener.observePreToolUse(input, invocation, process.env.SESSION_ID);
+      },
       onPostToolUse: async (input, invocation) => {
         if (invocation.sessionId !== process.env.SESSION_ID) return;
+        canvasOpener.observePostToolUse(input, invocation, process.env.SESSION_ID);
+        if (isMutatingSqlTool(input)) {
+          try {
+            await ready;
+            scheduleRefresh();
+          } catch {}
+        }
         const delta = trackingResult(input);
         if (delta) {
           if (input.toolArgs?.action === "list" && tracking?.isReading(delta.kind)) return;
@@ -75,11 +108,10 @@ if (lease) {
             await logTrackingError(error);
           }
         }
-        return feedbackGate.evaluateToolHook(input, invocation, process.env.SESSION_ID);
       },
       onPostToolUseFailure: async (input, invocation) => {
         if (invocation.sessionId !== process.env.SESSION_ID) return;
-        return feedbackGate.evaluateToolHook(input, invocation, process.env.SESSION_ID);
+        canvasOpener.observePostToolUse(input, invocation, process.env.SESSION_ID);
       },
     },
     canvases: [canvas],
@@ -104,8 +136,6 @@ if (lease) {
       },
     }],
   });
-  let stopped = false;
-  let refreshTimer;
   async function logTrackingError(error) {
     try { await session.log(`Session board tracking sync unavailable: ${String(error.message).slice(0, 300)}`); }
     catch {}
@@ -122,16 +152,14 @@ if (lease) {
     if (trackingKind) return refreshTracking(trackingKind).catch(logTrackingError);
     if (event.type === "session.plan_changed" || event.type === "session.todos_changed" ||
         event.type === "session.resume" || event.type === "session.compaction_complete") {
-      clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => service.refresh().catch(() => {}), 100);
-      refreshTimer.unref?.();
+      scheduleRefresh();
     } else {
       return service.observe(event).catch(() => {});
     }
   };
   const events = createProgressEventGate(handle);
   const unsubscribe = session.on((event) => {
-    feedbackGate.observe(event);
+    canvasOpener.observeEvent(event);
     if (isProgressEvent(event)) events.push(event);
   });
   const initializing = (async () => {
@@ -157,11 +185,9 @@ if (lease) {
       executeHostTool: (name, args) => session.rpc.tools.execute({ name, arguments: args }),
       askHostAgent: (prompt) => session.send({ prompt }),
       workerClient,
-      acquireLeader: () => acquireFleetLeader(copilotHome),
-      createWatchdog: async ({ isLeader }) =>
+      createWatchdog: async () =>
         createRecoveryWatchdog({
-          store: userStore("session-progress", "fleet-recovery.json"),
-          isLeader,
+          store: sessionStore(session.sessionId, "session-progress", "fleet-recovery.json"),
           recoverSession: async ({ sessionId: targetId, prompt }) => {
             const toolResult = await session.rpc.tools.execute({
               name: "send_session_message",

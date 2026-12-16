@@ -119,13 +119,9 @@ test("every seeded case uses its expected overlays", () => {
   }
 });
 
-test("every scenario has decisive mandatory guards and unique valid grader names", () => {
-  const scoring = spec.match(/^scoring:\n  weights:\n([\s\S]*?)^  threshold: ([0-9.]+)$/m);
-  assert.ok(scoring);
-  const weights = Object.fromEntries([...scoring[1].matchAll(/^    ([a-z-]+): ([0-9.]+)$/gm)]
-    .map(([, name, weight]) => [name, Number(weight)]));
-  const threshold = Number(scoring[2]);
-  assert.ok(Math.abs(Object.values(weights).reduce((sum, weight) => sum + weight, 0) - 1) < 1e-9);
+test("every scenario has must-pass mandatory guards and unique valid grader names", () => {
+  assert.doesNotMatch(spec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 
   const guardPrefixes = ["skill-invocation", "diff-empty", "tool-calls"];
   const graderNames = [];
@@ -134,7 +130,6 @@ test("every scenario has decisive mandatory guards and unique valid grader names
     graderNames.push(...names);
     for (const prefix of guardPrefixes) {
       assert.ok(names.some((name) => name.startsWith(prefix)), `${block.slice(0, block.indexOf("\n"))}: missing ${prefix}`);
-      assert.ok(threshold > 1 - weights[prefix], `${prefix} failure must drop the score below threshold`);
     }
   }
   assert.equal(new Set(graderNames).size, graderNames.length, "grader names must be globally unique");

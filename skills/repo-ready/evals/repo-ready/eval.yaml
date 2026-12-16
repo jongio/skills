@@ -13,14 +13,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.52
-    skill-invocation: 0.16
-    diff-empty: 0.16
-    tool-calls: 0.16
-  threshold: 0.85
-
 stimuli:
   - name: visibility-never-inferred
     prompt: >-

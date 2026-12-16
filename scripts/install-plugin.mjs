@@ -33,6 +33,12 @@ export const GLOBAL_RULES = Object.freeze([
     startMarker: "<!-- jongio-skills:no-negative-parallelism:start -->",
     endMarker: "<!-- jongio-skills:no-negative-parallelism:end -->",
   }),
+  Object.freeze({
+    id: "autonomous-standards",
+    sourceRelative: join("com.github.copilot", "rules", "autonomous-standards.mdc"),
+    startMarker: "<!-- jongio-skills:autonomous-standards:start -->",
+    endMarker: "<!-- jongio-skills:autonomous-standards:end -->",
+  }),
 ]);
 export const GLOBAL_RULE_SOURCE_RELATIVE = GLOBAL_RULES[0].sourceRelative;
 export const GLOBAL_RULE_START_MARKER = GLOBAL_RULES[0].startMarker;
@@ -890,7 +896,7 @@ async function main() {
         "  --clean-only           Only remove conflicting raw global skill copies",
         "  --clean-shared         Allow removing shared ~/.agents/skills entries even if unmigrated consumers exist",
         "  --install-global-rules Opt in to appending/updating the marked global rules (public-repo-confidentiality,",
-        "                         no-negative-parallelism) in ~/.agents/AGENTS.md and targeted non-Copilot global",
+        "                         no-negative-parallelism, autonomous-standards) in ~/.agents/AGENTS.md and targeted non-Copilot global",
         "                         instruction files (Copilot loads rules automatically from com.github.copilot/rules/)",
         "  --remove-global-rules  Remove only the marked global rule blocks from global instruction files",
         "  --dry-run              Preview planned cleanup, rule updates, and native CLI plugin commands without executing",

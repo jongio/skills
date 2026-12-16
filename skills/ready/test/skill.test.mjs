@@ -57,6 +57,7 @@ test("second look runs by default and READY requires it", () => {
   assert.match(skill, /\*\*READY\*\*: every applicable requirement passed with current evidence, including the second look/);
   assert.match(skill, /unrequested changes to shared behavior that existing callers rely on/);
   assert.match(skill, /Without a reviewer, reread the diff, disclose the fallback and give at most `READY WITH GAPS`/);
+  assert.match(skill, /docs-only changes, small \(<50-line\) localized bug fixes, and routine <=200-line single-repo changes/);
 });
 
 test("shared review covers scope, contracts and bounded independent review", () => {
@@ -116,4 +117,20 @@ test("design checklist, quality guide, and second look cover architecture, reuse
   assert.match(quality, /newly added class, helper, or public export have a production caller, or are its only callers tests without it being explicitly required as part of the public API contract/);
   assert.match(quality, /new imports in lightweight or shared entrypoints \(such as config loaders, CLI startup, or lightweight subpath exports\) preserve subpath boundaries so sharing a constant or helper does not drag heavy transitive dependencies into cold paths/);
   assert.match(quality, /negated or inverted copy/);
+});
+
+test("ready covers conditional user-facing UX, visual evidence, and surface parity without waiving READY WITH GAPS", async () => {
+  const quality = (await readFile(new URL("../references/quality.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(skill, /\| User-facing UX, visual and surface parity \| Mark `N\/A` for non-UI, single-surface changes/);
+  assert.match(skill, /delegates a shared sibling surface.*tracked downstream queue item ID/);
+  assert.match(skill, /per-platform verification status \(`Verified` vs\. `Not verified` for each declared UI surface\)/);
+  assert.match(skill, /sibling control overlap, viewport clipping, broken text truncation, and safe-area\/notch collisions/);
+  assert.match(skill, /Compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);
+  assert.match(skill, /if required visual verification could not run on any declared platform, report `Not verified` \(which gives `READY WITH GAPS`, never `READY`/);
+  assert.match(skill, /accepted_unverified_ui_platforms_json/);
+  assert.match(skill, /Not verified \(accepted: no local runner\)/);
+  assert.match(quality, /## User-facing UX, visual craft, and surface parity/);
+  assert.match(quality, /sibling control overlap, viewport clipping, broken text truncation, or safe-area\/notch collisions/);
+  assert.match(quality, /compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);
+  assert.match(quality, /sibling surfaces declared by repository instructions updated in sync/);
 });

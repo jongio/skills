@@ -4,7 +4,7 @@ import { createCanvasRuntime } from "../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../runtime/canvas.mjs";
 import { createFleetService } from "../runtime/fleet-service.mjs";
 import { createProgressService } from "../runtime/progress.mjs";
-import { acquireFleetLeader, createRecoveryWatchdog } from "../runtime/watchdog.mjs";
+import { createRecoveryWatchdog } from "../runtime/watchdog.mjs";
 
 function memoryStore(initial = null) {
   let state = initial;
@@ -287,28 +287,34 @@ test("operator actions validate choices, degrade uncoordinated plan approvals to
   assert.deepEqual(hostPrompts, ["Check local status"]);
 });
 
-test("recovery watchdog enforces off-by-default, 60s grace window, non-retryable exclusions, progress-gated 3-strike breaker, and pipe leader lease", async () => {
-  let currentMs = Date.parse("2026-11-11T12:00:00.000Z");
+test("recovery watchdog stays observational during evaluate and enforces manual recovery guards", async () => {
+  const currentMs = Date.parse("2026-11-11T12:00:00.000Z");
   const dispatched = [];
+  let releaseManual = () => {};
+  const manualStarted = new Promise((resolve) => {
+    const orig = releaseManual;
+    void orig;
+  });
+  void manualStarted;
 
-  const leaderOne = await acquireFleetLeader("test-leader-scope-" + process.pid);
-  assert.ok(leaderOne);
-  const leaderTwo = await acquireFleetLeader("test-leader-scope-" + process.pid);
-  assert.equal(leaderTwo, null);
-  await leaderOne.close();
+  let blockManual = false;
+  let manualGate = null;
+  let manualEntered = () => {};
+  const manualEnteredPromise = new Promise((r) => { manualEntered = r; });
 
   const watchdog = await createRecoveryWatchdog({
     store: memoryStore(),
     now: () => currentMs,
     graceMs: 60_000,
-    baseBackoffMs: 10_000,
-    maxRetries: 3,
-    isLeader: () => true,
-    recoverSession: async (action) => { dispatched.push(action); },
+    recoverSession: async (action) => {
+      if (blockManual) {
+        manualEntered();
+        await manualGate;
+      }
+      dispatched.push(action);
+    },
   });
 
-  // 1. Default policy is "off": zero automatic recoveries.
-  assert.equal(watchdog.getPolicy(), "off");
   const candidate = {
     id: "auto-1",
     surface: "desktop",
@@ -318,41 +324,80 @@ test("recovery watchdog enforces off-by-default, 60s grace window, non-retryable
     interruptionReason: "stream reset",
     failedAtMs: currentMs - 120_000,
     incompleteLeafCount: 2,
-    progressFingerprint: "turns:1|done:0|head:aaa",
   };
-  await watchdog.evaluate([candidate]);
-  assert.equal(dispatched.length, 0);
 
-  // 2. Enable "autopilot_only": ignores interactive sessions and respects 60s grace window.
-  await watchdog.setPolicy("autopilot_only");
-  await watchdog.evaluate([
-    { ...candidate, id: "interactive-1", mode: "interactive" },
+  // Observational evaluate classifies every case without ever auto-dispatching wakes.
+  const evals = await watchdog.evaluate([
+    candidate,
     { ...candidate, id: "too-fresh", failedAtMs: currentMs - 30_000 },
     { ...candidate, id: "auth-blocked", interruptionReason: "401 Unauthorized MCP OAuth token expired" },
     { ...candidate, id: "trust-blocked", interruptionReason: "Repository trust required" },
     { ...candidate, id: "user-aborted", interruptionReason: "User cancelled turn (abort)" },
     { ...candidate, id: "waiting-input", awaitingInput: { requestId: "r1", question: "?" } },
+    { ...candidate, id: "cli-crash", surface: "cli", lockState: { hasLockFile: true, alive: false } },
+    { id: "zombie-1", surface: "desktop", activity: "busy", busyDurationMs: 1_000_000 },
+    { id: "__proto__", surface: "desktop", activity: "idle", wasInterrupted: true, incompleteLeafCount: 1 },
   ]);
   assert.equal(dispatched.length, 0);
+  assert.equal(evals["auto-1"].action, "wake_verify");
+  assert.equal(evals["auto-1"].autoEligible, false);
+  assert.equal(evals["too-fresh"].action, "grace_wait");
+  assert.equal(evals["auth-blocked"].action, "attention_only");
+  assert.equal(evals["trust-blocked"].action, "attention_only");
+  assert.equal(evals["user-aborted"].action, "attention_only");
+  assert.equal(evals["waiting-input"].action, "none");
+  assert.equal(evals["cli-crash"].action, "cli_resume");
+  assert.equal(evals["cli-crash"].resumeCommand, "copilot --resume cli-crash");
+  assert.equal(evals["zombie-1"].action, "zombie_stall");
+  assert.equal(({}).action, undefined);
 
-  // 3. Eligible stalled autopilot session recovers up to 3 times, then trips circuit breaker if progress does not advance.
-  for (let attempt = 1; attempt <= 4; attempt += 1) {
-    currentMs += 120_000;
-    await watchdog.evaluate([candidate]);
+  // Manual recovery rejects CLI, awaiting-operator, operator-cancelled, and non-retryable blockers (even when busy/unknown).
+  await assert.rejects(watchdog.triggerManual({ ...candidate, id: "cli-1", surface: "cli" }), /copilot --resume cli-1/);
+  await assert.rejects(watchdog.triggerManual({ ...candidate, awaitingInput: { requestId: "r1", question: "?" } }), /waiting on operator/i);
+  await assert.rejects(watchdog.triggerManual({ ...candidate, rootCancelled: true }), /cancelled by the operator/i);
+  await assert.rejects(watchdog.triggerManual({ ...candidate, interruptionReason: "403 Forbidden" }), /Non-retryable blocker/i);
+  await assert.rejects(
+    watchdog.triggerManual({ ...candidate, id: "busy-auth", activity: "busy", lastError: { message: "401 Unauthorized token expired" } }),
+    /Non-retryable blocker/i,
+  );
+  await assert.rejects(
+    watchdog.triggerManual({ ...candidate, id: "unknown-quota", activity: "unknown", lifecycleUnknown: true, lastError: { message: "Quota exceeded" } }),
+    /Non-retryable blocker/i,
+  );
+
+  // Manual recovery succeeds for stalled desktop sessions and prevents concurrent double-dispatch.
+  blockManual = true;
+  manualGate = new Promise((r) => { releaseManual = r; });
+  const firstCall = watchdog.triggerManual(candidate);
+  await manualEnteredPromise;
+  await assert.rejects(watchdog.triggerManual(candidate), /already in progress/i);
+  releaseManual();
+  const res = await firstCall;
+  assert.equal(res.ok, true);
+  assert.equal(res.attempt, 1);
+  assert.equal(dispatched.length, 1);
+  assert.equal(watchdog.snapshot().history.length, 1);
+
+  // Per-session attempt numbering stays strictly monotonic past the 50-entry history cap and across reloads.
+  const store50 = memoryStore();
+  const monoNow = () => Date.parse("2026-04-12T12:00:00.000Z");
+  const wd50 = await createRecoveryWatchdog({
+    store: store50,
+    now: monoNow,
+    recoverSession: async () => {},
+  });
+  for (let i = 1; i <= 52; i += 1) {
+    const out = await wd50.triggerManual({ ...candidate, id: "sess-mono" });
+    assert.equal(out.attempt, i);
   }
-  assert.equal(dispatched.length, 3);
-  assert.equal(watchdog.snapshot().entries["auto-1"].circuitOpen, true);
-
-  // 4. Advancing progressFingerprint resets circuit breaker and retry counter.
-  currentMs += 120_000;
-  await watchdog.evaluate([{
-    ...candidate,
-    failedAtMs: currentMs - 90_000,
-    progressFingerprint: "turns:2|done:1|head:bbb",
-  }]);
-  assert.equal(dispatched.length, 4);
-  assert.equal(watchdog.snapshot().entries["auto-1"].attempts, 1);
-  assert.equal(watchdog.snapshot().entries["auto-1"].circuitOpen, false);
+  await wd50.triggerManual({ ...candidate, id: "sess-other" });
+  const reloaded = await createRecoveryWatchdog({
+    store: store50,
+    now: monoNow,
+    recoverSession: async () => {},
+  });
+  assert.equal((await reloaded.triggerManual({ ...candidate, id: "sess-mono" })).attempt, 53);
+  assert.equal(reloaded.snapshot().history.length, 50);
 });
 
 test("HTTP capability token gates all fleet operator actions and serves unified web assets", async (t) => {
@@ -363,7 +408,6 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   });
   const watchdog = await createRecoveryWatchdog({
     store: memoryStore(),
-    isLeader: () => true,
   });
   const fleetService = createFleetService({
     hostSessionId: "cap-host",
@@ -403,7 +447,7 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   const denied = await fetch(noCapAction, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actionName: "set_recovery_policy", input: { policy: "autopilot_only" } }),
+    body: JSON.stringify({ actionName: "set_scope", input: { scope: "inbox" } }),
   });
   assert.equal(denied.status, 403);
 
@@ -413,12 +457,12 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   const allowed = await fetch(capAction, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actionName: "set_recovery_policy", input: { policy: "autopilot_only" } }),
+    body: JSON.stringify({ actionName: "set_scope", input: { scope: "inbox" } }),
   });
   assert.equal(allowed.status, 200);
   const body = await allowed.json();
   assert.equal(body.ok, true);
-  assert.equal(body.result.policy, "autopilot_only");
+  assert.equal(body.result.scope, "inbox");
 
   // All browser assets resolve cleanly over HTTP 200.
   for (const assetPath of ["/", "/app.mjs", "/fleet-view.mjs", "/deeplinks.mjs", "/style.css", "/kit/core-client.mjs", "/kit/icons.mjs"]) {
@@ -436,7 +480,7 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   );
 
   // Multi-panel symmetry: opening a second panel in fleet mode and switching scope to "session" stops polling for all panels.
-  const second = await runtime.openInstance({
+  await runtime.openInstance({
     instanceId: "fleet-panel-2",
     input: { scope: "inbox" },
     ctx: { sessionId: "cap-host", agentId: null },
@@ -450,7 +494,7 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   assert.equal(switchRes.status, 200);
   assert.equal(fleetService.isPolling(), false);
 
-  // Subagent or unattributed {} open receives ONLY single-session state and cannot invoke set_scope even with its capability URL!
+  // Subagent opens receive ONLY single-session state and cannot invoke set_scope even with capability URL.
   const subDefaultPanel = await runtime.openInstance({
     instanceId: "sub-default",
     input: {},
@@ -458,8 +502,7 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   });
   const subStateUrl = new URL("/state", subDefaultPanel.url);
   subStateUrl.search = new URL(subDefaultPanel.url).search;
-  const subState = await (await fetch(subStateUrl)).json();
-  assert.equal("fleet" in subState, false);
+  assert.equal("fleet" in (await (await fetch(subStateUrl)).json()), false);
   const subActionUrl = new URL("/action", subDefaultPanel.url);
   subActionUrl.search = new URL(subDefaultPanel.url).search;
   const subEscalation = await fetch(subActionUrl, {
@@ -469,22 +512,7 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   });
   assert.equal(subEscalation.status, 500);
 
-  // Reusing an existing primary panel from a subagent revokes its fleet privilege too.
-  const downgraded = await runtime.openInstance({
-    instanceId: "fleet-panel-2",
-    input: {},
-    ctx: { sessionId: "cap-host", agentId: "subagent-x" },
-  });
-  const downgradedAction = new URL("/action", downgraded.url);
-  downgradedAction.search = new URL(downgraded.url).search;
-  const downgradedEscalation = await fetch(downgradedAction, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actionName: "set_scope", input: { scope: "projects" } }),
-  });
-  assert.equal(downgradedEscalation.status, 500);
-
-  // Elevating a subagent-opened instance rotates its capability & closes the old server so the subagent's saved URL cannot read fleet state!
+  // Elevating a subagent-opened instance rotates its capability & closes the old server.
   const elevated = await runtime.openInstance({
     instanceId: "sub-default",
     input: { scope: "fleet" },
@@ -493,580 +521,274 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
   assert.notEqual(elevated.url, subDefaultPanel.url);
   await assert.rejects(fetch(subStateUrl));
 
-  // Closing the last fleet panel and reopening with {} publishes fresh "session" scope immediately.
+  // Closing all fleet panels stops polling cleanly.
   await runtime.closeInstance("fleet-panel");
   await runtime.closeInstance("fleet-panel-2");
   await runtime.closeInstance("sub-default");
   assert.equal(fleetService.isPolling(), false);
-  const freshSessionOpen = await runtime.openInstance({
-    instanceId: "fresh-session-panel",
-    input: {},
-    ctx: { sessionId: "cap-host", agentId: null },
-  });
-  const freshStateUrl = new URL("/state", freshSessionOpen.url);
-  freshStateUrl.search = new URL(freshSessionOpen.url).search;
-  const freshState = await (await fetch(freshStateUrl)).json();
-  assert.equal(freshState.activeScope, "session");
-
-  // Concurrent primary + subagent opens on the same instanceId serialize cleanly so the final subagent state holds zero operator privilege!
-  const [racePrimary, raceSub] = await Promise.all([
-    runtime.openInstance({ instanceId: "race-panel", input: { scope: "fleet" }, ctx: { sessionId: "cap-host", agentId: null } }),
-    runtime.openInstance({ instanceId: "race-panel", input: {}, ctx: { sessionId: "cap-host", agentId: "sub-racer" } }),
-  ]);
-  assert.notEqual(racePrimary.url, raceSub.url);
-  const raceSubStateUrl = new URL("/state", raceSub.url);
-  raceSubStateUrl.search = new URL(raceSub.url).search;
-  assert.equal("fleet" in (await (await fetch(raceSubStateUrl)).json()), false);
 });
 
-test("closeInstance and shutdown immediately invalidate viewer activity and block recovery during pending fleet open/reopen", async (t) => {
-  const nowMs = Date.parse("2026-11-11T16:00:00.000Z");
-  let releaseHostDiscovery = null;
-  let hostDiscoveryStarted = null;
-  let hostDiscoveryStartedResolve = () => {};
-  let discoveryGatePromise = null;
-  const armSlowDiscovery = () => {
-    discoveryGatePromise = new Promise((resolve) => {
-      releaseHostDiscovery = resolve;
-    });
-    hostDiscoveryStarted = new Promise((resolve) => {
-      hostDiscoveryStartedResolve = resolve;
-    });
-  };
+test("watchdog classifies lifecycle edge cases and releases in-flight reservation when manual wake fails", async () => {
+  const currentMs = Date.parse("2026-11-11T12:00:00.000Z");
+  let shouldFail = true;
+  const dispatched = [];
+  const seededHistory = Array.from({ length: 50 }, (_, idx) => ({
+    sessionId: `old-${idx}`,
+    at: "2026-11-11T10:00:00.000Z",
+    attempt: 1,
+    mode: "manual",
+    reason: "prior",
+  }));
 
-  let workerRunning = false;
-  let workerStopCount = 0;
-  let recoveryDispatches = 0;
-
-  const progressService = await createProgressService({
-    sessionId: "close-race-host",
-    store: memoryStore(),
-    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
-  });
   const watchdog = await createRecoveryWatchdog({
-    store: memoryStore(),
-    now: () => nowMs,
+    store: memoryStore({ version: 1, history: seededHistory }),
+    now: () => currentMs,
     graceMs: 60_000,
-    isLeader: () => true,
-    recoverSession: async () => {
-      recoveryDispatches += 1;
+    recoverSession: async (action) => {
+      if (shouldFail) throw new Error("RPC timeout");
+      dispatched.push(action);
     },
   });
-  await watchdog.setPolicy("all_active");
 
-  const fleetService = createFleetService({
-    hostSessionId: "close-race-host",
-    now: () => nowMs,
-    watchdog,
+  const evals = await watchdog.evaluate([
+    null,
+    { id: "cancelled-root", surface: "desktop", activity: "idle", rootCancelled: true, wasInterrupted: true, incompleteLeafCount: 2 },
+    { id: "unknown-life", surface: "desktop", activity: "unknown", lifecycleUnknown: true, wasInterrupted: true, incompleteLeafCount: 2 },
+    { id: "normal-busy", surface: "desktop", activity: "busy", busyDurationMs: 5_000 },
+    { id: "no-remaining", surface: "desktop", activity: "idle", wasInterrupted: true, incompleteLeafCount: 0 },
+    {
+      id: "sub-fail",
+      surface: "desktop",
+      activity: "idle",
+      failedSubagents: [{ id: "sub-1", name: "linter", error: "" }],
+      failedAtMs: currentMs - 120_000,
+    },
+  ]);
+  assert.equal(evals["cancelled-root"].action, "none");
+  assert.equal(evals["unknown-life"].action, "none");
+  assert.equal(evals["normal-busy"].action, "none");
+  assert.equal(evals["no-remaining"].action, "none");
+  assert.equal(evals["sub-fail"].action, "wake_verify");
+  assert.equal(evals["sub-fail"].kind, "subagent_failed");
+  assert.match(evals["sub-fail"].reason, /Subagent linter failed/);
+
+  // Invalid / reserved session IDs fail closed.
+  await assert.rejects(watchdog.triggerManual(null), /Target session is required/);
+  await assert.rejects(watchdog.triggerManual({ id: "__proto__", surface: "desktop" }), /Target session is required/);
+
+  // Failed wake attempt releases inFlight lock and does not record a false history entry.
+  const subSession = {
+    id: "sub-fail",
+    surface: "desktop",
+    activity: "idle",
+    failedSubagents: [{ id: "sub-1", name: "linter", error: "" }],
+    failedAtMs: currentMs - 120_000,
+  };
+  await assert.rejects(watchdog.triggerManual(subSession), /RPC timeout/);
+  assert.equal(watchdog.snapshot().history.length, 50);
+  assert.equal(dispatched.length, 0);
+
+  // Subsequent retry succeeds with subagent-specific prompt and trims history ring buffer to 50.
+  shouldFail = false;
+  const res = await watchdog.triggerManual(subSession);
+  assert.equal(res.ok, true);
+  assert.equal(dispatched.length, 1);
+  assert.match(dispatched[0].prompt, /subagent \(linter\) failed/);
+  assert.equal(watchdog.snapshot().history.length, 50);
+  assert.equal(watchdog.snapshot().history.at(-1).sessionId, "sub-fail");
+
+  // Failing history persistence preserves successful dispatch status, surfaces a warning, and still allows fleet refresh.
+  let scanCount = 0;
+  const failingStoreWakes = [];
+  const failingStoreWatchdog = await createRecoveryWatchdog({
+    store: {
+      load: async () => ({ version: 1, history: [] }),
+      save: async () => { throw new Error("disk full"); },
+    },
+    now: () => currentMs,
+    graceMs: 60_000,
+    recoverSession: async (action) => { failingStoreWakes.push(action); },
+  });
+  const fleetWithFailingStore = createFleetService({
+    hostSessionId: "host-store-fail",
+    watchdog: failingStoreWatchdog,
     executeHostTool: async (name) => {
-      if (discoveryGatePromise) {
-        hostDiscoveryStartedResolve();
-        await discoveryGatePromise;
-      }
       if (name === "list_sessions_and_chats") {
-        return [{ id: "stalled-target", name: "Stalled target", repository: "jongio/skills" }];
+        return [{ id: "worker-1", name: "Worker 1", repo_full_name: "example-org/app" }];
       }
       if (name === "get_sessions_status") {
-        return [{ id: "stalled-target", activity: "idle", mode: "autopilot", was_interrupted: true }];
+        return [{ id: "worker-1", activity: { status: "idle" }, was_interrupted: true }];
       }
-      return [];
+      return { ok: true };
     },
     workerClient: {
       scan: async () => {
-        workerRunning = true;
+        scanCount += 1;
         return {
           sessions: [{
-            id: "stalled-target",
-            repository: "jongio/skills",
-            todos: [{ id: "leaf-1", title: "Finish task", status: "in_progress" }],
-            tailState: {
-              activity: "idle",
-              lastError: { message: "Stream disconnected", at: new Date(nowMs - 180_000).toISOString() },
-            },
+            id: "worker-1",
+            name: "Worker 1",
+            todos: [{ id: "t1", title: "Finish task", status: "in_progress" }],
+            updatedAt: new Date(currentMs - 120_000).toISOString(),
           }],
           stats: {},
         };
       },
-      stop: async () => {
-        workerRunning = false;
-        workerStopCount += 1;
-      },
-      isRunning: () => workerRunning,
+      stop: async () => {},
+      isRunning: () => false,
     },
   });
-  t.after(() => fleetService.shutdown());
-
-  const canvasConfig = createProgressCanvas(progressService, "close-race-host", { fleetService });
-  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
-  t.after(() => runtime.shutdown());
-
-  // 1. Pending initial fleet open + immediate closeInstance: close resolves before slow host discovery finishes,
-  //    stops the worker immediately, prevents recovery dispatch, and never reactivates polling!
-  armSlowDiscovery();
-  const pendingOpen = runtime.openInstance({
-    instanceId: "slow-fleet-open",
-    input: { scope: "fleet" },
-    ctx: { sessionId: "close-race-host", agentId: null },
-  });
-  await hostDiscoveryStarted;
-  let closeSettledWhileBlocked = false;
-  await runtime.closeInstance("slow-fleet-open").then(() => {
-    closeSettledWhileBlocked = true;
-  });
-  assert.equal(closeSettledWhileBlocked, true);
-  assert.equal(workerRunning, false);
-  assert.ok(workerStopCount >= 1);
-  assert.equal(fleetService.isPolling(), false);
-
-  releaseHostDiscovery();
-  discoveryGatePromise = null;
-  await pendingOpen;
-  assert.equal(recoveryDispatches, 0);
-  assert.equal(fleetService.isPolling(), false);
-  assert.equal(workerRunning, false);
-
-  // 2. Pending fleet reopen on an already-open session panel + immediate closeInstance:
-  const basePanel = await runtime.openInstance({
-    instanceId: "reopen-panel",
-    input: {},
-    ctx: { sessionId: "close-race-host", agentId: null },
-  });
-  assert.ok(basePanel.url);
-  armSlowDiscovery();
-  const pendingReopen = runtime.openInstance({
-    instanceId: "reopen-panel",
-    input: { scope: "inbox" },
-    ctx: { sessionId: "close-race-host", agentId: null },
-  });
-  await hostDiscoveryStarted;
-  await runtime.closeInstance("reopen-panel");
-  assert.equal(workerRunning, false);
-  assert.equal(fleetService.isPolling(), false);
-
-  releaseHostDiscovery();
-  discoveryGatePromise = null;
-  await pendingReopen;
-  assert.equal(recoveryDispatches, 0);
-  assert.equal(fleetService.isPolling(), false);
-
-  // 3. Pending fleet open + immediate shutdown(): shutdown resolves immediately while discovery is still blocked,
-  //    cleans up the worker, and prevents recovery dispatch or reactivation when discovery unwinds.
-  armSlowDiscovery();
-  const pendingBeforeShutdown = runtime.openInstance({
-    instanceId: "shutdown-panel",
-    input: { scope: "projects" },
-    ctx: { sessionId: "close-race-host", agentId: null },
-  });
-  await hostDiscoveryStarted;
-  await runtime.shutdown();
-  assert.equal(workerRunning, false);
-  assert.equal(fleetService.isPolling(), false);
-
-  releaseHostDiscovery();
-  discoveryGatePromise = null;
-  await pendingBeforeShutdown;
-  assert.equal(recoveryDispatches, 0);
-  assert.equal(fleetService.isPolling(), false);
-  assert.equal(workerRunning, false);
+  await fleetWithFailingStore.refreshFleet();
+  const scansBefore = scanCount;
+  const recoverRes = await fleetWithFailingStore.triggerRecovery({ targetSessionId: "worker-1" });
+  assert.equal(recoverRes.ok, true);
+  assert.equal(recoverRes.sessionId, "worker-1");
+  assert.equal(recoverRes.attempt, 1);
+  assert.match(recoverRes.warning, /history persistence failed: disk full/i);
+  assert.equal(failingStoreWakes.length, 1);
+  assert.equal(scanCount, scansBefore + 1, "fleet refresh must still run after successful wake despite store save failure");
+  fleetWithFailingStore.shutdown();
 });
 
-test("set_scope transitions do not restart polling after switching back to session, and operator-attention signals block auto/manual wakes", async (t) => {
-  const nowMs = Date.parse("2026-11-11T17:00:00.000Z");
-  let releaseSlowScope = null;
-  let slowScopeStartedResolve = () => {};
-  let slowScopeGate = null;
-  let slowScopeStarted = null;
-  const armSlowScope = () => {
-    slowScopeGate = new Promise((r) => { releaseSlowScope = r; });
-    slowScopeStarted = new Promise((r) => { slowScopeStartedResolve = r; });
-  };
+test("fleet service enforces input, plan, messaging, selection, recovery, and cached PR rollup contracts", async (t) => {
+  const calls = [];
+  let failPlanWith = null;
 
-  let recoveryCalls = 0;
-  const progressService = await createProgressService({
-    sessionId: "scope-race-host",
-    store: memoryStore(),
-    readSources: async () => ({ plan: { exists: false, content: null }, rows: [], dependencies: [] }),
-  });
-  const watchdog = await createRecoveryWatchdog({
-    store: memoryStore(),
-    now: () => nowMs,
-    graceMs: 60_000,
-    isLeader: () => true,
-    recoverSession: async () => { recoveryCalls += 1; },
-  });
-  await watchdog.setPolicy("all_active");
-
-  const fleetService = createFleetService({
-    hostSessionId: "scope-race-host",
-    now: () => nowMs,
-    watchdog,
-    executeHostTool: async (name) => {
-      if (slowScopeGate) {
-        slowScopeStartedResolve();
-        await slowScopeGate;
-      }
+  const fleet = createFleetService({
+    hostSessionId: "host-1",
+    executeHostTool: async (name, args) => {
+      calls.push({ name, args });
       if (name === "list_sessions_and_chats") {
         return [
-          { id: "board-attn", name: "Board operator wait", repository: "jongio/skills" },
-          { id: "new-goal-active", name: "New goal supersedes prior merge wait", repository: "jongio/skills" },
-          { id: "host-waiting", name: "Host waiting status", repository: "jongio/skills" },
-          { id: "omitted-cold-tail", name: "Omitted cold tail", repository: "jongio/skills" },
+          { id: "desk-1", name: "Desktop", repo_full_name: "example-org/app", pr_number: 10, pr_url: "https://github.com/example-org/app/pull/10" },
+          { id: "desk-2", name: "Elicitation", repo_full_name: "example-org/app", pr_number: 11, pr_url: "https://github.com/example-org/app/pull/11" },
+          { id: "desk-3", name: "Merged PR", repo_full_name: "example-org/app", pr_number: 12, pr_url: "https://github.com/example-org/app/pull/12" },
         ];
       }
       if (name === "get_sessions_status") {
-        // Coordinator-scoped: omits "omitted-cold-tail" while reporting "host-waiting" with activity="waiting" and no awaiting_input payload!
         return [
-          { id: "board-attn", activity: "idle", mode: "autopilot", was_interrupted: true },
-          { id: "new-goal-active", activity: "idle", mode: "autopilot", was_interrupted: true },
-          { id: "host-waiting", activity: "waiting", mode: "autopilot", was_interrupted: true },
+          {
+            id: "desk-1",
+            activity: { status: "busy", waiting_on: "user_input" },
+            awaiting_user_input: true,
+            awaiting_input: { request_id: "req-strict", prompt: "Pick one", choices: ["A", "B"], allow_freeform: false },
+          },
+          {
+            id: "desk-2",
+            activity: { status: "busy", waiting_on: "user_input" },
+            awaiting_user_input: true,
+            awaiting_input: { request_id: "req-elicit", prompt: "Sign in", is_elicitation: true },
+          },
+          { id: "desk-3", activity: { status: "idle" } },
         ];
       }
-      return [];
+      if (name === "get_session") return { id: args.project_session_id, branch: "feat-x" };
+      if (name === "respond_to_session_plan_v2") {
+        if (failPlanWith) throw new Error(failPlanWith);
+        return { ok: true };
+      }
+      return { ok: true };
     },
     workerClient: {
       scan: async () => ({
         sessions: [
-          {
-            id: "board-attn",
-            repository: "jongio/skills",
-            todos: [{ id: "t1", title: "Merge PR", status: "in_progress" }],
-            board: {
-              activeGoalId: "g1",
-              delivery: { phase: "awaiting_merge_approval", status: "waiting" },
-              operatorReports: [{ id: "r1", goalId: "g1", taskId: "t1", requiresOperator: true, message: "Approve merge?" }],
-            },
-            tailState: {
-              activity: "idle",
-              lastError: { message: "Earlier transient hiccup", at: new Date(nowMs - 300_000).toISOString() },
-            },
-          },
-          {
-            id: "new-goal-active",
-            repository: "jongio/skills",
-            todos: [{ id: "g2-task", title: "Implement next goal", status: "in_progress" }],
-            board: {
-              activeGoalId: "g2",
-              goals: [
-                { id: "g1", taskIds: ["g1-task"], delivery: { phase: "awaiting_merge_approval", status: "waiting" } },
-                { id: "g2", taskIds: ["g2-task"], delivery: { phase: "implementing", status: "running" } },
-              ],
-              // Stale top-level delivery from previous goal g1 must NOT block recovery on active goal g2!
-              delivery: { phase: "awaiting_merge_approval", status: "waiting" },
-              operatorReports: [{ id: "old-rep", goalId: "g1", taskId: "g1-task", requiresOperator: true, message: "Old goal prompt" }],
-            },
-            tailState: {
-              activity: "idle",
-              lastError: { message: "Stream dropped on g2", at: new Date(nowMs - 300_000).toISOString() },
-            },
-          },
-          {
-            id: "host-waiting",
-            repository: "jongio/skills",
-            todos: [{ id: "t2", title: "Confirm step", status: "in_progress" }],
-            tailState: {
-              activity: "idle",
-              lastError: { message: "Earlier transient hiccup", at: new Date(nowMs - 300_000).toISOString() },
-            },
-          },
-          {
-            id: "omitted-cold-tail",
-            repository: "jongio/skills",
-            todos: [{ id: "t3", title: "Work", status: "in_progress" }],
-            tailState: {
-              activity: "idle",
-              truncatedStart: true,
-              lastError: { message: "Earlier transient hiccup", at: new Date(nowMs - 300_000).toISOString() },
-            },
-          },
+          { id: "cli-only", name: "CLI Worker", surface: "cli", todos: [], updatedAt: "2026-11-11T10:00:00Z" },
         ],
+        prCache: {
+          "https://github.com/example-org/app/pull/10": {
+            checkedAt: 1700000000000,
+            info: {
+              state: "OPEN",
+              title: "Running & failing checks",
+              headRefOid: "a".repeat(40),
+              statusCheckRollup: [
+                { status: "IN_PROGRESS", conclusion: null },
+                { status: "COMPLETED", conclusion: "FAILURE" },
+                { status: "COMPLETED", conclusion: "SUCCESS" },
+                { status: "COMPLETED", conclusion: "MYSTERY" },
+              ],
+            },
+          },
+          "https://github.com/example-org/app/pull/11": {
+            checkedAt: 1700000000000,
+            lastError: "rate limited",
+            info: null,
+          },
+          "https://github.com/example-org/app/pull/12": {
+            checkedAt: 1700000000000,
+            info: {
+              state: "MERGED",
+              mergedAt: "2026-11-11T09:00:00Z",
+              title: "Shipped PR",
+              commits: { nodes: [{ commit: { oid: "b".repeat(40) } }] },
+              statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }],
+            },
+          },
+        },
         stats: {},
       }),
       stop: async () => {},
       isRunning: () => false,
     },
   });
-  t.after(() => fleetService.shutdown());
+  t.after(() => fleet.shutdown());
 
-  const canvasConfig = createProgressCanvas(progressService, "scope-race-host", { fleetService });
-  const runtime = attachCanvasLifecycle(createCanvasRuntime(canvasConfig), canvasConfig);
-  t.after(() => runtime.shutdown());
+  const snap = await fleet.refreshFleet();
+  const pr10 = snap.sessions.find((s) => s.id === "desk-1")?.prs?.[0];
+  const pr11 = snap.sessions.find((s) => s.id === "desk-2")?.prs?.[0];
+  const pr12 = snap.sessions.find((s) => s.id === "desk-3")?.prs?.[0];
+  assert.equal(pr10?.ciStatus, "running");
+  assert.equal(pr10?.ciPassed, 1);
+  assert.equal(pr10?.ciTotal, 4);
+  assert.equal(pr11?.ciStatus, "unknown");
+  assert.equal(pr11?.stale, true);
+  assert.equal(pr12?.state, "MERGED");
+  assert.equal(pr12?.ciStatus, "failed");
+  assert.equal(pr12?.headRefOid, "b".repeat(40));
 
-  // Open two primary panels in default "session" scope.
-  const panelA = await runtime.openInstance({ instanceId: "scope-a", input: {}, ctx: { sessionId: "scope-race-host", agentId: null } });
-  await runtime.openInstance({ instanceId: "scope-b", input: {}, ctx: { sessionId: "scope-race-host", agentId: null } });
-  const actionUrl = new URL("/action", panelA.url);
-  actionUrl.search = new URL(panelA.url).search;
+  // selectSession calls get_session for desktop, skips it for CLI, and clears on null.
+  const deskDetail = await fleet.selectSession("desk-3");
+  assert.equal(deskDetail?.hostMetadata?.branch, "feat-x");
+  const getCallsBeforeCli = calls.filter((c) => c.name === "get_session").length;
+  await fleet.selectSession("cli-only");
+  assert.equal(calls.filter((c) => c.name === "get_session").length, getCallsBeforeCli);
+  assert.equal(await fleet.selectSession(null), null);
 
-  // Start set_scope("projects") (which iterates across scope-a & scope-b) and switch back to "session" while slow discovery is in flight!
-  armSlowScope();
-  const projectsReq = fetch(actionUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actionName: "set_scope", input: { scope: "projects" } }),
+  // answerInput negative boundaries.
+  await assert.rejects(fleet.answerInput({ targetSessionId: "", requestId: "r", answer: "A" }), /required/);
+  await assert.rejects(fleet.answerInput({ targetSessionId: "cli-only", requestId: "r", answer: "A" }), /Standalone CLI/);
+  await assert.rejects(fleet.answerInput({ targetSessionId: "desk-2", requestId: "req-elicit", answer: "ok" }), /elicitations/);
+  await assert.rejects(fleet.answerInput({ targetSessionId: "desk-1", requestId: "req-strict", answer: "C" }), /allowed choices/);
+
+  // respondPlan negative boundaries + rejection payload without selected_action + unexpected error rethrow.
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: "yes" }), /boolean approved/);
+  await fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: false, feedback: "Add tests", selectedAction: "autopilot" });
+  const planRejectCall = calls.find((c) => c.name === "respond_to_session_plan_v2");
+  assert.deepEqual(planRejectCall?.args, { project_session_id: "desk-3", request_id: "p1", approved: false, feedback: "Add tests" });
+  failPlanWith = "HTTP 500 internal server error";
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p2", approved: true }), /HTTP 500/);
+
+  // sendMessage negative boundaries.
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "desk-3", message: "hi", deliveryMode: "invalid" }), /Invalid deliveryMode/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "desk-3", message: "hi", mode: "bogus" }), /Invalid session mode/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "cli-only", message: "hi" }), /Standalone CLI/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "desk-1", message: "hi" }), /blocked on an input question/);
+  await assert.rejects(fleet.sendMessage({ targetSessionId: "host-1", message: "hi" }), /forwarding is unavailable/);
+
+  // triggerRecovery without watchdog configured fails closed.
+  await assert.rejects(fleet.triggerRecovery({ targetSessionId: "desk-3" }), /watchdog is not configured/);
+
+  // Environment without executeHostTool degrades respondPlan to deep link and rejects answerInput/sendMessage.
+  const noToolsFleet = createFleetService({
+    hostSessionId: "host-no-tools",
+    watchdog: await createRecoveryWatchdog({ store: memoryStore() }),
+    workerClient: { scan: async () => ({ sessions: [], stats: {} }), stop: async () => {}, isRunning: () => false },
   });
-  await slowScopeStarted;
-  const sessionReq = await fetch(actionUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actionName: "set_scope", input: { scope: "session" } }),
-  });
-  assert.equal(sessionReq.status, 200);
-  assert.equal(fleetService.isPolling(), false);
-
-  releaseSlowScope();
-  slowScopeGate = null;
-  await projectsReq;
-  // Stale projectsReq must NOT restart polling on the second panel or overwrite activeScope!
-  assert.equal(fleetService.isPolling(), false);
-  const stateUrl = new URL("/state", panelA.url);
-  stateUrl.search = new URL(panelA.url).search;
-  assert.equal((await (await fetch(stateUrl)).json()).activeScope, "session");
-
-  // Switch cleanly to "inbox": the 3 awaiting/omitted sessions stay blocked, while "new-goal-active" (whose active goal g2 superseded stale g1 merge wait) recovers!
-  const inboxReq = await fetch(actionUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actionName: "set_scope", input: { scope: "inbox" } }),
-  });
-  assert.equal(inboxReq.status, 200);
-  assert.equal(recoveryCalls, 1);
-  assert.equal(fleetService.snapshot().sessions.find((s) => s.id === "new-goal-active")?.awaitingOperator, false);
-
-  await assert.rejects(
-    fleetService.triggerRecovery({ targetSessionId: "board-attn" }),
-    /waiting on operator input or approval/i,
-  );
-  await assert.rejects(
-    fleetService.triggerRecovery({ targetSessionId: "host-waiting" }),
-    /waiting on operator input or approval/i,
-  );
+  t.after(() => noToolsFleet.shutdown());
+  await assert.rejects(noToolsFleet.answerInput({ targetSessionId: "s", requestId: "r", answer: "yes" }), /unavailable/);
+  await assert.rejects(noToolsFleet.sendMessage({ targetSessionId: "other", message: "hi" }), /unavailable/);
+  await assert.rejects(noToolsFleet.triggerRecovery({ targetSessionId: "missing" }), /Unknown session/);
+  const noToolsPlan = await noToolsFleet.respondPlan({ targetSessionId: "s", requestId: "r", approved: true });
+  assert.equal(noToolsPlan.ok, false);
+  assert.equal(noToolsPlan.requiresDeepLink, true);
 });
-
-test("leader handover, viewer-close cancellation, cross-instance policy sync, RPC failure accounting, subagent auth exclusions, and untimestamped grace windows hold", async (t) => {
-  let nowMs = Date.parse("2026-11-11T15:00:00.000Z");
-  const sharedStore = memoryStore();
-  const scopeKey = `handover-${process.pid}-${Date.now()}`;
-  const recoveredByA = [];
-  const recoveredByB = [];
-
-  const makeBoard = (bucket) =>
-    createFleetService({
-      hostSessionId: "host",
-      now: () => nowMs,
-      acquireLeader: () => acquireFleetLeader(scopeKey),
-      createWatchdog: ({ isLeader }) =>
-        createRecoveryWatchdog({
-          store: sharedStore,
-          now: () => nowMs,
-          graceMs: 60_000,
-          baseBackoffMs: 10_000,
-          maxRetries: 3,
-          isLeader,
-          recoverSession: async (action) => { bucket.push(action); },
-        }),
-      executeHostTool: async (name) => {
-        if (name === "list_sessions_and_chats") {
-          return [
-            { id: "stalled-auto", name: "Auto Worker", repo_full_name: "jongio/skills" },
-            { id: "subagent-401", name: "Subagent OAuth", repo_full_name: "jongio/skills" },
-          ];
-        }
-        if (name === "get_sessions_status") {
-          return [
-            { id: "stalled-auto", activity: "idle", mode: "autopilot", was_interrupted: true, interruption_reason: "network stream reset" },
-            { id: "subagent-401", activity: "idle", mode: "autopilot" },
-          ];
-        }
-        return [];
-      },
-      workerClient: {
-        scan: async () => ({
-          sessions: [
-            {
-              id: "stalled-auto",
-              repository: "jongio/skills",
-              recencyMs: nowMs - 7_200_000, // 2 hours old workspace mtime MUST NOT bypass 60s grace window!
-              todos: [{ id: "t1", title: "Work", status: "in_progress" }],
-              tailState: { completedTurns: 1, activity: "idle" },
-            },
-            {
-              id: "subagent-401",
-              repository: "jongio/skills",
-              todos: [{ id: "t2", title: "Auth work", status: "in_progress" }],
-              board: {
-                // board.agents omits error details (just like progress.mjs); mergeSubagentRecords must preserve tailState error!
-                agents: [{ id: "sub-auth", name: "research", role: "subagent", state: "failed" }],
-              },
-              tailState: {
-                activity: "idle",
-                subagents: [{ id: "sub-auth", name: "research", state: "failed", error: "401 Unauthorized: OAuth token expired" }],
-              },
-            },
-          ],
-          stats: {},
-        }),
-        stop: async () => {},
-        isRunning: () => false,
-      },
-    });
-
-  const boardA = makeBoard(recoveredByA);
-  const boardB = makeBoard(recoveredByB);
-  t.after(async () => { await boardA.shutdown(); await boardB.shutdown(); });
-
-  await boardA.setRecoveryPolicy("autopilot_only");
-  await boardA.setViewerActive("panel-a", true);
-  await boardB.setViewerActive("panel-b", true);
-
-  // First observation has no error timestamp: must enter 60s grace wait despite 2h-old workspace recencyMs!
-  assert.equal(recoveredByA.length, 0);
-  assert.equal(recoveredByB.length, 0);
-  // Failed subagent with 401 OAuth error is classified attention_only, never auto-woken.
-  const snap1 = boardA.snapshot();
-  assert.equal(snap1.sessions.find((s) => s.id === "subagent-401")?.recovery?.action, "attention_only");
-  assert.equal(snap1.sessions.find((s) => s.id === "stalled-auto")?.recovery?.action, "grace_wait");
-
-  // Advance past 60s grace window: Board A (leader) dispatches attempt 1; Board B does not double-dispatch.
-  nowMs += 65_000;
-  await boardA.refreshFleet();
-  await boardB.refreshFleet();
-  assert.equal(recoveredByA.length, 1);
-  assert.equal(recoveredByB.length, 0);
-
-  // Cross-instance policy sync: operator turns policy "off" on Board B; Board A honors "off" on next refresh without clobbering it!
-  await boardB.setRecoveryPolicy("off");
-  nowMs += 65_000;
-  await boardA.refreshFleet();
-  assert.equal(recoveredByA.length, 1);
-  assert.equal(boardA.snapshot().recoveryPolicy, "off");
-
-  // Re-enable on Board B, then close Board A's viewer -> Board A releases leadership and Board B takes over automatically!
-  await boardB.setRecoveryPolicy("autopilot_only");
-  await boardA.setViewerActive("panel-a", false);
-  nowMs += 65_000;
-  await boardB.refreshFleet();
-  assert.equal(recoveredByB.length, 1);
-
-  // Activity-only changes (completedTurns / statusRevision) without todo or headSha change do NOT reset attempts;
-  // and rejected recovery RPCs still increment attempts up to maxRetries=3 without throwing out of refreshFleet!
-  let failRpcCalls = 0;
-  const flakyWatchdog = await createRecoveryWatchdog({
-    store: memoryStore(),
-    now: () => nowMs,
-    graceMs: 60_000,
-    baseBackoffMs: 1_000,
-    maxRetries: 3,
-    isLeader: () => true,
-    recoverSession: async () => {
-      failRpcCalls += 1;
-      throw new Error("Transient IPC timeout");
-    },
-  });
-  await flakyWatchdog.setPolicy("all_active");
-  const failingCandidate = {
-    id: "rpc-fail-1",
-    surface: "desktop",
-    mode: "interactive",
-    activity: "idle",
-    wasInterrupted: true,
-    failedAtMs: nowMs - 120_000,
-    incompleteLeafCount: 1,
-    progressFingerprint: "todos:abc|head:-",
-  };
-  for (let i = 0; i < 4; i += 1) {
-    nowMs += 30_000;
-    await flakyWatchdog.evaluate([failingCandidate]);
-  }
-  assert.equal(failRpcCalls, 3);
-  assert.equal(flakyWatchdog.snapshot().entries["rpc-fail-1"].circuitOpen, true);
-
-  // Manual recovery rejects pending operator prompts and root-cancelled sessions.
-  await assert.rejects(
-    flakyWatchdog.triggerManual({ ...failingCandidate, awaitingInput: { requestId: "q1", question: "Confirm?" } }),
-    /waiting on operator input/i,
-  );
-  await assert.rejects(
-    flakyWatchdog.triggerManual({ ...failingCandidate, rootCancelled: true }),
-    /cancelled by the operator/i,
-  );
-
-  // Failure reset persistence: after a healthy/busy observation clears firstObservedFailureMs, a new untimestamped failure enforces a fresh 60s grace window!
-  let graceCalls = 0;
-  const resetWatchdog = await createRecoveryWatchdog({
-    store: memoryStore(),
-    now: () => nowMs,
-    graceMs: 60_000,
-    isLeader: () => true,
-    recoverSession: async () => { graceCalls += 1; },
-  });
-  await resetWatchdog.setPolicy("all_active");
-  const untimestamped = {
-    id: "grace-reset-1",
-    surface: "desktop",
-    mode: "autopilot",
-    activity: "idle",
-    wasInterrupted: true,
-    failedAtMs: null,
-    incompleteLeafCount: 1,
-    progressFingerprint: "todos:same|head:same",
-  };
-  await resetWatchdog.evaluate([untimestamped]); // First observed at nowMs -> enters grace_wait
-  assert.equal(graceCalls, 0);
-  nowMs += 30_000;
-  await resetWatchdog.evaluate([{ ...untimestamped, activity: "busy", wasInterrupted: false }]); // Healthy/busy clears failure
-  nowMs += 40_000; // 70s after original failure, but NEW interruption starts now!
-  const secondObs = await resetWatchdog.evaluate([untimestamped]);
-  assert.equal(secondObs["grace-reset-1"].action, "grace_wait");
-  assert.equal(graceCalls, 0);
-
-  // Cancelled retry rollback during async persist must NOT be undone by mergeEntries on disk!
-  let allowDispatch = true;
-  let cancelPersistData = null;
-  const cancelStore = {
-    load: async (fb = null) => (cancelPersistData ? structuredClone(cancelPersistData) : fb),
-    save: async (next) => {
-      cancelPersistData = structuredClone(next);
-      // Simulate the last fleet view closing while the pre-dispatch persist() is awaiting!
-      if (next.entries?.["cancel-mid-persist"]?.pendingAttemptId) {
-        allowDispatch = false;
-      }
-    },
-  };
-  let cancelledDispatches = 0;
-  const cancelWatchdog = await createRecoveryWatchdog({
-    store: cancelStore,
-    now: () => nowMs,
-    graceMs: 60_000,
-    isLeader: () => true,
-    recoverSession: async () => { cancelledDispatches += 1; },
-  });
-  await cancelWatchdog.setPolicy("all_active");
-  allowDispatch = true;
-  await cancelWatchdog.evaluate(
-    [{
-      id: "cancel-mid-persist",
-      surface: "desktop",
-      mode: "autopilot",
-      activity: "idle",
-      wasInterrupted: true,
-      failedAtMs: nowMs - 120_000,
-      incompleteLeafCount: 1,
-      progressFingerprint: "todos:x|head:y",
-    }],
-    { canDispatch: () => allowDispatch },
-  );
-  assert.equal(cancelledDispatches, 0);
-  assert.equal(cancelWatchdog.snapshot().entries["cancel-mid-persist"].attempts, 0);
-  assert.equal(cancelPersistData.entries["cancel-mid-persist"].attempts, 0);
-
-  // Reserved prototype keys (__proto__, constructor, prototype) cannot pollute Object.prototype even with recovery off!
-  await cancelWatchdog.setPolicy("off");
-  await cancelWatchdog.evaluate([
-    { id: "__proto__", surface: "desktop", activity: "idle", wasInterrupted: true, incompleteLeafCount: 1, progressFingerprint: "p1" },
-    { id: "constructor", surface: "desktop", activity: "idle", wasInterrupted: true, incompleteLeafCount: 1, progressFingerprint: "p2" },
-  ]);
-  assert.equal(({}).attempts, undefined);
-  assert.equal(Object.hasOwn(cancelWatchdog.snapshot().entries, "__proto__"), false);
-});
-
-

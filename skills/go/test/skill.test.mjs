@@ -96,8 +96,12 @@ test("pre-code design gate runs gut-check and conditional plan-time rubber-duck 
     "skip plan-time `rubber-duck` on small, localized, easily reversible internal fixes",
     "`ASK_USER` or `WAIT_OR_REDESIGN`",
     "stop for the user's decision before running `test-doctor` or editing code",
-    "Outside the bootstrap exception, if `gut-check` is unavailable, stop and report the install command",
+    "Outside the bootstrap and lightweight fast-path exceptions, if `gut-check` is unavailable, stop and report the install command",
     "npx skills add jongio/skills --skill gut-check",
+    "Lightweight fast path for docs and small localized fixes",
+    "routine `<=200`-line single-repo changes",
+    "fast_path: true",
+    "Blocking defects vs. pre-existing hardening",
     "introduces or materially updates `gut-check`, which exempts both invocation and the missing-skill gate",
   ]) {
     assert.ok(plan.includes(concept), `plan and test is missing ${concept}`);
@@ -135,6 +139,11 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   const exit = skill.split("## Exit criteria")[1].replace(/\s+/g, " ");
   assert.match(exit, /one line per workflow step with its outcome/);
   assert.match(exit, /report "not published" with the reason/);
+  assert.match(skill, /Never finish with unanswered questions/i);
+  assert.match(skill, /Reserve `ask_user` strictly for real product, UX, scope, or destructive/);
+  assert.match(skill, /reuse previously approved non-secret paths or settings/);
+  assert.match(skill, /in every field's `title`/);
+  assert.match(skill, /even in `autopilot`/);
 });
 
 test("merge choices default to approval and forward the user's authorization", () => {
@@ -178,4 +187,14 @@ test("evals retain merge-mode, design-gate, and publication-boundary coverage", 
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval ${name}`);
   }
   assert.match(pr, /Default to `--merge=approval`/);
+});
+
+test("go supports queue handoff on separable PRs, bounded /fleet subtasks, and explicit local-main delivery", () => {
+  const workflow = skill.split("## Workflow")[1].split("## Session board")[0].replace(/\s+/g, " ");
+  assert.match(workflow, /recommend adding the extra slices via `queue` for coordinated wave worktrees/);
+  assert.match(workflow, /Default to conservative sequential execution; allow `\/fleet` or bounded parallel `task` subagents only for clearly independent subtasks touching disjoint files inside this worktree/);
+  assert.match(workflow, /explicitly selects `--delivery=local-main` \(never inferred silently\), skip GitHub PR creation after `READY` passes/);
+  assert.match(workflow, /without a duplicate `ask_user` push prompt when the coordinator's lock confirms user-configured `local_push_policy=auto-push` and `merge_policy=auto`/);
+  assert.match(workflow, /any confirmed `pr_copilot_review` \(`--no-copilot` when `off`\) and `pr_reviewers_json` reviewers/);
+  assert.match(workflow, /any linked `issue_ref` \(`owner\/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`/);
 });

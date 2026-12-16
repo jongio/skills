@@ -50,7 +50,7 @@ test("CI selects skill policy edits and shared Vally changes for lint", async ()
   assert.ok(selectAll.test(".github/tools/vally/.npmrc"));
 });
 
-test("active Vally manifests and resolved packages share the exact 0.21.0 pin", async () => {
+test("active Vally manifests and resolved packages share the exact 0.22.0 pin", async () => {
   for (const path of await activeRoots()) {
     const manifest = await json(`${path}/package.json`);
     const lock = await json(`${path}/package-lock.json`);
@@ -58,10 +58,10 @@ test("active Vally manifests and resolved packages share the exact 0.21.0 pin", 
     const dependencies = { ...manifest.dependencies, ...manifest.devDependencies };
     for (const name of ["@microsoft/vally-cli", "@microsoft/vally"]) {
       if (!dependencies[name]) continue;
-      assert.equal(dependencies[name], "0.21.0", `${path}: ${name}`);
+      assert.equal(dependencies[name], "0.22.0", `${path}: ${name}`);
       const locked = { ...lock.packages[""].dependencies, ...lock.packages[""].devDependencies };
       assert.equal(locked[name], dependencies[name], `${path}: lockfile root`);
-      assert.equal(lock.packages[`node_modules/${name}`].version, "0.21.0", path);
+      assert.equal(lock.packages[`node_modules/${name}`].version, "0.22.0", path);
       assert.equal(manifest.overrides, undefined, `${path}: obsolete overrides removed`);
       assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", `${path}: zod`);
       assert.equal(lock.packages["node_modules/cross-spawn"].version, "7.1.2", `${path}: cross-spawn`);
@@ -73,7 +73,7 @@ test("active Vally manifests and resolved packages share the exact 0.21.0 pin", 
 
 test("CI compatibility tests declare their Vally core dependency directly", async () => {
   const manifest = await json(".github/tools/vally/package.json");
-  assert.equal(manifest.devDependencies["@microsoft/vally"], "0.21.0");
+  assert.equal(manifest.devDependencies["@microsoft/vally"], "0.22.0");
 });
 
 test("site resolves patched transitive packages without obsolete overrides", async () => {
@@ -98,7 +98,7 @@ test("create-skill resolves patched transitive packages without obsolete overrid
     const manifest = await json(`${dir}/package.json`);
     const lock = await json(`${dir}/package-lock.json`);
     assert.equal(manifest.overrides, undefined, dir);
-    assert.equal(lock.packages["node_modules/@azure/msal-node"].version, "7.2.3", dir);
+    assert.equal(lock.packages["node_modules/@azure/msal-node"].version, "7.2.4", dir);
     assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", dir);
     assert.equal(lock.packages["node_modules/tar"], undefined, `${dir}: unused skills/tar removed`);
   }

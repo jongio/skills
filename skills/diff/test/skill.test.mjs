@@ -60,8 +60,9 @@ test("tracked markdown, eval spec, and runtime sources avoid Unicode dashes and 
   assert.doesNotMatch(evalYaml, /^\s*<<:/m, "eval.yaml must not use YAML merge keys");
 });
 
-test("eval spec enforces decisive mandatory guards on every stimulus", () => {
-  assert.match(evalYaml, /threshold:\s*0\.85/);
+test("eval spec enforces must-pass mandatory guards on every stimulus", () => {
+  assert.doesNotMatch(evalYaml, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(evalYaml, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
   const stimuliBlocks = evalYaml.split(/\n  - name:\s+/).slice(1);
   assert.equal(stimuliBlocks.length, 3);
   for (const block of stimuliBlocks) {

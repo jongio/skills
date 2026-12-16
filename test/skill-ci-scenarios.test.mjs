@@ -70,17 +70,18 @@ test("the positive staging fixture passes the real generator safety checks", asy
   assert.match(block, /safe-composition-contract/);
 });
 
-test("targeted investigation keeps all six scenarios and their original scoring", async () => {
+test("targeted investigation keeps all six scenarios with must-pass scoring", async () => {
   let selected = 0;
-  for (const [skill, names, threshold] of [
-    ["create-skill", ["custom-art-is-open-ended"], "0.8"],
+  for (const [skill, names] of [
+    ["create-skill", ["custom-art-is-open-ended"]],
     ["dns-doctor", [
       "provider-validated-record-publication", "probe-control-validation", "targeted-save-coverage-honesty",
-    ], "0.85"],
-    ["create-gh-pages-site", ["inferred-spectator-specification", "skills-catalog-safe-staging"], "0.8"],
+    ]],
+    ["create-gh-pages-site", ["inferred-spectator-specification", "skills-catalog-safe-staging"]],
   ]) {
     const source = await read(`skills/${skill}/evals/${skill}/eval.yaml`);
-    assert.match(source, new RegExp(`^  threshold: ${threshold.replace(".", "\\.")}$`, "m"));
+    assert.doesNotMatch(source, /^scoring:/m, `${skill} must omit deprecated scoring block`);
+    assert.doesNotMatch(source, /\bmust_pass:\s*false\b/, `${skill} guards must remain must_pass`);
     for (const name of names) {
       assert.match(stimulus(source, name), /^      ci: targeted$/m);
       selected++;

@@ -40,7 +40,7 @@ test("canonical global rule loader exposes the no-negative-parallelism block cle
   const allBlocks = loadCanonicalGlobalRuleBlocks(REPO_ROOT);
   assert.deepEqual(
     allBlocks.map((item) => item.id),
-    ["public-repo-confidentiality", "no-negative-parallelism"],
+    ["public-repo-confidentiality", "no-negative-parallelism", "autonomous-standards"],
   );
   assert.equal(allBlocks[1].block, block);
 

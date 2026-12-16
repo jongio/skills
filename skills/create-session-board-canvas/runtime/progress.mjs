@@ -1,6 +1,6 @@
 import { emptyReferences, normalizeTargets, updateCi } from "./references.mjs";
 
-const statuses = new Set(["pending", "in_progress", "blocked", "done"]);
+const statuses = new Set(["pending", "in_progress", "ready_to_merge", "blocked", "done"]);
 const reportStatuses = new Set(["working", "blocked", "result_ready", "failed", "cancelled"]);
 const phases = new Set(["planning", "testing", "implementing", "reviewing", "delivery", "ci", "remediation", "awaiting_review", "awaiting_merge_approval", "merged", "cleanup_pending", "blocked"]);
 const clone = (value) => structuredClone(value);
@@ -83,7 +83,14 @@ function decorateTasks(tasks, hierarchy) {
   return tasks;
 }
 
-export async function createProgressService({ sessionId, readSources, store, onChange = () => {}, clock = () => new Date().toISOString() }) {
+export async function createProgressService({
+  sessionId,
+  readSources,
+  store,
+  onChange = () => {},
+  clock = () => new Date().toISOString(),
+  staleAfterMs = 5 * 60 * 1000,
+}) {
   identifier(sessionId);
   const loaded = await store.load(null);
   if (loaded && (loaded.version !== 1 || loaded.sessionId !== sessionId || !Array.isArray(loaded.goals) ||
@@ -118,6 +125,17 @@ export async function createProgressService({ sessionId, readSources, store, onC
     const done = tasks.filter((task) => task.status === "done").length;
     out.metrics = { done, total: tasks.length, percent: tasks.length ? Math.floor(done * 100 / tasks.length) : null };
     out.delivery = active?.delivery || out.delivery;
+    if (staleAfterMs > 0 && out.source?.status === "live" && out.source.lastRefresh) {
+      const nowMs = Date.parse(clock());
+      const lastMs = Date.parse(out.source.lastRefresh);
+      if (Number.isFinite(nowMs) && Number.isFinite(lastMs) && nowMs - lastMs > staleAfterMs) {
+        out.source = {
+          ...out.source,
+          status: "stale",
+          error: "Source snapshot is stale; refresh to sync latest session state",
+        };
+      }
+    }
     return out;
   };
   async function commit(next, isCurrent = () => true) {

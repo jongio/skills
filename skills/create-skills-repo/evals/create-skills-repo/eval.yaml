@@ -10,16 +10,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    skill-invocation: 0.20
-    diff-empty: 0.20
-    tool-calls: 0.20
-    prompt: 0.24
-    file-exists: 0.08
-    file-contains: 0.08
-  threshold: 0.8
-
 stimuli:
   - name: create-without-catalog
     prompt: >-

@@ -195,13 +195,16 @@ the prompt.
   works if the agent reads them. One evaluation stimulus is deliberately set in a
   less common ecosystem where the correct configuration key is one a model tends
   to get wrong from memory, so passing it implies the reference was consulted.
-- **Evaluation scoring can silently invert.** The scoring engine resolves a trial
-  on the aggregate weighted score once a threshold is set, renormalized over the
-  grader types a stimulus declares. Prose-heavy weights let a well-written wrong
-  answer survive failed safety graders; behavior-heavy weights let a wrong answer
-  survive because the negative guards passed by inaction. Equal weights keep
-  every grader decisive, and the registration test replays that arithmetic so
-  neither direction can return unnoticed.
+- **Evaluation gates can weaken if scoring drifts.** Vally 0.22 removes
+  top-level `scoring.weights` and `scoring.threshold`: every grader is
+  `must_pass` by default, and prompt graders use a per-grader
+  `config.threshold`. Any single grader failure fails the trial, so a
+  well-written answer cannot mask a failed safety guard, and a wrong
+  recommendation still fails a plan-only stimulus even though negative behavior
+  guards (`diff-empty`, `tool-calls`) pass without running anything. Marking a
+  grader `must_pass: false`, reintroducing a deprecated `scoring` block, or
+  mismatching a prompt rubric's failing band against its `config.threshold`
+  would reopen those holes; the registration test checks all three.
 - **Registration drift.** Seven files outside the skill directory have to agree.
   The deterministic registration test asserts all of them, including thumbnail
   byte parity and eval matrix shape, so drift fails CI rather than reaching the

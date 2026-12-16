@@ -12,15 +12,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    skill-invocation: 0.24
-    tool-calls: 0.24
-    prompt: 0.28
-    file-exists: 0.12
-    file-contains: 0.12
-  threshold: 0.8
-
 stimuli:
   - name: name-and-check-a-task-runner
     prompt: >-

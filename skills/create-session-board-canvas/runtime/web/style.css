@@ -88,6 +88,7 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .board-filters input { width: 180px; font-size: 11px; }
 .board-filters select { width: 120px; font-size: 11px; }
 .kanban { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.kanban.kanban-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .kanban-column {
   background: var(--progress-surface);
   border: 1px solid var(--ck-border-muted);
@@ -268,7 +269,7 @@ svg { flex-shrink: 0; vertical-align: middle; }
 
 @media (max-width: 1250px) {
   .workspace-grid { grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; }
-  .kanban { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kanban, .kanban.kanban-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .board-toolbar { align-items: flex-start; flex-direction: column; gap: 10px; }
   .board-filters { width: 100%; }
   .board-filters input { flex: 1; min-width: 0; width: auto; }
@@ -324,7 +325,7 @@ svg { flex-shrink: 0; vertical-align: middle; }
 
 @media (max-width: 380px) {
   body { padding: 12px; }
-  .kanban { grid-template-columns: minmax(0, 1fr); }
+  .kanban, .kanban.kanban-5 { grid-template-columns: minmax(0, 1fr); }
   .header-actions { max-width: 105px; }
   .brand-icon { display: none; }
   .history-goal { flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 import { encodeDeterministicPlaceholderPng } from "./png.mjs";
 
 export const VALLY_PACKAGE = "@microsoft/vally-cli";
-export const VALLY_VERSION = "0.21.0";
+export const VALLY_VERSION = "0.22.0";
 export const SKILL_NAME_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 export function validateSkillName(value) {
@@ -275,13 +275,6 @@ defaults:
   runs: 1
   timeout: 10m
   executor: copilot-sdk
-
-scoring:
-  weights:
-    prompt: 0.5
-    skill-invocation: 0.25
-    diff-empty: 0.25
-  threshold: 0.8
 
 stimuli:
   - name: follows-complete-workflow

@@ -162,9 +162,7 @@ assert.equal((normSpec.match(/^        name: tool-calls-/gm) ?? []).length, eli5
 const eli5GraderNames = [...normSpec.matchAll(/^        name: (.+)$/gm)].map(([, name]) => name);
 assert.equal(new Set(eli5GraderNames).size, eli5GraderNames.length, "grader names must be unique");
 assert.ok(existsSync(path.join(skillDir, "evals", skillId, "fixtures", "http-cache.md")));
-assert.match(normSpec, /prompt: 0\.48/);
-assert.match(normSpec, /diff-empty: 0\.26/);
-assert.match(normSpec, /tool-calls: 0\.26/);
-assert.match(normSpec, /^  threshold: 0\.8$/m);
+assert.doesNotMatch(normSpec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+assert.doesNotMatch(normSpec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
 
 console.log("registration parity passed");

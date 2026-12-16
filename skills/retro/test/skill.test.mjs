@@ -242,6 +242,8 @@ test("default closeout stays concise without weakening audit or approval evidenc
     "Preserve the full audit internally",
     "every actionable item and coverage gap visible",
     "separate confirmation preview before approval",
+    "**Repository guardrail ratchet:**",
+    "repo-owned deterministic lint, preflight assertion, regression test, or ADR entry",
   ]);
   assert.doesNotMatch(skill, /keep the ledger in the response|all three sections, even when one has no entries/);
 });
@@ -311,10 +313,8 @@ test("eval roster covers each distinct closeout failure mode", () => {
   assert.equal((evals.match(/^      - type: diff-empty$/gm) ?? []).length, names.length);
   assert.equal((evals.match(/^      - type: tool-calls$/gm) ?? []).length, names.length);
   assert.equal((evals.match(/^          threshold: 0\.9$/gm) ?? []).length, names.length);
-  assert.match(evals, /prompt: 0\.48/);
-  assert.match(evals, /diff-empty: 0\.26/);
-  assert.match(evals, /tool-calls: 0\.26/);
-  assert.match(evals, /^  threshold: 0\.8$/m);
+  assert.doesNotMatch(evals, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
+  assert.doesNotMatch(evals, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
   includesAll(evalReadme, ["Neither is an agent behavior result", "Only after approval for agent usage"]);
 });
 

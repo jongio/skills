@@ -202,7 +202,11 @@ test("unified App, FleetWorkspace, AttentionInbox, and SessionDrillDown template
       mode: "autopilot",
       activity: "waiting",
       taskProgress: { done: 1, total: 2, percent: 50 },
-      todos: [{ id: "t1", title: "Write tests", status: "done" }, { id: "t2", title: "Ship UI", status: "in_progress" }],
+      todos: [
+        { id: "t1", title: "Write tests", status: "done" },
+        { id: "t2", title: "Ship UI", status: "in_progress" },
+        { id: "t3", title: "Merge branch", status: "ready_to_merge" },
+      ],
       subagents: [{ id: "sub-1", name: "explore", state: "completed" }],
       prs: [{ url: "https://github.com/jongio/skills/pull/99", reference: "jongio/skills#99", ciStatus: "passed", ciPassed: 4, ciTotal: 4 }],
       plan: { exists: true, content: "# Plan" },
@@ -255,31 +259,152 @@ test("unified App, FleetWorkspace, AttentionInbox, and SessionDrillDown template
           canRespondInline: true,
           deepLink: "ghapp://sessions/sess-1",
         },
+        {
+          id: "perm:sess-1:perm1",
+          kind: "permission",
+          sessionId: "sess-1",
+          sessionTitle: "Feature Worker",
+          projectName: "jongio/skills",
+          surface: "cli",
+          message: "Approve shell command",
+          deepLink: "ghapp://sessions/sess-1",
+        },
+        {
+          id: "wake:sess-1",
+          kind: "wake_verify",
+          sessionId: "sess-1",
+          sessionTitle: "Feature Worker",
+          projectName: "jongio/skills",
+          surface: "desktop",
+          reason: "Stream reset with unfinished tasks",
+          attempts: 1,
+          maxRetries: 3,
+          canWakeInline: true,
+          resumeCommand: "copilot --resume sess-1",
+          restartDeepLink: "ghapp://sessions/sess-1/restart",
+          deepLink: "ghapp://sessions/sess-1",
+        },
+        {
+          id: "ask:cli:r2",
+          kind: "ask_user",
+          sessionId: "cli-2",
+          sessionTitle: "CLI Session",
+          projectName: "jongio/skills",
+          surface: "cli",
+          requestId: "r2",
+          question: "Continue in terminal?",
+          canAnswerInline: false,
+        },
       ],
     };
 
-    const projectsText = collectText(capturedView({
+    const invoked = [];
+    const mockInvoke = async (action, payload) => {
+      invoked.push({ action, payload });
+      if (action === "respond_plan" && payload.approved === true) {
+        return { ok: false, requiresDeepLink: true, message: "Open session directly" };
+      }
+      return { ok: true };
+    };
+
+    const buttons = [];
+    const forms = [];
+    function walkAndCollect(vnode, acc = []) {
+      if (vnode == null || typeof vnode === "boolean") return acc;
+      if (typeof vnode === "string" || typeof vnode === "number") { acc.push(String(vnode)); return acc; }
+      if (Array.isArray(vnode)) { for (const c of vnode) walkAndCollect(c, acc); return acc; }
+      if (typeof vnode.type === "function") {
+        return walkAndCollect(vnode.type({ ...(vnode.props || {}), children: vnode.props?.children }), acc);
+      }
+      if (vnode.type === "button" && typeof vnode.props?.onClick === "function") {
+        buttons.push({ label: collectText(vnode.props.children).join("").trim(), onClick: vnode.props.onClick });
+      }
+      if (vnode.type === "form" && typeof vnode.props?.onSubmit === "function") {
+        forms.push(vnode.props.onSubmit);
+      }
+      if (vnode.props?.children !== undefined) walkAndCollect(vnode.props.children, acc);
+      return acc;
+    }
+
+    const projectsText = walkAndCollect(capturedView({
       state: { sessionId: "host", revision: 1, activeScope: "projects", fleet: baseFleet, tasks: [], goals: [], agents: [], reports: [] },
-      invoke: async () => ({}),
+      invoke: mockInvoke,
       connected: true,
     })).join(" ");
-    const inboxText = collectText(capturedView({
+    const inboxText = walkAndCollect(capturedView({
       state: { sessionId: "host", revision: 1, activeScope: "inbox", fleet: baseFleet, tasks: [], goals: [], agents: [], reports: [] },
-      invoke: async () => ({}),
+      invoke: mockInvoke,
+      connected: true,
+    })).join(" ");
+
+    // Exercise real InboxCard button handlers (choice answer, plan approve/reject, manual wake).
+    for (const targetLabel of ["Yes", "Approve coordinated plan", "Request changes", "Wake & verify state"]) {
+      const btn = buttons.find((b) => b.label.includes(targetLabel));
+      if (btn) await btn.onClick();
+    }
+
+    const richSessionState = {
+      sessionId: "host",
+      revision: 3,
+      activeScope: "session",
+      activeGoalId: "g1",
+      goals: [{ id: "g1", title: "Ship Board", taskIds: ["t1", "t2", "t3", "t4"], tasks: [] }],
+      tasks: [
+        { id: "t1", title: "Write tests", status: "done" },
+        { id: "t2", title: "Ship UI", status: "in_progress", description: "UI polish" },
+        { id: "t3", title: "Merge branch", status: "ready_to_merge" },
+        { id: "t4", title: "Fix blocker", status: "blocked", waitingOn: ["t2"], issues: ["Waiting on CI"] },
+      ],
+      agents: [
+        { id: "primary", name: "Primary", role: "primary", state: "working", goalId: "g1" },
+        { id: "sub-1", name: "Reviewer", role: "subagent", state: "failed", error: "Timeout", goalId: "g1" },
+      ],
+      reports: [
+        { id: "rep-1", goalId: "g1", actorId: "sub-1", taskId: "t4", sequence: 1, status: "blocked", requiresOperator: true, message: "Need token" },
+      ],
+      attention: [{ id: "att-1", kind: "ask_user", message: "Confirm deploy", at: "2026-12-01T00:00:00Z" }],
+      references: {
+        source: { status: "verified", known: { prs: true, issues: true } },
+        prs: [
+          { reference: "example-org/app#1", url: "https://github.com/example-org/app/pull/1", state: "OPEN", owned: true, headRefOid: "a".repeat(40), ci: { status: "failed", passed: 2, total: 3, headRefOid: "a".repeat(40), failed: ["lint"] } },
+          { reference: "example-org/app#2", url: "https://github.com/example-org/app/pull/2", state: "MERGED", owned: true, headRefOid: "b".repeat(40), ci: { status: "passed", passed: 4, total: 4, headRefOid: "b".repeat(40) } },
+        ],
+        issues: [{ reference: "example-org/app#5", url: "https://github.com/example-org/app/issues/5", state: "OPEN", owned: true, title: "Track polish" }],
+      },
+      source: { status: "stale", error: "Retrying read" },
+    };
+
+    const sessionText = collectText(capturedView({
+      state: richSessionState,
+      invoke: mockInvoke,
+      connected: false,
+    })).join(" ");
+
+    const emptyProjectsText = collectText(capturedView({
+      state: { sessionId: "host", revision: 4, activeScope: "projects", fleet: { ...baseFleet, projects: [], sessions: [], inbox: [], selectedDetail: null, projectScoped: true, hostToolsAvailable: false }, tasks: [], goals: [], agents: [], reports: [] },
+      invoke: mockInvoke,
       connected: true,
     })).join(" ");
 
     console.log(JSON.stringify({
       hasProjectsHeading: projectsText.includes("Projects & active sessions"),
       hasDrilldown: projectsText.includes("Feature Worker") && projectsText.includes("jongio/skills#99"),
-      hasInboxPrompt: inboxText.includes("Use SQLite WAL?") && inboxText.includes("Approve unified board"),
+      hasReadyToMergeFleet: projectsText.includes("1 ready to merge") && projectsText.includes("Ready to merge"),
+      hasReadyToMergeSession: sessionText.includes("Ready to merge") && sessionText.includes("Merge branch"),
+      hasInboxPrompt: inboxText.includes("Use SQLite WAL?") && inboxText.includes("Approve unified board") && inboxText.includes("Approve shell command") && inboxText.includes("Stream reset with unfinished tasks"),
+      hasEmptyProjects: emptyProjectsText.includes("Project-scoped view") && emptyProjectsText.includes("local session-state mode"),
+      invokedActions: invoked.map((c) => c.action),
     }));
   `], { encoding: "utf8", timeout: 10000, windowsHide: true });
   assert.equal(result.status, 0, result.stderr || result.error?.message);
   assert.deepEqual(JSON.parse(result.stdout), {
     hasProjectsHeading: true,
     hasDrilldown: true,
+    hasReadyToMergeFleet: true,
+    hasReadyToMergeSession: true,
     hasInboxPrompt: true,
+    hasEmptyProjects: true,
+    invokedActions: ["answer_input", "respond_plan", "respond_plan", "trigger_recovery"],
   });
 });
 

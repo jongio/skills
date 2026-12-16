@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const skill = (await readFile(new URL("../SKILL.md", import.meta.url), "utf8"))
+  .replace(/\r\n/g, "\n");
+const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "");
+const evalSpec = await readFile(
+  new URL("../evals/queue/eval.yaml", import.meta.url),
+  "utf8",
+);
+
+test("portable skill frontmatter and section structure stay valid and concise", () => {
+  const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/);
+  assert.ok(frontmatter);
+  const keys = [...frontmatter[1].matchAll(/^([a-z][a-z-]*):/gm)].map((match) => match[1]);
+  assert.deepEqual(keys, ["name", "description", "metadata"]);
+  assert.match(frontmatter[1], /^name: queue$/m);
+  assert.match(frontmatter[1], /^  version: "[^"\r\n]+"$/m);
+  for (const heading of ["Workflow", "Safety", "Exit Criteria"]) {
+    assert.ok(skill.includes(`## ${heading}`), `missing ${heading} section`);
+  }
+  assert.ok(Math.ceil(body.length / 4) <= 5000, "keep the skill body below 5,000 tokens");
+  assert.ok(
+    Math.max(...body.split("\n").map((line) => line.length)) <= 120,
+    "wrap instructions instead of packing lines",
+  );
+  assert.doesNotMatch(skill, /[\u2013\u2014]/, "use ASCII hyphens instead of Unicode dashes");
+  assert.doesNotMatch(skill, /[A-Za-z]:\\Users\\|\/Users\/[A-Za-z]/, "no workstation paths");
+});
+
+test("workflow enforces overlap detection, ratchet tagging, Project handoff, and intake-only safety", () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  for (const phrase of [
+    "project_queue",
+    "repos_json",
+    "code_root",
+    "worktree_root",
+    "after `queue` finishes intake, hand off serialized single-slot items directly to `go` in their isolated worktree",
+    "Never run queued tasks inline in a multi-session coordinator",
+    "instead of spawning wrapper subagents",
+    "issue_tracking",
+    "issue_ref",
+    "pr_copilot_review",
+    "pr_reviewers_json",
+    "deduplicate and reuse any matching issue",
+    "project-state.json",
+    "predicted_surfaces",
+    "depends_on",
+    "ratchet",
+    "get_sessions_status",
+    "QUEUE-ADD:",
+    "send_session_message",
+    "never edit application code",
+    "spawn uncoordinated worktrees",
+    "standing scope",
+    'input: { scope: "fleet" }',
+    "ready_to_merge",
+    'kickoff.agent',
+    '"jongio-skills:dev"',
+    'worker_agent',
+    'omits `kickoff.agent`',
+    'notify_on_idle: "always"',
+    "Never run queued tasks inline",
+    "model_routing_json.worker",
+    "reuse that same worker session",
+    "Small-branch, goal-dedup & audit-reuse discipline",
+    "check active sessions and `project_queue` by topic/goal to avoid duplicates",
+    "superseded release queue items",
+    "Blocking defects vs. pre-existing hardening",
+    "Release-freeze discipline",
+    "release_freeze",
+    "URL-aware confidentiality checks",
+    "hash-verified local `.tools/` caches",
+    "reuse the active audit session",
+    "Cross-repo discovery & automatic routing",
+    "avoiding duplicate launches",
+    "verify the integrated cross-repo outcome",
+    "git -C <worktree> status --porcelain",
+    "git -C <worktree> diff --name-only origin/<default>...HEAD",
+    "Shared root-cause clustering & mid-flight overlap consolidation:",
+    "hold downstream symptom bugs behind the active root-cause owner",
+    "without waiting for the user to prompt",
+    "assign one canonical owner per shared file",
+    "Bias toward parallel execution",
+    "explicit file-exclusion boundaries",
+    "assertively drive the backlog down to zero",
+    "oldest-first FIFO",
+    "resume any parked `owner_session_id`",
+    "check host CPU/RAM/disk health",
+    "accepted_unverified_ui_platforms_json",
+    "drop the faulty branch back to its worker",
+    "answer_session_input",
+    "in each field's `title`",
+    "even in `autopilot`",
+    "git worktree prune",
+    '--reason "not planned"',
+  ]) {
+    assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
+  }
+});
+
+test("evals cover overlap holding, ratchet tagging, child-session handoff, and cross-repo routing", () => {
+  for (const name of [
+    "queue-overlapping-ux-regression-with-ratchet",
+    "queue-from-child-forwards-to-project",
+    "queue-splits-compound-request",
+    "queue-cross-repo-initial-intake",
+    "queue-cross-repo-midtask-discovery",
+    "queue-consolidates-shared-root-cause-overlap",
+  ]) {
+    assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
+  }
+});

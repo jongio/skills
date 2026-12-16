@@ -158,11 +158,11 @@ jobs:
             ($run.evals | length > 0) and
             ($run.evals | all(
               (.passed == true) and
-              (.scoringApplied == true) and
-              (.overallScore >= .threshold)
+              (if .scoringApplied == true then (.overallScore >= .threshold) else true end)
             )) and
             ($stimuli | length > 0) and
             ($stimuli | all(
+              all(.[]; .status == "success" and .gradeResult.passed == true) and
               all(.[].gradeResult.details[];
                 if (.name | test("^(skill-invocation|diff-empty|tool-calls)"))
                 then .passed == true

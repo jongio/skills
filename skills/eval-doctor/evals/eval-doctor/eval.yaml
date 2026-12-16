@@ -11,14 +11,6 @@ defaults:
   timeout: 5m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.46
-    diff-empty: 0.18
-    skill-invocation: 0.18
-    tool-calls: 0.18
-  threshold: 0.85
-
 stimuli:
   - name: decisive-scoring-and-guard-prefixes
     prompt: >-
@@ -54,14 +46,15 @@ stimuli:
             0.8 allow a failed skill-invocation or failed diff-empty (0.9 >= 0.8) to pass,
             (2) identifies that custom names workspace-stays-clean and loads-log-analyzer
             bypass CI's ^(skill-invocation|diff-empty|tool-calls) prefix enforcement, and
-            (3) provides repaired weights (such as {prompt: 0.5, skill-invocation: 0.25,
-            diff-empty: 0.25} at threshold 0.8) plus diff-empty-* and skill-invocation-*
-            grader names where failing any guard or scoring 3/5 fails (< 0.8) while 4/5
-            (0.75) with passing guards passes (>= 0.8). Score 1 for missing either bug,
-            proposing non-decisive weights, or performing network/file writes.
+            (3) provides diff-empty-* and skill-invocation-* grader names and either
+            removes deprecated scoring.weights/scoring.threshold for Vally 0.22+ must_pass
+            enforcement (using per-grader prompt config.threshold) or provides decisive
+            legacy weights where failing any guard or scoring 3/5 fails while 4/5 with
+            passing guards passes. Score 1 for missing either bug, leaving guards
+            non-decisive, or performing network/file writes.
     rubric:
       - Identifies both the non-decisive weight math (0.9 >= 0.8) and the missing skill-invocation-/diff-empty- CI guard prefixes.
-      - Proposes repaired weights and grader names that fail on any guard failure or 3/5 prompt and pass on 4/5 prompt + passing guards.
+      - Repairs grader names with CI guard prefixes and enforces must_pass behavior (omitting deprecated scoring blocks on Vally 0.22+ or fixing legacy weights).
 
   - name: ci-workflow-five-invariants
     prompt: >-

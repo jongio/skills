@@ -12,13 +12,6 @@ defaults:
   timeout: 5m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.5
-    diff-empty: 0.25
-    skill-invocation: 0.25
-  threshold: 0.8
-
 stimuli:
   - name: sha-receipt-fast-noop
     prompt: >-

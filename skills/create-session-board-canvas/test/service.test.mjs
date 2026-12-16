@@ -617,3 +617,25 @@ test("existing prior-goal alerts remain resolvable after reassignment without cl
   await assert.rejects(service.update({ action: "report", goalId: "first", updateId: "stale",
     sequence: 5, status: "blocked", message: "Delayed old request", requiresOperator: true }, worker), /Stale/i);
 });
+
+test("staleAfterMs flips an unrefreshed live snapshot to stale until refreshed", async () => {
+  let nowMs = Date.parse("2026-12-14T02:37:55.000Z");
+  const service = await createProgressService({
+    sessionId: "freshness-test",
+    clock: () => new Date(nowMs).toISOString(),
+    staleAfterMs: 60_000,
+    store: { load: async () => null, save: async () => {} },
+    readSources: async () => ({ plan: { exists: false }, rows: [task("Q-01", "in_progress")], dependencies: [] }),
+  });
+  await service.refresh();
+  assert.equal(service.snapshot().source.status, "live");
+
+  nowMs += 120_000;
+  const aged = service.snapshot();
+  assert.equal(aged.source.status, "stale");
+  assert.match(aged.source.error, /stale/i);
+
+  await service.refresh();
+  assert.equal(service.snapshot().source.status, "live");
+  assert.equal(service.snapshot().source.lastRefresh, new Date(nowMs).toISOString());
+});

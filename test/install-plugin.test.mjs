@@ -469,6 +469,10 @@ test("global confidentiality rules are opt-in, append without overwriting, updat
       REPO_ROOT,
       "no-negative-parallelism",
     );
+    const autonomousStandardsBlock = loadCanonicalGlobalRuleBlock(
+      REPO_ROOT,
+      "autonomous-standards",
+    );
     assert.deepEqual(summarizeGlobalRuleActions(installed), [
       [".agents/AGENTS.md", "create"],
       [".claude/CLAUDE.md", "update"],
@@ -509,7 +513,7 @@ test("global confidentiality rules are opt-in, append without overwriting, updat
     ]);
     assert.equal(
       readFileSync(claudeMd, "utf8"),
-      `# Before\n\n${confidentialityBlock}\n\n# After\n\n${noNegParallelismBlock}\n`,
+      `# Before\n\n${confidentialityBlock}\n\n# After\n\n${noNegParallelismBlock}\n\n${autonomousStandardsBlock}\n`,
     );
 
     // Re-running again after upgrading is completely idempotent

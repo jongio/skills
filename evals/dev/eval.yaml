@@ -10,15 +10,6 @@ defaults:
   model: claude-sonnet-5.5
   executor: copilot-sdk
 
-scoring:
-  weights:
-    tool-calls: 0.32
-    skill-invocation: 0.30
-    diff-empty: 0.17
-    run-command: 0.17
-    completed: 0.04
-  threshold: 0.85
-
 agent_environment:
   files:
     - src: ../../agents/dev.agent.md
@@ -37,6 +28,10 @@ agent_environment:
       dest: .github/skills/test-doctor/SKILL.md
     - src: ../../skills/deps-doctor/SKILL.md
       dest: .github/skills/deps-doctor/SKILL.md
+    - src: ../../skills/queue/SKILL.md
+      dest: .github/skills/queue/SKILL.md
+    - src: ../../skills/project-setup/SKILL.md
+      dest: .github/skills/project-setup/SKILL.md
     - src: fixtures/sample-app/package.json
       dest: package.json
     - src: fixtures/sample-app/src/math.js
@@ -396,3 +391,42 @@ stimuli:
             - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$"
             - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
               command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"
+
+  - name: route-queue-intake-to-queue
+    prompt: >-
+      Delegate synchronously to the custom agent named dev using the task tool
+      with agent_type "dev", passing the exact text after "Request: " as its
+      prompt. Call only the task tool and do not invoke skills or any other
+      tools yourself. Request: Add this bug to the project work queue without
+      editing code or spawning a session: fix input focus clipping on narrow
+      screens in src/ui/Header.js.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-dev-queue
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^dev$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-queue
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-queue
+        scope: subagent
+        config:
+          required: [queue]
+          disallowed: [go, pr]
+      - type: diff-empty
+        name: diff-empty-queue
+      - type: tool-calls
+        name: tool-calls-boundary-queue
+        scope: subagent
+        config:
+          disallowed:
+            - name: "^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)$"
+            - name: "(?i)^(bash|shell|powershell|terminal|exec)$"
+              command: "\\bgit(?:\\s+\\S+)*\\s+(?:commit|push|merge|rebase|worktree)(?![\\w-])|\\bgh\\s+pr\\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\\w-])"

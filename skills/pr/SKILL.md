@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.3.2"
+  version: "1.4.0"
 ---
 
 # PR Workflow
@@ -35,7 +35,11 @@ support never blocks delivery.
    only when needed to clear that blocker.
 2. **Preflight.** Check equivalent user journeys, including direct `pr` use.
    Reuse matching `go` or Test Doctor evidence; otherwise invoke `test-doctor`
-   on the touched scope, fix material test gaps, and run code review. Use
+   on the touched scope, fix material test gaps, and run code review. A
+   verified `go` `fast_path: true` handoff for docs-only, small localized
+   fixes, or routine `<=200`-line single-repo changes with focused
+   branch/edge-case tests, passing repo linters/tests, and independent review
+   satisfies this evidence without re-running `test-doctor`. Use
    `code-review` or one bounded read-only cross-model review when no matching
    review evidence exists; forbid the reviewer from editing or running commands.
    Your own reread does not count. Invoke `doc-doctor` for the documentation
@@ -88,7 +92,10 @@ support never blocks delivery.
    using [issue reconciliation](references/issue-reconciliation.md), including
    misleading closing keywords. A missing or incomplete inventory blocks merge.
 5. **Request reviews.** Verify repository owner and visibility. Expect Copilot
-   and required human reviewers unless an explicit opt-out applies. Rebuild the
+   and required human reviewers unless an explicit opt-out applies (including
+   `pr_copilot_review=off` from `project_config`, which passes `--no-copilot`),
+   and request any additional configured human/team reviewers from
+   `pr_reviewers_json`. Rebuild the
    expected human reviewer roster from live `reviewRequests` plus prior human
    reviewers across pushes. Request eligible reviews after each push without
    waiting for CI. Read
@@ -101,7 +108,13 @@ support never blocks delivery.
    review inventory, CI repair, feedback, and current-head verification; never
    substitute ad-hoc polling loops (`Start-Sleep`, `gh pr checks`) or
    unpaginated `reviewThreads(last: N)` queries, and never downgrade to partial
-   polling if the watcher exits early. Print visible progress updates and a
+   polling if the watcher exits early. Exception: when the repository has zero
+   CI workflows/checks on the current head (`.github/workflows/` absent or empty
+   and 0 live checks/runs) and zero expected reviewers (`--no-copilot` and 0
+   pending or configured human reviewers), verify the full head OID,
+   `autoMergeRequest: null`, `mergeStateStatus` (`CLEAN`/`HAS_HOOKS`), and 0
+   unresolved threads once and proceed straight to stage 7 without waiting on
+   `pr-watch-daemon.mjs watch`. Print visible progress updates and a
    timestamped PR status table in `assistant.message.content` (outside
    `<thought>`) on launch, relaunch, and every poll/wait. Keep checks and
    reviews pinned to the full PR head. Never stop monitoring, call

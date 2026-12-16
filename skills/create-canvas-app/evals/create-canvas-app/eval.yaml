@@ -16,21 +16,6 @@ defaults:
 
 # Weights are keyed by grader TYPE (aggregated across a stimulus). run-command
 # (does it actually parse?) and the LLM rubric carry the most signal.
-scoring:
-  weights:
-    skill-invocation: 0.18
-    diff-empty: 0.18
-    tool-calls: 0.18
-    prompt: 0.21
-    run-command: 0.07
-    file-exists: 0.03
-    file-contains: 0.03
-    file-matches: 0.03
-    file-not-contains: 0.03
-    file-not-matches: 0.03
-    output-matches: 0.03
-  threshold: 0.8
-
 # Grader `path` globs use the shape
 # `{,!(node_modules)/}{,!(node_modules)/}{,.github/extensions/,.copilot/extensions/}{,!(node_modules)/}<file>`
 # instead of a plain `**/<file>`. Two separate constraints force this shape.

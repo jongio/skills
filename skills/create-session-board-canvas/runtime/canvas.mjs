@@ -128,13 +128,39 @@ export function attachCanvasLifecycle(runtime, canvasConfig = runtime?.config) {
   return runtime;
 }
 
-export function createProgressCanvas(service, sessionId, { refreshTracking = async () => {}, fleetService = null } = {}) {
+export function createProgressCanvas(
+  service,
+  sessionId,
+  { refreshTracking = async () => {}, fleetService = null, sessionRefreshIntervalMs = 15000 } = {},
+) {
   let activeScope = "session";
   let scopeTransitionSeq = 0;
+  let committedScopeSeq = 0;
+  let pendingViewerActivationCount = 0;
   const operatorDomainId = `${sessionId}:operator`;
+  const allOpenPanels = new Set();
   const openPanels = new Set();
   const trustedPanels = new Set();
   const panelTrustByInstance = new Map();
+  const pendingOpenSeqByInstance = new Map();
+  let sessionRefreshTimer = null;
+  const stopSessionRefreshTimer = () => {
+    if (sessionRefreshTimer) {
+      clearInterval(sessionRefreshTimer);
+      sessionRefreshTimer = null;
+    }
+  };
+  const ensureSessionRefreshTimer = () => {
+    if (sessionRefreshTimer || sessionRefreshIntervalMs <= 0 || allOpenPanels.size === 0) return;
+    sessionRefreshTimer = setInterval(() => {
+      if (allOpenPanels.size === 0) {
+        stopSessionRefreshTimer();
+        return;
+      }
+      void service.refresh().catch(() => {});
+    }, sessionRefreshIntervalMs);
+    sessionRefreshTimer.unref?.();
+  };
   const isTrustedOpener = (ctx) => {
     try {
       return actorFor(ctx || {}, sessionId).primary === true;
@@ -204,21 +230,27 @@ export function createProgressCanvas(service, sessionId, { refreshTracking = asy
         requireOperatorUi(ctx);
         const viewerKey = ctx?.instanceId;
         const myScopeSeq = ++scopeTransitionSeq;
+        committedScopeSeq = myScopeSeq;
+        const isSetScopeCurrent = () => committedScopeSeq === myScopeSeq;
         if (input.scope === "session") {
           activeScope = "session";
           await fleetService.clearAllViewers();
         } else {
           activeScope = input.scope;
           if (viewerKey && trustedPanels.has(viewerKey)) openPanels.add(viewerKey);
-          for (const panelId of [...openPanels]) {
-            if (scopeTransitionSeq !== myScopeSeq || activeScope === "session") break;
-            if (viewerKey && (!openPanels.has(viewerKey) || !trustedPanels.has(viewerKey))) break;
-            if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
-              await fleetService.setViewerActive(panelId, true);
+          pendingViewerActivationCount += 1;
+          try {
+            for (const panelId of [...openPanels]) {
+              if (!isSetScopeCurrent() || activeScope === "session") break;
+              if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
+                await fleetService.setViewerActive(panelId, true);
+              }
             }
+          } finally {
+            pendingViewerActivationCount -= 1;
           }
         }
-        if (scopeTransitionSeq !== myScopeSeq || (viewerKey && !trustedPanels.has(viewerKey))) {
+        if (!isSetScopeCurrent() || openPanels.size === 0) {
           return { scope: activeScope, fleetRevision: fleetService.snapshot()?.revision ?? 0 };
         }
         const snapshot = composeSnapshot(operatorDomainId);
@@ -317,23 +349,6 @@ export function createProgressCanvas(service, sessionId, { refreshTracking = asy
         return result;
       },
     };
-    actions.set_recovery_policy = {
-      description: "Set automatic recovery watchdog policy (off, autopilot_only, or all_active).",
-      inputSchema: {
-        type: "object",
-        properties: {
-          policy: { type: "string", enum: ["off", "autopilot_only", "all_active"] },
-        },
-        required: ["policy"],
-        additionalProperties: false,
-      },
-      handler: async ({ input, set, ctx }) => {
-        requireOperatorUi(ctx);
-        const result = await fleetService.setRecoveryPolicy(input.policy);
-        set(composeSnapshot(operatorDomainId));
-        return result;
-      },
-    };
     actions.trigger_recovery = {
       description: "Manually send a state-verifying recovery wake message to an interrupted or stalled desktop session.",
       inputSchema: {
@@ -384,62 +399,120 @@ export function createProgressCanvas(service, sessionId, { refreshTracking = asy
       }
     },
     onOpenInstance: async (instanceId, input, ctx, { isCurrent = () => true } = {}) => {
-      if (!fleetService || !isCurrent()) return false;
-      const trusted = instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx);
-      if (!trusted) {
+      if (!isCurrent()) return false;
+      if (instanceId) allOpenPanels.add(instanceId);
+      const trusted = fleetService
+        ? (instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx))
+        : false;
+      const myScopeSeq = trusted ? ++scopeTransitionSeq : null;
+      if (fleetService && trusted && instanceId) {
+        openPanels.add(instanceId);
+        pendingOpenSeqByInstance.set(instanceId, myScopeSeq);
+      }
+      await service.refresh().catch(() => {});
+      if (!isCurrent()) {
+        if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+          pendingOpenSeqByInstance.delete(instanceId);
+        }
+        return false;
+      }
+      ensureSessionRefreshTimer();
+      if (!fleetService) return true;
+      const stillTrusted = instanceId ? trustedPanels.has(instanceId) : isTrustedOpener(ctx);
+      if (!stillTrusted) {
         if (instanceId) {
+          if (pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+            pendingOpenSeqByInstance.delete(instanceId);
+          }
           openPanels.delete(instanceId);
           await fleetService.setViewerActive(instanceId, false);
         }
-        if (isCurrent() && (openPanels.size === 0 || !fleetService.isPolling())) {
-          scopeTransitionSeq += 1;
+        if (
+          isCurrent() &&
+          (openPanels.size === 0 ||
+            (!fleetService.isPolling() &&
+              pendingOpenSeqByInstance.size === 0 &&
+              pendingViewerActivationCount === 0))
+        ) {
+          committedScopeSeq = ++scopeTransitionSeq;
           activeScope = "session";
         }
         return false;
       }
-      const myScopeSeq = ++scopeTransitionSeq;
-      const isTransitionCurrent = () => isCurrent() && scopeTransitionSeq === myScopeSeq;
+      const isTransitionCurrent = () =>
+        isCurrent() &&
+        (myScopeSeq === null || committedScopeSeq <= myScopeSeq);
+      if (!isTransitionCurrent()) {
+        if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+          pendingOpenSeqByInstance.delete(instanceId);
+        }
+        return false;
+      }
+      if (myScopeSeq !== null) committedScopeSeq = myScopeSeq;
+      if (instanceId && pendingOpenSeqByInstance.get(instanceId) === myScopeSeq) {
+        pendingOpenSeqByInstance.delete(instanceId);
+      }
       if (instanceId) openPanels.add(instanceId);
       const requested = input?.scope;
+      const isCommittedCurrent = () => myScopeSeq === null || committedScopeSeq === myScopeSeq;
       if (requested === "fleet" || requested === "projects" || requested === "inbox") {
         activeScope = requested === "inbox" ? "inbox" : "projects";
-        for (const panelId of [...openPanels]) {
-          if (!isTransitionCurrent() || activeScope === "session") return false;
-          if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
-            await fleetService.setViewerActive(panelId, true);
+        pendingViewerActivationCount += 1;
+        try {
+          for (const panelId of [...openPanels]) {
+            if (!isCommittedCurrent() || activeScope === "session") return false;
+            if (openPanels.has(panelId) && trustedPanels.has(panelId)) {
+              await fleetService.setViewerActive(panelId, true);
+            }
           }
+        } finally {
+          pendingViewerActivationCount -= 1;
         }
-        return isTransitionCurrent();
+        return isCurrent() && isCommittedCurrent();
       }
       const hadFleetScope = activeScope !== "session" || fleetService.isPolling();
       activeScope = "session";
       await fleetService.clearAllViewers();
-      return isTransitionCurrent() ? hadFleetScope : false;
+      return isCurrent() && isCommittedCurrent() ? hadFleetScope : false;
     },
     onCloseInstance: async (instanceId, { canMutatePanel = () => true } = {}) => {
+      if (instanceId && canMutatePanel()) {
+        allOpenPanels.delete(instanceId);
+        if (allOpenPanels.size === 0) stopSessionRefreshTimer();
+      }
       if (!fleetService) return;
       if (instanceId && canMutatePanel()) {
         openPanels.delete(instanceId);
+        pendingOpenSeqByInstance.delete(instanceId);
         trustedPanels.delete(instanceId);
         panelTrustByInstance.delete(instanceId);
         if (openPanels.size === 0) {
-          scopeTransitionSeq += 1;
+          committedScopeSeq = ++scopeTransitionSeq;
           activeScope = "session";
         }
       }
       if (canMutatePanel()) {
         await fleetService.setViewerActive(instanceId, false);
       }
-      if (canMutatePanel() && (openPanels.size === 0 || !fleetService.isPolling())) {
-        if (activeScope !== "session") scopeTransitionSeq += 1;
+      if (
+        canMutatePanel() &&
+        (openPanels.size === 0 ||
+          (!fleetService.isPolling() &&
+            pendingOpenSeqByInstance.size === 0 &&
+            pendingViewerActivationCount === 0))
+      ) {
+        if (activeScope !== "session") committedScopeSeq = ++scopeTransitionSeq;
         activeScope = "session";
       }
     },
     onShutdown: async () => {
+      allOpenPanels.clear();
+      stopSessionRefreshTimer();
       if (!fleetService) return;
-      scopeTransitionSeq += 1;
+      committedScopeSeq = ++scopeTransitionSeq;
       activeScope = "session";
       openPanels.clear();
+      pendingOpenSeqByInstance.clear();
       trustedPanels.clear();
       panelTrustByInstance.clear();
       await fleetService.shutdown();

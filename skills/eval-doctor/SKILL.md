@@ -3,7 +3,7 @@ name: eval-doctor
 description: >-
   **WORKFLOW SKILL** - Audit, author, and harden AI skill and prompt evaluations with Vally, github/evals, deterministic graders, and safe github/evals-action CI workflows. USE FOR: eval doctor, eval-doctor, audit evals, create eval.yaml, vally lint, github/evals, github/evals-action CI. DO NOT USE FOR: SKILL.md prose or session-history trimming (use skill-doctor), unit test coverage (use test-doctor), general CI debugging (use ci-doctor).
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Eval Doctor
@@ -39,7 +39,7 @@ Coordinate with `@microsoft/vally` and the `github/evals` (`copilot-evals`) thre
 
 1. **Schema & Regex Compile Gate:** Run `npx @microsoft/vally lint <eval.yaml> --strict` (or the repository's locked `.github/tools/vally` runner). Verify that every grader regex compiles cleanly under Vally's `createRegexpWithFlags` and that all grader names match `^[a-z0-9][a-z0-9-]{0,59}$`.
 2. **Deterministic-First Grader Hierarchy:** Prefer deterministic behavioral and workspace graders (`skill-invocation`, `tool-calls`, `diff-empty`, `file-contains`, `file-not-contains`, `file-matches`, `file-not-matches`, `file-exists`, custom AST/code graders) **before** LLM-as-judge `prompt` rubric graders.
-3. **Decisive Scoring Arithmetic:** Audit `scoring.weights` and `scoring.threshold` so that failing any mandatory behavioral grader (`skill-invocation`, write-guard `tool-calls`, or `diff-empty`) drops the weighted trial score below `threshold`. A high `prompt` score must never outvote a failed safety or behavioral grader.
+3. **Must-Pass Behavioral Guards (Vally 0.22+):** Under Vally 0.22+, omit deprecated `scoring.weights` and `scoring.threshold` so every mandatory behavioral grader (`skill-invocation`, write-guard `tool-calls`, `diff-empty`) stays binary `must_pass` (use per-grader `config.threshold` on `prompt` graders, and set `must_pass: false` only for advisory checks). When auditing legacy Vally <= 0.21 suites that still declare `scoring.weights` and `scoring.threshold`, verify that failing any mandatory behavioral grader drops the weighted trial score below `threshold` so a high `prompt` score never outvotes a failed safety guard.
 4. **Fixture Realism & Isolation:** Verify that every `environment.files` fixture exists on disk, contains synthetic/public-safe inputs, and tests both positive workflows and negative boundary guards (no-op gate, approval gate, prompt-injection resistance).
 5. **Custom Grader Unit Tests:** When a suite uses custom JavaScript/Python code graders, ensure deterministic unit tests verify the grader against known-passing and known-failing sample transcripts.
 
@@ -67,6 +67,6 @@ When integrating or auditing automated evaluation runs in GitHub Actions (using 
 ## Exit Criteria
 
 - Every target skill/prompt has a valid `.vally.yaml` and `evals/<name>/eval.yaml` passing `vally lint --strict`.
-- Every stimulus combines a mandatory `skill-invocation` or behavioral grader with decisive scoring weights.
+- Every stimulus combines a mandatory `skill-invocation` or behavioral grader that remains `must_pass` (omitting deprecated `scoring.weights`/`scoring.threshold` under Vally 0.22+).
 - Any CI evaluation workflow using `github/evals-action` or Vally satisfies all 5 security invariants.
 

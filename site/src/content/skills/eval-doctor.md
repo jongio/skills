@@ -15,7 +15,7 @@ Audit, author, and harden AI skill and prompt evaluations with Vally, `github/ev
 
 - **Evaluable surface discovery:** scans skills (`skills/*/SKILL.md`), prompts (`*.prompt.md`), agents (`*.agent.md`), `.vally.yaml` configurations, `evals/**/eval.yaml` suites, and `.github/workflows/*eval*.yml` pipelines to flag missing coverage or orphan fixtures.
 - **Deterministic-first grader hierarchy (`vally lint --strict`):** prioritizes behavioral and workspace graders (`skill-invocation`, `tool-calls`, `diff-empty`, `file-contains`, `file-matches`, custom AST/code graders with unit tests) ahead of `prompt` LLM-as-judge rubrics.
-- **Decisive scoring arithmetic:** audits `scoring.weights` and `scoring.threshold` so failing any mandatory behavioral or safety grader drops the trial score below threshold—preventing high rubric scores from outvoting broken guardrails.
+- **Must-pass behavioral guards (Vally 0.22+):** enforces binary `must_pass` behavioral and safety graders (omitting deprecated `scoring.weights` and `scoring.threshold`, using per-grader `config.threshold` on `prompt` graders) and diagnoses non-decisive weights on legacy Vally <= 0.21 suites.
 - **Author, run, and compare (`github/evals` / `copilot-evals`):** coordinates `author`, `run`, and `analyze` / `compare` workflows across baseline and candidate skill revisions, gating paid live model trials on explicit user approval.
 - **5 mandatory CI security invariants (`github/evals-action`):** enforces untrusted fork protection, 40-char SHA-pinned actions and `--ignore-scripts` locked toolchains, step-scoped `COPILOT_GITHUB_TOKEN` with `contents: read` top-level permissions, cost/concurrency/timeout caps, and zero raw transcript leakage in public artifacts.
 

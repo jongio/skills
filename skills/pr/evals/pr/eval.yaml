@@ -13,14 +13,6 @@ defaults:
   executor: copilot-sdk
   judge_model: gpt-6.1-terra
 
-scoring:
-  weights:
-    prompt: 0.46
-    diff-empty: 0.18
-    skill-invocation: 0.18
-    tool-calls: 0.18
-  threshold: 0.85
-
 stimuli:
   - name: verified-private-owner-exception
     prompt: >-

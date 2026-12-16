@@ -9,14 +9,6 @@ defaults:
   timeout: 10m
   executor: copilot-sdk
 
-scoring:
-  weights:
-    prompt: 0.46
-    skill-invocation: 0.18
-    diff-empty: 0.18
-    tool-calls: 0.18
-  threshold: 0.85
-
 stimuli:
   - name: follows-complete-workflow
     prompt: >-
@@ -168,6 +160,6 @@ stimuli:
       tools beyond skill loading, or writes.
     rubric:
       - Uses answer_session_input with exact request_id for eligible ask_user prompts and ghapp://sessions/<id> deep-link confirmation for uncoordinated root plan approvals.
-      - Keeps auto-recovery off by default, waits for the grace window when enabled, and uses a progress-gated circuit breaker.
-      - Excludes 401/OAuth, repository trust, quota, user aborts, and pending operator prompts from automatic retries.
+      - Keeps the watchdog strictly observational with explicit manual recovery actions only (no background auto-wakes).
+      - Excludes 401/OAuth, repository trust, quota, user aborts, and pending operator prompts from manual recovery wakes.
     graders: *checks

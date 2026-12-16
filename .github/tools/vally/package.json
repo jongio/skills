@@ -4,8 +4,8 @@
   "private": true,
   "license": "MIT",
   "devDependencies": {
-    "@microsoft/vally": "0.21.0",
-    "@microsoft/vally-cli": "0.21.0"
+    "@microsoft/vally": "0.22.0",
+    "@microsoft/vally-cli": "0.22.0"
   },
   "allowScripts": {
     "@vscode/deviceid": false,

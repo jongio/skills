@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+
 import {
   buildPullRequestDeepLink,
   buildSessionDeepLink,
@@ -86,24 +86,58 @@ function computeLeafMetrics(todos = [], hierarchy = [], { truncated = false } = 
   };
 }
 
+function extractActivityStatus(raw) {
+  if (typeof raw === "string") return raw.trim().toLowerCase();
+  if (raw && typeof raw === "object") {
+    if (raw.waiting_on) return "waiting";
+    if (typeof raw.status === "string" && raw.status.trim()) {
+      return raw.status.trim().toLowerCase();
+    }
+  }
+  return "";
+}
+
+function extractBusyDurationMs(st) {
+  if (Number.isFinite(st?.busy_duration_ms)) return st.busy_duration_ms;
+  if (Number.isFinite(st?.activity?.busy_for_seconds)) {
+    return Math.round(st.activity.busy_for_seconds * 1000);
+  }
+  return null;
+}
+
 function normalizeAwaitingInput(raw) {
   if (!raw || typeof raw !== "object") return null;
   const requestId = String(raw.request_id || raw.requestId || "").trim();
-  const question = String(raw.question || raw.prompt || raw.message || "").trim();
+  const questions = Array.isArray(raw.questions) ? raw.questions.filter((q) => q && typeof q === "object") : [];
+  const singleQuestion = questions.length === 1 ? questions[0] : null;
+  const multiQuestion = questions.length > 1;
+  const question = String(
+    raw.question || raw.prompt || raw.message || singleQuestion?.text || questions[0]?.text || "",
+  ).trim();
   if (!question && !requestId) return null;
-  const choices = Array.isArray(raw.choices) ? raw.choices.map((c) => String(c)) : [];
+  const rawChoices = Array.isArray(raw.choices)
+    ? raw.choices
+    : Array.isArray(singleQuestion?.choices)
+      ? singleQuestion.choices
+      : [];
+  const choices = rawChoices.map((c) => String(c));
   const isElicitation = Boolean(raw.is_elicitation || raw.kind === "elicitation" || raw.mcp_server);
-  const allowFreeform = raw.allow_freeform !== undefined
-    ? Boolean(raw.allow_freeform)
-    : raw.allowFreeform !== undefined
-      ? Boolean(raw.allowFreeform)
-      : choices.length === 0;
+  const explicitFreeform =
+    raw.allow_freeform !== undefined
+      ? Boolean(raw.allow_freeform)
+      : raw.allowFreeform !== undefined
+        ? Boolean(raw.allowFreeform)
+        : singleQuestion?.allow_freeform !== undefined
+          ? Boolean(singleQuestion.allow_freeform)
+          : undefined;
+  const allowFreeform = explicitFreeform !== undefined ? explicitFreeform : choices.length === 0;
   return {
     requestId,
     question: question || "Input required",
     choices,
     allowFreeform,
     isElicitation,
+    multiQuestion,
   };
 }
 
@@ -116,12 +150,6 @@ function normalizePendingPlan(raw) {
     requestId,
     summary: summary || "Plan awaiting review.",
   };
-}
-
-function buildProgressFingerprint({ todos = [], headSha = "" }) {
-  const todoSummary = todos.map((t) => `${t.id}:${t.status}`).sort().join(",");
-  const hash = createHash("sha256").update(todoSummary).digest("hex").slice(0, 12);
-  return `todos:${hash}|head:${headSha || "-"}`;
 }
 
 function normalizeRepoSlug(raw) {
@@ -254,7 +282,9 @@ function mergeSubagentRecords(boardAgents = [], tailAgents = []) {
 function enrichPrList(catalogEntry, localEntry, prCache = {}) {
   const byUrl = new Map();
   const catUrl = catalogEntry?.pr_url || catalogEntry?.pull_request_url || catalogEntry?.created_pr_html_url || null;
-  const catRepo = normalizeRepoSlug(catalogEntry?.repo_full_name || catalogEntry?.repository || localEntry?.repository);
+  const catRepo = normalizeRepoSlug(
+    catalogEntry?.created_pr_repo || catalogEntry?.repo_full_name || catalogEntry?.project_repo || catalogEntry?.repository || localEntry?.repository,
+  );
   const catNum = Number(catalogEntry?.pr_number || catalogEntry?.pull_request_number || catalogEntry?.created_pr_number || 0);
   const synthesizedCatUrl = catUrl || (catRepo && catNum > 0 ? `https://github.com/${catRepo}/pull/${catNum}` : null);
   const catHead = typeof catalogEntry?.pr_head_sha === "string" && catalogEntry.pr_head_sha.trim()
@@ -330,6 +360,12 @@ function enrichPrList(catalogEntry, localEntry, prCache = {}) {
 
     const parts = catRepo ? catRepo.split("/") : [];
     const parsedNum = Number((url.match(/\/pull\/([1-9]\d*)/) || [])[1] || (matchesCatalog ? catNum : 0));
+    const observedAtMs =
+      cacheHeadMatches && Number.isFinite(cached?.checkedAt)
+        ? cached.checkedAt
+        : boardHeadMatches && Number.isFinite(boardObservedMs)
+          ? boardObservedMs
+          : null;
     return {
       url,
       deepLink: parts.length === 2 && parsedNum > 0 ? buildPullRequestDeepLink({ owner: parts[0], repo: parts[1], number: parsedNum }) : null,
@@ -337,6 +373,7 @@ function enrichPrList(catalogEntry, localEntry, prCache = {}) {
       title: String(title).trim(),
       state,
       headRefOid: selectedHead,
+      observedAtMs,
       ciStatus,
       ciPassed,
       ciTotal,
@@ -426,7 +463,6 @@ export function createFleetService({
   workerClient,
   watchdog = null,
   createWatchdog = null,
-  acquireLeader = null,
   pollIntervalMs = 5000,
   maxPollIntervalMs = 30000,
   slowRpcThresholdMs = 250,
@@ -441,34 +477,16 @@ export function createFleetService({
   let hostToolsAvailable = Boolean(executeHostTool);
   let selectedSessionId = null;
   let stopped = false;
-  let leaderLease = null;
   let resolvedWatchdog = watchdog;
   let watchdogInitPromise = null;
-
-  async function releaseLeader() {
-    if (!leaderLease) return;
-    const current = leaderLease;
-    leaderLease = null;
-    await current.close?.().catch(() => {});
-  }
-
-  async function ensureLeaderIfActive() {
-    if (stopped || activeViewers.size === 0 || !acquireLeader || leaderLease) return;
-    const epochAtStart = viewerEpoch;
-    const acquired = await Promise.resolve(acquireLeader()).catch(() => null);
-    if (stopped || activeViewers.size === 0 || viewerEpoch !== epochAtStart) {
-      await acquired?.close?.().catch(() => {});
-      return;
-    }
-    leaderLease = acquired;
-  }
+  let stickyProjectScoped = false;
+  const confirmedOwnedIds = new Set();
+  const revokedOwnedIds = new Set();
 
   async function ensureWatchdog() {
     if (resolvedWatchdog) return resolvedWatchdog;
     if (!createWatchdog) return null;
-    watchdogInitPromise ||= Promise.resolve(
-      createWatchdog({ isLeader: () => leaderLease !== null }),
-    ).then((instance) => {
+    watchdogInitPromise ||= Promise.resolve(createWatchdog()).then((instance) => {
       resolvedWatchdog = instance;
       return instance;
     });
@@ -480,10 +498,10 @@ export function createFleetService({
     lastRefresh: null,
     hostToolsAvailable,
     coordinatorScoped: false,
+    projectScoped: false,
     pollIntervalMs: effectivePollMs,
     selectedSessionId: null,
     selectedDetail: null,
-    recoveryPolicy: watchdog?.getPolicy?.() || "off",
     recoveryHistory: [],
     summary: {
       totalSessions: 0,
@@ -533,10 +551,7 @@ export function createFleetService({
     activeViewers.clear();
     clearTimeout(pollTimer);
     pollTimer = null;
-    await Promise.all([
-      workerClient?.stop?.().catch(() => {}),
-      releaseLeader(),
-    ]);
+    await workerClient?.stop?.().catch(() => {});
   }
 
   async function setViewerActive(instanceId, active) {
@@ -547,7 +562,7 @@ export function createFleetService({
       activeViewers.add(instanceId);
       if (wasEmpty) {
         await refreshFleet();
-        if (!stopped && activeViewers.has(instanceId) && viewerEpoch === activateEpoch) {
+        if (!stopped && activeViewers.size > 0 && viewerEpoch === activateEpoch) {
           scheduleNextTick();
         }
       }
@@ -558,10 +573,7 @@ export function createFleetService({
         inFlightRefresh = null;
         clearTimeout(pollTimer);
         pollTimer = null;
-        await Promise.all([
-          workerClient?.stop?.().catch(() => {}),
-          releaseLeader(),
-        ]);
+        await workerClient?.stop?.().catch(() => {});
       }
     }
   }
@@ -579,6 +591,9 @@ export function createFleetService({
         safeToolCall("get_sessions_status"),
         safeToolCall("list_workflows"),
       ]);
+      if (stopped || refreshEpoch !== viewerEpoch) {
+        return state;
+      }
       const rpcElapsed = performance.now() - rpcStart;
       if (executeHostTool) {
         if (rpcElapsed > slowRpcThresholdMs) {
@@ -617,6 +632,61 @@ export function createFleetService({
           const id = String(item?.id || item?.session_id || "");
           return id && !statusById.has(id);
         });
+      const hostStatus = hostSessionId ? statusById.get(hostSessionId) || null : null;
+      const parentOf = (item) => {
+        if (!item || typeof item !== "object") return null;
+        return String(item.coordinating_creator_session_id || item.parent_session_id || "").trim() || null;
+      };
+      const isOwnedByHost = (item) => Boolean(hostSessionId && parentOf(item) === hostSessionId);
+      const hasConflictingParent = (item) => {
+        const parent = parentOf(item);
+        return Boolean(hostSessionId && parent && parent !== hostSessionId);
+      };
+      // Require confirmed Project/ownership metadata before enabling sticky Project filtering;
+      // never infer Project mode from response-count differences alone.
+      const hasProjectCoordinatorMetadata = Boolean(
+        hostSessionId &&
+        (hostStatus?.session_type === "agent" ||
+          unarchivedCatalog.some(isOwnedByHost) ||
+          statusItems.some(isOwnedByHost)),
+      );
+      if (hasProjectCoordinatorMetadata) {
+        stickyProjectScoped = true;
+      }
+      const projectScoped = Boolean(stickyProjectScoped && hostSessionId);
+      if (projectScoped) {
+        confirmedOwnedIds.add(hostSessionId);
+        for (const item of catalogItems) {
+          const id = String(item?.id || item?.session_id || "");
+          if (!id || id === hostSessionId) continue;
+          if (item?.archived_at || hasConflictingParent(item)) {
+            confirmedOwnedIds.delete(id);
+            revokedOwnedIds.add(id);
+          } else if (isOwnedByHost(item)) {
+            revokedOwnedIds.delete(id);
+            confirmedOwnedIds.add(id);
+          }
+        }
+        for (const st of statusItems) {
+          const id = String(st?.id || st?.session_id || st?.project_session_id || "");
+          if (!id || id === hostSessionId) continue;
+          if (hasConflictingParent(st)) {
+            confirmedOwnedIds.delete(id);
+            revokedOwnedIds.add(id);
+          } else if (revokedOwnedIds.has(id)) {
+            confirmedOwnedIds.delete(id);
+          } else if (isOwnedByHost(st)) {
+            confirmedOwnedIds.add(id);
+          }
+        }
+      }
+      const scopedSessionIds = projectScoped ? new Set(confirmedOwnedIds) : null;
+      const scopedCatalog = scopedSessionIds
+        ? unarchivedCatalog.filter((item) => {
+            const id = String(item?.id || item?.session_id || "");
+            return Boolean(id && scopedSessionIds.has(id) && !hasConflictingParent(item));
+          })
+        : unarchivedCatalog;
 
       const mergedSessions = [];
       const consumedLocalIds = new Set();
@@ -632,7 +702,7 @@ export function createFleetService({
         }
       }
 
-      for (const cat of unarchivedCatalog) {
+      for (const cat of scopedCatalog) {
         const id = String(cat?.id || cat?.session_id || "");
         if (!id) continue;
         const st = statusById.get(id) || null;
@@ -643,9 +713,14 @@ export function createFleetService({
         }
 
         const repo = normalizeRepoSlug(
-          cat.repo_full_name || cat.github_repo || st?.repo_full_name || loc?.repository,
+          cat.repo_full_name || cat.github_repo || cat.project_repo || st?.repo_full_name || st?.project_repo || loc?.repository,
         );
-        const isChat = Boolean(cat.session_kind === "chat" || cat.kind === "chat" || (!repo && !cat.path && !loc?.cwd));
+        const isChat = Boolean(
+          cat.type === "chat" ||
+          cat.session_kind === "chat" ||
+          cat.kind === "chat" ||
+          (!repo && !cat.path && !loc?.cwd),
+        );
         const surface = isChat ? "chat" : "desktop";
 
         const rawInputs = Array.isArray(st?.awaiting_inputs) && st.awaiting_inputs.length > 0
@@ -666,11 +741,14 @@ export function createFleetService({
         const boardOp = resolveBoardOperatorState(loc?.board, todos, rootCancelled);
         const serverAttention = !rootCancelled && String(loc?.liveServer?.status || "").toLowerCase() === "attention";
 
-        let activity = String(st?.activity || st?.status || loc?.liveServer?.status || loc?.tailState?.activity || "idle").toLowerCase();
+        const stActivity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status);
+        let activity = stActivity || extractActivityStatus(loc?.liveServer?.status) || extractActivityStatus(loc?.tailState?.activity) || "idle";
         if (activity === "working") activity = "busy";
         if (activity === "attention") activity = "waiting";
         const awaitingOperator = Boolean(
           activity === "waiting" ||
+          st?.awaiting_user_input === true ||
+          st?.awaiting_plan_approval === true ||
           serverAttention ||
           boardOp.waiting ||
           awaitingInput ||
@@ -700,23 +778,29 @@ export function createFleetService({
         const unverifiedCoordinatorOmission = Boolean(
           coordinatorScoped && !st && surface === "desktop" && (!loc?.tailState || loc.tailState.truncatedStart),
         );
+        const parentSessionId = String(
+          cat.coordinating_creator_session_id || st?.coordinating_creator_session_id || cat.parent_session_id || "",
+        ).trim() || null;
 
         mergedSessions.push({
           id,
           title: String(cat.name || cat.title || loc?.name || id),
           surface,
           repo,
-          projectName: repo || String(cat.project_name || (isChat ? "Standalone Chats" : "Local Workspaces")),
+          parentSessionId,
+          projectName: repo || String(
+            cat.project_name || (st?.session_type === "agent" ? (cat.title || cat.name || "Projects") : (isChat ? "Standalone Chats" : "Local Workspaces")),
+          ),
           branch: String(cat.branch || st?.branch || loc?.branch || ""),
           mode: String(st?.mode || cat.mode || "interactive"),
           activity,
           lifecycleUnknown: Boolean(
             activity !== "waiting" &&
-              ((!st?.activity && !st?.status && !loc?.liveServer?.status && loc?.tailState?.lifecycleUnknown) ||
+              ((!stActivity && !loc?.liveServer?.status && loc?.tailState?.lifecycleUnknown) ||
                 unverifiedCoordinatorOmission),
           ),
           rootCancelled,
-          busyDurationMs: Number.isFinite(st?.busy_duration_ms) ? st.busy_duration_ms : null,
+          busyDurationMs: extractBusyDurationMs(st),
           wasInterrupted,
           interruptionReason,
           lastError,
@@ -744,16 +828,16 @@ export function createFleetService({
           deepLink,
           restartDeepLink,
           updatedAt: String(cat.updated_at || loc?.updatedAt || new Date(now()).toISOString()),
-          progressFingerprint: buildProgressFingerprint({
-            todos,
-            headSha: prs[0]?.headRefOid || "",
-          }),
         });
       }
 
-      // Append standalone CLI or local-only sessions not present in desktop catalog.
+      // Append standalone CLI or local-only sessions not present in desktop catalog
+      // (skipped for unrelated sessions when projectScoped restricts view to this Project and its children).
       for (const loc of localResult.sessions || []) {
         if (consumedLocalIds.has(loc.id) || (loc.mcSessionId && consumedLocalIds.has(loc.mcSessionId))) continue;
+        if (scopedSessionIds && !scopedSessionIds.has(loc.id) && !(loc.mcSessionId && scopedSessionIds.has(loc.mcSessionId))) {
+          continue;
+        }
         const isCli = !loc.clientName || /cli/i.test(loc.clientName);
         const surface = isCli ? "cli" : "desktop";
         const repo = normalizeRepoSlug(loc.repository);
@@ -838,10 +922,6 @@ export function createFleetService({
           deepLink: surface === "desktop" ? buildSessionDetailDeepLink(loc.id) : null,
           restartDeepLink: surface === "desktop" ? buildSessionRestartDeepLink(loc.id) : null,
           updatedAt: loc.updatedAt,
-          progressFingerprint: buildProgressFingerprint({
-            todos,
-            headSha: prs[0]?.headRefOid || "",
-          }),
         });
       }
 
@@ -850,18 +930,10 @@ export function createFleetService({
         return structuredClone(state);
       }
 
-      // Evaluate recovery watchdog on merged sessions; retry leader acquisition only while fleet views remain active.
-      if (!stopped && activeViewers.size > 0 && refreshEpoch === viewerEpoch) {
-        await ensureLeaderIfActive();
-      }
+      // Observational classification only (never auto-dispatches wakes from the board).
       const activeWatchdog = await ensureWatchdog();
-      const canDispatchRecovery = () =>
-        !stopped &&
-        activeViewers.size > 0 &&
-        refreshEpoch === viewerEpoch &&
-        (acquireLeader ? leaderLease !== null : true);
       const recoveryEvaluations = activeWatchdog
-        ? await activeWatchdog.evaluate(mergedSessions, { canDispatch: canDispatchRecovery })
+        ? await activeWatchdog.evaluate(mergedSessions)
         : {};
 
       // Build unified operator Attention Inbox.
@@ -883,7 +955,11 @@ export function createFleetService({
             question: session.awaitingInput.question,
             choices: session.awaitingInput.choices,
             allowFreeform: session.awaitingInput.allowFreeform,
-            canAnswerInline: session.surface !== "cli" && Boolean(session.awaitingInput.requestId) && hostToolsAvailable,
+            canAnswerInline:
+              session.surface !== "cli" &&
+              Boolean(session.awaitingInput.requestId) &&
+              !session.awaitingInput.multiQuestion &&
+              hostToolsAvailable,
             deepLink: session.deepLink,
           });
         }
@@ -952,10 +1028,14 @@ export function createFleetService({
 
       // Group into Project rollups.
       const projectGroups = new Map();
+      const activeRepos = projectScoped
+        ? new Set(mergedSessions.map((s) => s.repo).filter(Boolean))
+        : null;
       for (const repoEntry of repositories) {
         const slug = normalizeRepoSlug(repoEntry?.github_repo);
         const key = slug || String(repoEntry?.name || repoEntry?.id || "");
         if (!key) continue;
+        if (activeRepos && (!slug || !activeRepos.has(slug))) continue;
         projectGroups.set(key, {
           key,
           name: slug || String(repoEntry.name || key),
@@ -1025,10 +1105,10 @@ export function createFleetService({
         lastRefresh: new Date(now()).toISOString(),
         hostToolsAvailable,
         coordinatorScoped,
+        projectScoped,
         pollIntervalMs: effectivePollMs,
         selectedSessionId,
         selectedDetail,
-        recoveryPolicy: watchdogSnap?.policy || "off",
         recoveryHistory: watchdogSnap?.history || [],
         summary: {
           totalSessions: mergedSessions.length,
@@ -1051,10 +1131,7 @@ export function createFleetService({
         inFlightRefresh = null;
       }
       if (stopped || activeViewers.size === 0) {
-        await Promise.all([
-          workerClient?.stop?.().catch(() => {}),
-          releaseLeader(),
-        ]);
+        await workerClient?.stop?.().catch(() => {});
       }
     });
     inFlightRefresh = currentRefresh;
@@ -1177,16 +1254,6 @@ export function createFleetService({
     return { ok: true, targetSessionId: id };
   }
 
-  async function setRecoveryPolicy(policy) {
-    const activeWatchdog = await ensureWatchdog();
-    if (!activeWatchdog) throw new Error("Recovery watchdog is not configured");
-    const updated = await activeWatchdog.setPolicy(policy);
-    state = { ...state, revision: state.revision + 1, recoveryPolicy: updated };
-    if (activeViewers.size > 0) await refreshFleet();
-    else await onChange(state);
-    return { ok: true, policy: updated };
-  }
-
   async function triggerRecovery({ targetSessionId }) {
     const activeWatchdog = await ensureWatchdog();
     if (!activeWatchdog) throw new Error("Recovery watchdog is not configured");
@@ -1204,10 +1271,7 @@ export function createFleetService({
     activeViewers.clear();
     clearTimeout(pollTimer);
     pollTimer = null;
-    await Promise.all([
-      workerClient?.stop?.().catch(() => {}),
-      releaseLeader(),
-    ]);
+    await workerClient?.stop?.().catch(() => {});
   }
 
   return {
@@ -1218,7 +1282,6 @@ export function createFleetService({
     answerInput,
     respondPlan,
     sendMessage,
-    setRecoveryPolicy,
     triggerRecovery,
     snapshot: () => structuredClone(state),
     isPolling: () => pollTimer !== null,
