@@ -1009,7 +1009,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
         lastRefresh: "2026-12-16T10:00:00Z",
         summary: { totalSessions: 2, busy: 1, waiting: 1, attention: 1, idle: 0, totalProjects: 1 },
         overview: {
-          identity: { ownershipMode: "self", coordinatorId: "coord-1", dbStatus: "ok" },
+          identity: { ownershipMode: "self", coordinatorId: "coord-1", coordinatorTitle: "Sample Project", dbStatus: "ok" },
           signals: {
             workstream: { total: 3, activeTotal: 2, done: 1, readyToMerge: 0, inProgress: 1, blocked: 0, queued: 0, cancelled: 1, percent: 50, truncated: false },
             workers: { busy: 1, waiting: 1, idle: 0, total: 2, maxParallelRaw: "4", maxParallelCap: 4, mode: "autopilot", activeWorkers: [{ id: "w1", title: "Worker 1", activity: "busy" }] },
@@ -1077,8 +1077,10 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   const parsedOut = JSON.parse(result.stdout);
   const popText = parsedOut.popText.replace(/\s+/g, " ");
   const emptyText = parsedOut.emptyText.replace(/\s+/g, " ");
-  assert.match(popText, /Project Overview/);
-  assert.match(popText, /Fetch GitHub CI & Releases/);
+  assert.match(popText, /Sample Project/);
+  assert.match(popText, /Sync GitHub/);
+  assert.doesNotMatch(popText, /Session coord-1/);
+  assert.doesNotMatch(popText, /\brev \d+\b/);
   assert.match(popText, /50%/);
   assert.match(popText, /Freeze: AUTO · Clear/);
   assert.match(popText, /1 item needs operator attention/);
@@ -1093,6 +1095,10 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(popText, /non-allowlisted key omitted/);
   assert.match(popText, /Cancelled items \(\s*1\s*\)/);
 
+  assert.match(emptyText, /Core/);
+  assert.doesNotMatch(emptyText, /Showing Project Overview owned by coordinator/);
+  assert.doesNotMatch(emptyText, /Open coordinator/);
+  assert.doesNotMatch(emptyText, /Active releases & child sessions/);
   assert.match(emptyText, /Project database locked\s*:\s*SQLITE_BUSY/);
   assert.match(emptyText, /Run setup/);
   assert.match(emptyText, /No project_queue table found/);

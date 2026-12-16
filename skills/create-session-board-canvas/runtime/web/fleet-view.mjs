@@ -44,10 +44,10 @@ function ciTone(status) {
 
 export function ScopeNav({ activeScope, inboxCount = 0, switching, onSelectScope }) {
   const tabs = [
-    { id: "overview", label: "Project overview", icon: "layout-grid" },
-    { id: "session", label: "This session", icon: "layout-list" },
-    { id: "projects", label: "Projects & sessions", icon: "folder-git-2" },
-    { id: "inbox", label: "Attention inbox", icon: "inbox", count: inboxCount },
+    { id: "overview", label: "Overview", icon: "layout-grid" },
+    { id: "session", label: "Session", icon: "layout-list" },
+    { id: "projects", label: "Sessions", icon: "folder-git-2" },
+    { id: "inbox", label: "Inbox", icon: "inbox", count: inboxCount },
   ];
   return html`<nav class="scope-nav" aria-label="Board scope">
     ${tabs.map((tab) => html`

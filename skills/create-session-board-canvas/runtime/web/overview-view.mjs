@@ -171,7 +171,7 @@ function WorkersCapacityCard({ workers, onInspectSession }) {
   </article>`;
 }
 
-function CiHealthCard({ ci }) {
+function CiHealthCard({ ci, fetchingBuilds, onFetchBuilds }) {
   const c = ci || {
     prPassed: 0, prFailed: 0, prPending: 0, prUnknown: 0, openPrCount: 0,
     runPassed: 0, runFailed: 0, runRunning: 0, runPending: 0, totalRuns: 0,
@@ -217,7 +217,12 @@ function CiHealthCard({ ci }) {
           </svg>
         ` : html`
           <div class="ov-ci-empty">
-            <span class="ck-caption">${c.totalGithubRepos > 0 ? "GitHub Actions not fetched yet" : "No GitHub repos in scope"}</span>
+            ${c.totalGithubRepos > 0 ? html`
+              <button type="button" class="ck-btn ck-btn-sm" disabled=${fetchingBuilds} onClick=${() => onFetchBuilds(null)}>
+                <${Icon} name="refresh-cw" size=${12} class=${fetchingBuilds ? "ck-spinner" : ""} />
+                ${fetchingBuilds ? "Syncing…" : "Sync GitHub CI"}
+              </button>
+            ` : html`<span class="ck-caption">No GitHub repos</span>`}
           </div>
         `}
       </div>
@@ -229,7 +234,7 @@ function CiHealthCard({ ci }) {
     </div>
     <div class="ov-kpi-foot">
       <span><strong>${c.passRate != null ? `${c.passRate}% pass` : "Unverified"}</strong> · ${c.openPrCount} ${c.openPrCount === 1 ? "PR" : "PRs"}</span>
-      <span class="ck-caption">${c.githubFetchedCount > 0 ? `Fetched ${shortRelTime(c.lastGithubFetchAt)}` : "Cached PR CI"}</span>
+      <span class="ck-caption">${c.githubFetchedCount > 0 ? `Synced ${shortRelTime(c.lastGithubFetchAt)}` : "Cached PR CI"}</span>
     </div>
   </article>`;
 }
@@ -279,6 +284,7 @@ function releaseTrackStatusBadge(status) {
 
 function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
   const tracks = list(releaseTracks);
+  if (tracks.length === 0) return null;
   const active = tracks.filter((t) => t.status !== "cancelled");
   const cancelled = tracks.filter((t) => t.status === "cancelled");
 
@@ -413,13 +419,13 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
   });
 
   const filters = [
-    { id: "all", label: `All (${nonCancelled.length})` },
-    { id: "active", label: `Active (${counts.in_progress + counts.ready_to_merge + counts.blocked + counts.queued})` },
-    { id: "ready", label: `Ready (${counts.ready_to_merge})` },
-    { id: "blocked", label: `Blocked (${counts.blocked})` },
-    { id: "ratchet", label: `Ratchets (${ratchetCount})` },
-    { id: "done", label: `Done (${counts.done})` },
-  ];
+    { id: "all", label: `All (${nonCancelled.length})`, show: true },
+    { id: "active", label: `Active (${counts.in_progress + counts.ready_to_merge + counts.blocked + counts.queued})`, show: true },
+    { id: "ready", label: `Ready (${counts.ready_to_merge})`, show: counts.ready_to_merge > 0 || filter === "ready" },
+    { id: "blocked", label: `Blocked (${counts.blocked})`, show: counts.blocked > 0 || filter === "blocked" },
+    { id: "ratchet", label: `Ratchets (${ratchetCount})`, show: ratchetCount > 0 || filter === "ratchet" },
+    { id: "done", label: `Done (${counts.done})`, show: true },
+  ].filter((f) => f.show);
 
   const stages = [
     { id: "queued", label: "Queued", count: counts.queued, color: "var(--ck-muted)" },
@@ -647,12 +653,18 @@ function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo }) {
             <div class="ov-repo-builds">
               <div class="minor-spread">
                 <span class="ck-caption">
-                  ${safeActionsUrl
+                  ${builds.status === "fetched" && safeActionsUrl
                     ? html`<a href=${safeActionsUrl} target="_blank" rel="noopener noreferrer">GitHub Actions</a>`
                     : "GitHub Actions"}
                   ${builds.runs.length > 0 ? ` (last ${builds.runs.length})` : ""}
                 </span>
-                ${builds.fetchedAt && html`<span class="ck-caption">${shortRelTime(builds.fetchedAt)}</span>`}
+                ${builds.fetchedAt
+                  ? html`<span class="ck-caption">${shortRelTime(builds.fetchedAt)}</span>`
+                  : repo.repo && builds.status !== "fetched" && !builds.error
+                    ? html`<button type="button" class="ov-inline-link" disabled=${isFetchingThis} onClick=${() => onRefreshRepo(repo.repo)}>
+                        ${isFetchingThis ? "Syncing…" : "Sync CI"}
+                      </button>`
+                    : null}
               </div>
               ${builds.status === "fetched" && builds.runs.length > 0 ? html`
                 <div class="ov-run-strip">
@@ -675,9 +687,9 @@ function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo }) {
                 <p class="ck-caption tone-danger">${builds.error}</p>
               ` : builds.status === "fetched" ? html`
                 <p class="ck-caption">No recent runs on ${repo.defaultBranch}.</p>
-              ` : html`
-                <p class="ck-caption">Not fetched yet.</p>
-              `}
+              ` : !repo.repo ? html`
+                <p class="ck-caption">Local repository only.</p>
+              ` : null}
             </div>
 
             <div class="ov-repo-footer">
@@ -794,16 +806,17 @@ function ProjectSettingsCard({ settings, identity, hostSessionId, invoke }) {
     identity?.ownershipMode === "coordinator" && identity?.coordinatorId
       ? (identity.coordinatorTitle || identity.coordinatorId)
       : "this session";
-  const cells = [
-    { label: "Delivery mode", value: v.deliveryMode || "Not set" },
-    { label: "Merge policy", value: v.mergePolicy || "Not set" },
-    { label: "Issue tracking", value: v.issueTracking || "Not set" },
-    { label: "Copilot review", value: v.prCopilotReview || "Not set" },
-    { label: "Parallel workers", value: v.maxParallelWorkers || "Not set" },
-    { label: "Release freeze", value: v.releaseFreeze || "Not set" },
-    { label: "Push policy", value: v.localPushPolicy || "Not set" },
-    { label: "Worker mode", value: v.workerMode || "Not set" },
+  const allCells = [
+    { label: "Delivery mode", value: v.deliveryMode },
+    { label: "Merge policy", value: v.mergePolicy },
+    { label: "Issue tracking", value: v.issueTracking },
+    { label: "Copilot review", value: v.prCopilotReview },
+    { label: "Parallel workers", value: v.maxParallelWorkers },
+    { label: "Release freeze", value: v.releaseFreeze },
+    { label: "Push policy", value: v.localPushPolicy },
+    { label: "Worker mode", value: v.workerMode },
   ];
+  const cells = allCells.filter((cell) => Boolean(cell.value));
 
   async function handleRerunSetup() {
     if (runningSetup || !targetSessionId) return;
@@ -1001,7 +1014,6 @@ export function OverviewWorkspace({
   onSelectScope,
   fetchingBuilds,
   fetchingRepo,
-  buildFeedback,
   onFetchBuilds,
   DrillDownComponent,
 }) {
@@ -1020,33 +1032,19 @@ export function OverviewWorkspace({
 
   const identity = overview.identity || {};
   const signals = overview.signals || {};
-  const safeCoordLink = safeDeepLinkUrl(identity.coordinatorDeepLink);
 
   return html`<div class="ov-container">
-    ${identity.ownershipMode === "coordinator" && html`
-      <div class="ck-callout freshness-notice ov-notice-row" role="status">
-        <span>Showing Project Overview owned by coordinator <strong>${identity.coordinatorTitle || identity.coordinatorId}</strong>.</span>
-        ${safeCoordLink && html`
-          <a class="ck-btn ck-btn-sm" href=${safeCoordLink} target="_blank" rel="noopener noreferrer">
-            Open coordinator <${Icon} name="arrow-up-right" size=${12} />
-          </a>
-        `}
-      </div>
-    `}
     ${(identity.dbStatus === "locked" || identity.dbStatus === "error") && html`
       <div class="ck-callout ck-error" role="alert">
         <${Icon} name="circle-alert" size=${16} />
         <span>Project database ${identity.dbStatus}: ${identity.dbError || "Showing last available snapshot."}</span>
       </div>
     `}
-    ${buildFeedback && html`
-      <div class="ck-callout freshness-notice" role="status">${buildFeedback}</div>
-    `}
 
     <section class="ov-kpi-grid" aria-label="Project overview telemetry">
       <${WorkstreamDonutCard} workstream=${signals.workstream} />
       <${WorkersCapacityCard} workers=${signals.workers} onInspectSession=${inspectSession} />
-      <${CiHealthCard} ci=${signals.ci} />
+      <${CiHealthCard} ci=${signals.ci} fetchingBuilds=${fetchingBuilds} onFetchBuilds=${onFetchBuilds} />
       <${ReleaseGateCard} releaseGate=${signals.releaseGate} />
     </section>
 
