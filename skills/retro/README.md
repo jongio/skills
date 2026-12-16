@@ -26,7 +26,9 @@ update skills also selects fix mode; a question about completion selects audit.
 1. Build a request-by-request ledger with evidence and explicit statuses.
 2. Identify gaps; in fix mode, finish authorized work and validate the current
    result, not an earlier draft.
-3. Review each used skill for reusable lessons. In fix mode, create a dedicated
+3. Review each used skill for reusable lessons (plus optional execution
+   velocity checks when slow turns, compactions, redundant post-rebase full
+   suites, or retry loops slowed delivery). In fix mode, create a dedicated
    branch and worktree in the skill's source repository, not an installed cache
    or the session's application repository. Ask where the source lives when unknown.
    After making and validating the fix, retro asks whether you want a PR and

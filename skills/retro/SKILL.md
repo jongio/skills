@@ -9,7 +9,7 @@ description: >-
   cleanup (use git-tidy), creating new skills (use create-skill), unrelated
   historical session audits.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Retro
@@ -221,6 +221,18 @@ specific repo-owned deterministic lint, preflight assertion, regression test,
 or ADR entry so the defect cannot recur; in fix mode, add it within the target
 repository only when authorized and genuinely checkable without weakening
 existing audit/fix boundaries.
+
+**Execution velocity check:** When session evidence shows material slowdowns
+from excessive `reasoning_effort` or spinning turns, repeated `context_tier`
+compactions, redundant full post-rebase suites on disjoint changes, or
+queue/merge-lock/retry loops, propose concrete `project_config` tuning
+(switching worker `reasoning_effort`, adjusting `context_tier`, enabling
+`post_rebase_checks: "touched-path"`, or splitting spinning tasks) via
+`ask_user` or closeout recommendations. When applied, write the updated key
+and `velocity_tuning_history_json` `{changed_at,key,before,after,reason}`
+record in one atomic update with matching millisecond UTC
+`updated_at`/`changed_at` timestamps so before/after velocity is measurable.
+Keep audit mode read-only and never change global defaults silently.
 
 ### 5. Retire session branches and worktrees safely
 

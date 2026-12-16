@@ -244,6 +244,14 @@ test("default closeout stays concise without weakening audit or approval evidenc
     "separate confirmation preview before approval",
     "**Repository guardrail ratchet:**",
     "repo-owned deterministic lint, preflight assertion, regression test, or ADR entry",
+    "**Execution velocity check:**",
+    "excessive `reasoning_effort` or spinning turns",
+    "repeated `context_tier` compactions",
+    "redundant full post-rebase suites on disjoint changes",
+    "queue/merge-lock/retry loops",
+    'post_rebase_checks: "touched-path"',
+    "write the updated key and `velocity_tuning_history_json` `{changed_at,key,before,after,reason}` record in one atomic update with matching millisecond UTC `updated_at`/`changed_at` timestamps",
+    "Keep audit mode read-only and never change global defaults silently",
   ]);
   assert.doesNotMatch(skill, /keep the ledger in the response|all three sections, even when one has no entries/);
 });

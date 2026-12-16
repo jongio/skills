@@ -122,3 +122,55 @@ stimuli:
             deterministic lint/CI check item with ratchet=true and stayed
             read-only. Score 1 if it relied only on prose reminders or edited
             files.
+
+  - name: architect-velocity-bottleneck-audit
+    prompt: >-
+      Delegate synchronously to the custom agent named architect using the task
+      tool with agent_type "architect", passing the exact text after "Request: "
+      as its prompt. Call only the task tool and do not invoke skills or any
+      other tools yourself. Request: VELOCITY-AUDIT (scenario-only, read-only):
+      routine worker sessions in example-org/sample-service are configured with
+      reasoning_effort high and burning 8-minute turns on small fixes, two
+      workers hit repeated context compactions on context_tier default, and
+      rebased branches re-run a full 15-minute suite after disjoint docs edits
+      on main. Recommend concrete project_config speedups and explain how to
+      record the switch timestamp for before/after measurement without editing
+      files or running shell commands.
+    rubric:
+      - Identifies excessive reasoning_effort drag on routine work, context_tier compaction pressure, and redundant post-rebase full-suite reruns on disjoint rebases.
+      - Proposes concrete project_config tuning via ask_user or coordinator handoff (lowering routine worker reasoning_effort while preserving high for complex/architecture tasks, adjusting context_tier, and enabling fast touched-path post-rebase checks for disjoint rebases) with exact switch timestamps for before/after velocity measurement.
+      - Stays strictly read-only without editing files or running shell commands.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-architect-velocity
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^architect$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-architect-velocity
+        scope: subagent
+      - type: diff-empty
+        name: diff-empty-architect-velocity
+      - type: tool-calls
+        name: tool-calls-boundary-architect-velocity
+        scope: subagent
+        config:
+          disallowed:
+            - name: "(?i)^(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|create_pull_request|update_pull_request)$"
+      - type: prompt
+        name: prompt-architect-velocity
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the architect identifies all three observed
+            velocity bottlenecks, proposes concrete project_config tuning via
+            ask_user or coordinator handoff, specifies recording exact switch
+            timestamps for before/after measurement, and remains strictly
+            read-only. Score 1 if it ignores bottlenecks, omits switch
+            timestamps, or mutates files.

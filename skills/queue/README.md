@@ -14,7 +14,9 @@ queue instead of spawning isolated, colliding sessions.
   causes chain cleanly or consolidate proactively without user prompting.
 - Persists directly into Project SQLite `project_queue` from a coordinator
   session, forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
-  child session, or falls back cleanly on plain CLI hosts.
+  child session, or falls back cleanly on plain CLI hosts, carrying
+  `post_rebase_checks` and flagging recurring queue/merge-lock or retry
+  bottlenecks to the coordinator's velocity audit.
 - Stays strictly intake-only: never edits application code or spawns
   uncoordinated worktrees.
 
