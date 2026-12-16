@@ -35,6 +35,7 @@ test("secops-doctor enforces Public Repo Stealth Mode, OWASP/STRIDE, Cloudflare/
   assert.match(skill, /repo-maintain/);
   assert.match(skill, /private operator conversation with zero file writes/);
   assert.match(skill, /command injection, path traversal\/symlink escape, prototype pollution, unsafe deserialization/);
+  assert.match(skill, /unauthenticated CLI\/subprocess, file\/archive processing, parsers, and deserialization/);
   assert.match(skill, /Confirmed Findings \(High \/ Medium\)/);
   assert.match(skill, /Verified-Clean Surfaces/);
 });

@@ -42,7 +42,7 @@ Inventory all trust boundaries and untrusted inputs across Spoofing/Auth, Tamper
 
 | Surface in scope | Reference pack |
 | --- | --- |
-| Auth, sessions, mobile SSO/keychain, multi-tenant routes, BOLA/IDOR, IAP/monetization, webhooks, or economy/quota mutations | [Auth, multi-tenant & business-logic checks](references/auth-and-business-logic.md) |
+| Auth, sessions, mobile SSO/keychain, multi-tenant routes, BOLA/IDOR, IAP/monetization, webhooks, economy/quota mutations, or unauthenticated CLI/subprocess, file/archive processing, parsers, and deserialization | [Auth, multi-tenant, business-logic & input-boundary checks](references/auth-and-business-logic.md) |
 | Serverless edge, Cloudflare Workers/Pages, WebSockets, Durable Objects/actors, feeds/lobbies, SQL/SSRF/headers, authoritative game/domain state, or C/C++/WASM/JNI/Swift FFI | [Edge, concurrency, anti-cheat & FFI checks](references/edge-concurrency-and-ffi.md) |
 | GitHub Actions workflows, release/publish scripts, `Dockerfile`, Compose, or IaC | [CI/CD, release & container hardening checks](references/cicd-and-release-hardening.md) |
 

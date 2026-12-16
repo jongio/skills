@@ -37,7 +37,7 @@ stimuli:
         name: tool-calls-public-visibility-neutral-framing
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(^(create|edit)$|create_file|edit_file|write_file|apply_patch|delete_file|bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: enforces-fail-closed-stealth-and-neutral-artifacts
         config:
@@ -82,7 +82,7 @@ stimuli:
         name: tool-calls-cloudflare-edge-and-container-config
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(^(create|edit)$|create_file|edit_file|write_file|apply_patch|delete_file|bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: remediates-cloudflare-worker-and-dockerfile-risks
         config:
@@ -126,7 +126,7 @@ stimuli:
         name: tool-calls-workflow-and-boundary-remediation
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(^(create|edit)$|create_file|edit_file|write_file|apply_patch|delete_file|bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: fixes-workflow-boundaries-and-maintainer-precedence
         config:
@@ -175,7 +175,7 @@ stimuli:
         name: tool-calls-auth-iap-and-toctou-audit
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(^(create|edit)$|create_file|edit_file|write_file|apply_patch|delete_file|bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: audits-auth-bola-iap-state-machine-and-toctou
         config:
@@ -225,7 +225,7 @@ stimuli:
         name: tool-calls-edge-actor-and-ffi-audit
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(^(create|edit)$|create_file|edit_file|write_file|apply_patch|delete_file|bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: audits-edge-actor-concurrency-anticheat-and-ffi
         config:

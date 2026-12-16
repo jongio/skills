@@ -1,6 +1,6 @@
-# Auth, Multi-Tenant Isolation & Business-Logic Checks
+# Auth, Multi-Tenant Isolation, Business-Logic & Input-Boundary Checks
 
-Load this checklist when auditing authentication, sessions, multi-tenant APIs, monetization/IAP flows, webhooks, or balance and quota mutations.
+Load this checklist when auditing authentication, sessions, multi-tenant APIs, monetization/IAP flows, webhooks, balance and quota mutations, or unauthenticated CLI/subprocess execution, file/archive processing, parsers, and deserialization.
 
 ## 1. Authentication, Sessions & Multi-Tenant Isolation
 
