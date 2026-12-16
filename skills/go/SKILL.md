@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Go
@@ -17,13 +17,18 @@ awkward slice or pre-existing branch design before writing code or shipping.
 Default to a linked worktree. Compare normalized paths from
 `git rev-parse --absolute-git-dir` and
 `git rev-parse --path-format=absolute --git-common-dir` before tests or edits.
-Different paths mean this is already a worktree; continue there. If detection
-fails, stop and report it.
+Different paths mean this is already a worktree; continue there. When starting
+in a clean worktree with zero local commits (`git status --porcelain` empty and
+`git rev-list --count origin/<default>..HEAD == 0`), run
+`git fetch origin <default>` and `git merge --ff-only origin/<default>` before
+tests or edits so new worktrees always start from the latest `origin/<default>`
+(preserve existing commits or dirty edits when present). If detection fails, stop and report it.
 
 In the main checkout, ask: **Create worktree (default)** or **Stay here**.
-Wait for the choice. Create outside the repository using the configured worktree
-root, or ask for one. Staying applies only to this run. Never move or discard
-existing edits without approval.
+Wait for the choice. When creating a worktree, fetch `origin/<default>` first
+and branch from `origin/<default>` outside the repository using the configured
+worktree root, or ask for one. Staying applies only to this run.
+Never move or discard existing edits without approval.
 
 ## Merge choice
 

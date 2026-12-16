@@ -120,7 +120,18 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      (with `<item>: Include in current release or wait?` in `title`) whether to
      include it in the current release or wait until after the release (never
      silently stall ready items in To Do or downgrade repo tasks to read-only
-     chats, and clear the freeze once the release ships).
+     chats, and clear the freeze once the release ships). When opt-in
+     `release_orchestration=auto` is configured in `project_config` (never
+     inferred silently), automatically audit all merged-since-last-release,
+     `in_progress`, `ready_to_merge`, and `queued` sessions across attached
+     repos after a release ships (or when a coherent cluster of related items
+     forms) to build a next-release plan grouping related non-breaking work,
+     call `ask_user` for contentious or risky scope calls (breaking
+     API/schema/DNS/secrets cutovers, speed-vs-scope trade-offs, or external
+     gates), persist locked scope in `active_release_scope` (with `updated_at`),
+     prefix included sessions, drain them onto `<default>`, and launch the
+     repo's release cut automatically once all locked items and gates pass
+     before clearing `release_freeze` and `active_release_scope`.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for
@@ -160,8 +171,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      pull or propose ready items from discovered structured repo backlogs or
      triaged issues) unless the user asked to defer or requested a
      scenario-only preview:
-     - In Copilot: read `project_config` before spawning and call
-       `create_session` with `kickoff.agent` from `worker_agent`
+     - In Copilot: read `project_config` before spawning, fetch
+       `origin/<default>` (fast-forwarding clean local `<default>` when behind
+       so new worktrees start from the latest `origin/<default>`), and call
+       `create_session` with `workspace_type: "worktree"` (never `branch` for
+       code/audit workers), `kickoff.agent` from `worker_agent`
        (`"jongio-skills:dev"` default for code work) whenever `create_session`
        declares `kickoff.agent`, `kickoff.mode` from `worker_mode` (`autopilot`
        default), `notify_on_idle: "always"`, and validated
@@ -173,8 +187,9 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        implementation, or `test-doctor` / `secops-doctor` for specialist
        audits) so quality gates still run consistently.
      - In Codex/other hosts without `create_session`: resolve each item's
-       `target_repo` checkout from `project_config.repos_json` (or `code_root`)
-       and target isolated `git worktree` checkouts under `worktree_root`;
+       `target_repo` checkout from `project_config.repos_json` (or `code_root`),
+       fetch `origin/<default>`, and create isolated `git worktree` checkouts
+       from `origin/<default>` under `worktree_root`;
        dispatch parallel worktree subagents only when 2+ disjoint items run
        concurrently, and after `queue` finishes intake, hand off serialized
        single-slot items directly to `go` in their isolated worktree without

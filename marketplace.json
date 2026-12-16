@@ -96,7 +96,7 @@
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.4.0"
+      "version": "1.4.1"
     },
     {
       "name": "retro",

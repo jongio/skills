@@ -34,6 +34,8 @@ test("worktree selection protects existing edits and avoids unnecessary worktree
   assert.match(skill, /Different paths mean this is already a worktree/);
   assert.match(skill, /fails, stop and report it/);
   assert.match(skill, /Create worktree \(default\)\*\* or \*\*Stay here/);
+  assert.match(skill, /git fetch origin <default>/);
+  assert.match(skill, /git merge --ff-only origin\/<default>/);
   assert.match(skill, /Never move or discard\s+existing edits without approval/);
 });
 
