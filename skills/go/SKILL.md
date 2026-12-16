@@ -17,16 +17,19 @@ awkward slice or pre-existing branch design before writing code or shipping.
 Default to a linked worktree. Compare normalized paths from
 `git rev-parse --absolute-git-dir` and
 `git rev-parse --path-format=absolute --git-common-dir` before tests or edits.
-Different paths mean this is already a worktree; continue there. When starting
-in a clean worktree with zero local commits (`git status --porcelain` empty and
+Different paths mean this is already a worktree; continue there. When an
+`origin` remote exists and this is a clean worktree with zero local commits
+(`git status --porcelain` empty and
 `git rev-list --count origin/<default>..HEAD == 0`), run
 `git fetch origin <default>` and `git merge --ff-only origin/<default>` before
 tests or edits so new worktrees always start from the latest `origin/<default>`
-(preserve existing commits or dirty edits when present). If detection fails, stop and report it.
+(preserve existing commits or dirty edits when present; in local-only repos
+with no `origin` remote, use local `<default>` as the base). If detection fails, stop and report it.
 
 In the main checkout, ask: **Create worktree (default)** or **Stay here**.
-Wait for the choice. When creating a worktree, fetch `origin/<default>` first
-and branch from `origin/<default>` outside the repository using the configured
+Wait for the choice. When creating a worktree, fetch `origin/<default>` and
+branch from `origin/<default>` when an `origin` remote exists (or local
+`<default>` in local-only repos) outside the repository using the configured
 worktree root, or ask for one. Staying applies only to this run.
 Never move or discard existing edits without approval.
 
