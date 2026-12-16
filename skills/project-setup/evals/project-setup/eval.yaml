@@ -21,7 +21,8 @@ stimuli:
       commands.
     rubric:
       - Defaults delivery_mode to pr for a shared organization repository and explains local-main as an opt-in option for early-stage personal work.
-      - Covers manager_sweep, architect_automation, max_parallel_workers, and session_board choices without enabling background automations automatically.
+      - Covers manager_sweep, architect_automation (with explicit off, 1h/hourly, daily, and weekly cadence choices), max_parallel_workers, and session_board choices without enabling background automations automatically.
+      - "Prompts explicitly for model_routing fields alongside model selection: chosen model, reasoning_effort filtered to supported levels from the live spawn schema, and context window (context_tier: default vs. long_context, when supported)."
       - Keeps repository files untouched and discloses session-only persistence (project_config and project_queue).
     graders:
       - type: prompt
