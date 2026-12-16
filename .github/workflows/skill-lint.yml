@@ -83,6 +83,7 @@ jobs:
       dirs: ${{ steps.skills.outputs.dirs }}
       dns_doctor: ${{ steps.skills.outputs.dns_doctor }}
       git_tidy: ${{ steps.skills.outputs.git_tidy }}
+      create_session_board_canvas: ${{ steps.skills.outputs.create_session_board_canvas }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,7 +147,7 @@ jobs:
               exit 1
             fi
           done <<< "$DIRS"
-          for skill in dns-doctor git-tidy; do
+          for skill in dns-doctor git-tidy create-session-board-canvas; do
             selected=false
             if grep -Fxq "skills/$skill" <<< "$DIRS"; then
               selected=true
@@ -395,3 +396,27 @@ jobs:
       - name: Run tests and enforce coverage
         working-directory: skills/git-tidy
         run: npm run test:coverage
+
+  session-board-browser-tests:
+    needs: detect
+    if: needs.detect.outputs.create_session_board_canvas == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: skills/create-session-board-canvas/package-lock.json
+      - name: Install dependencies
+        working-directory: skills/create-session-board-canvas
+        run: npm ci --ignore-scripts
+      - name: Install Playwright Chromium shell
+        working-directory: skills/create-session-board-canvas
+        run: ./node_modules/.bin/playwright-core install chromium --only-shell --with-deps
+      - name: Run browser smoke and layout ratchet
+        working-directory: skills/create-session-board-canvas
+        run: npm run test:browser

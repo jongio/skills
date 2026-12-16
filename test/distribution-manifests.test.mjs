@@ -755,7 +755,7 @@ test("skill lint shares detection, scopes matrices, and cancels only superseded 
     /^  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m,
   );
   const jobs = getJobBlocks(lintWorkflow);
-  for (const output of ["dirs", "dns_doctor", "git_tidy"]) {
+  for (const output of ["dirs", "dns_doctor", "git_tidy", "create_session_board_canvas"]) {
     assert.ok(jobs.detect.includes(`${output}: \${{ steps.skills.outputs.${output} }}`));
   }
   assert.match(jobs.detect, /fetch-depth: 0/);
@@ -771,6 +771,9 @@ test("skill lint shares detection, scopes matrices, and cancels only superseded 
     assert.match(jobs[job], /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
     assert.match(jobs[job], /run: npm run test:coverage/);
   }
+  assert.match(jobs["session-board-browser-tests"], /^    needs: detect$/m);
+  assert.ok(jobs["session-board-browser-tests"].includes("    if: needs.detect.outputs.create_session_board_canvas == 'true'"));
+  assert.match(jobs["session-board-browser-tests"], /run: npm run test:browser/);
   const siteTest = getStepBlocks(jobs.lint).find((lines) => lines.some((line) => line.includes("name: Test catalog site")));
   assert.ok(siteTest, "lint must run site unit tests");
   assert.doesNotMatch(siteTest.join("\n"), /^\s+if:/m, "site-only changes must still run site tests");
@@ -876,6 +879,7 @@ test("skill CI detection selects lockfiles, site edits, shared changes, and both
     assert.deepEqual(dirs, expected, label);
     assert.match(result.output, new RegExp(`^dns_doctor=${expected.includes(all[0])}$`, "m"), label);
     assert.match(result.output, new RegExp(`^git_tidy=${expected.includes(all[1])}$`, "m"), label);
+    assert.match(result.output, new RegExp(`^create_session_board_canvas=${expected.includes("skills/create-session-board-canvas")}$`, "m"), label);
     if (expected.length === 0) assert.match(result.output, /^dirs=$/m, label);
   }
   for (const [changed, failDiff] of [

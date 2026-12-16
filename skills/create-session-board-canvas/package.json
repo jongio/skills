@@ -10,11 +10,13 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test test/browser/*.test.mjs",
     "eval:lint": "vally lint --eval-spec evals/create-session-board-canvas/eval.yaml --strict",
     "eval": "vally eval --eval-spec evals/create-session-board-canvas/eval.yaml --skill-dir ."
   },
   "devDependencies": {
-    "@microsoft/vally-cli": "0.22.0"
+    "@microsoft/vally-cli": "0.22.0",
+    "playwright-core": "1.65.2"
   },
   "allowScripts": {
     "@vscode/deviceid": false,
