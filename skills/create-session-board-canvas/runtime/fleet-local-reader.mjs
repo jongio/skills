@@ -478,6 +478,22 @@ function readCachedProjectOwner(sessionDir, ownerSessionId, cache, sqliteTimeout
       queue: result.queue,
     };
   }
+  if (result.identityError) {
+    // Fail closed on queue identity/schema errors: invalidate cached queue so stale items never persist.
+    ownersCache.set(sessionDir, {
+      dbSignature: postSignature === preSignature ? postSignature : null,
+      dbStatus: "error",
+      config: prev?.config || result.config,
+      queue: result.queue,
+    });
+    return {
+      sessionId: ownerSessionId,
+      dbStatus: "error",
+      dbError: result.error || "Invalid project_queue schema or identifier",
+      config: prev?.config || result.config,
+      queue: result.queue,
+    };
+  }
   const isLocked = /busy|locked/i.test(String(result.error || ""));
   return {
     sessionId: ownerSessionId,
@@ -800,10 +816,25 @@ export function readLocalFleetSnapshot({
   if (typeof ownerSessionId === "string" && SAFE_SESSION_ID.test(ownerSessionId)) {
     const directDir = join(stateRoot, ownerSessionId);
     const directStat = safeStat(directDir);
-    const resolvedDir =
+    let resolvedDir =
       (directStat && directStat.isDirectory() ? directDir : null) ||
       dirByResolvedId.get(ownerSessionId) ||
       null;
+    // If owner is aliased via workspace.yaml (id or mc_session_id) and fell outside maxSessions, resolve it directly.
+    if (!resolvedDir && candidates.length > selected.length) {
+      for (const extra of candidates.slice(selected.length)) {
+        if (!extra.wsStat) continue;
+        const boundedWs = readBoundedUtf8(join(extra.sessionDir, "workspace.yaml"), 16 * 1024);
+        if (!boundedWs) continue;
+        const ws = parseWorkspaceYaml(boundedWs.content);
+        const wsId = ws.id != null ? String(ws.id).trim() : "";
+        const wsMcId = ws.mc_session_id != null ? String(ws.mc_session_id).trim() : "";
+        if (wsId === ownerSessionId || wsMcId === ownerSessionId) {
+          resolvedDir = extra.sessionDir;
+          break;
+        }
+      }
+    }
     if (resolvedDir) {
       projectOwner = readCachedProjectOwner(resolvedDir, ownerSessionId, cache, sqliteTimeoutMs);
     } else {

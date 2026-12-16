@@ -123,8 +123,9 @@ function buildReleaseTracks({ queueItems = [], sessions = [], repos = [] }) {
     if (!track) {
       track = queueTracksByRepoToken.get(repoTokenKey) || ensureTrack(repoTokenKey, ident.label, ident.sortNum, { coordinated: true });
       track.tokenKey = ident.key;
-      queueTracksByRepoToken.set(repoTokenKey, track);
     }
+    // Always register this repo/token alias so sessions and GitHub releases in joined secondary repos attach to this track.
+    queueTracksByRepoToken.set(repoTokenKey, track);
 
     track.sources.add("queue");
     track.queueItems.set(item.id, { ...item, viaDependency: false });
@@ -730,8 +731,11 @@ export function buildProjectOverview({
     }
   }
   const activeTotal = queueItems.length - counts.cancelled;
+  const ownerQueueVerified = Boolean(
+    ownership?.dbStatus === "ok" && projectQueue?.hasTable && !projectQueue?.truncated,
+  );
   const workstreamPercent =
-    !projectQueue?.truncated && activeTotal > 0
+    ownerQueueVerified && activeTotal > 0
       ? Math.floor((counts.done * 100) / activeTotal)
       : null;
 
@@ -968,6 +972,7 @@ export function buildProjectOverview({
       dbStatus: ownership.dbStatus || "missing",
       dbError: ownership.dbError || null,
       scopedSessionCount: sessions.length,
+      scopedSessionIds: sessions.map((s) => s.id),
     },
     signals: {
       workstream: {

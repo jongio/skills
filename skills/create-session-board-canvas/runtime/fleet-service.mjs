@@ -719,10 +719,17 @@ export function createFleetService({
         return ancestor;
       };
       const rootCoordinatorForHost = resolveRootCoordinator(hostSessionId);
-      const isOwnedByHost = (item) => Boolean(hostSessionId && parentOf(item) === hostSessionId);
+      const isOwnedByHost = (item) => {
+        if (!hostSessionId || !item || typeof item !== "object") return false;
+        if (parentOf(item) === hostSessionId) return true;
+        const id = String(item.id || item.session_id || item.project_session_id || "");
+        return Boolean(id && resolveRootCoordinator(id) === hostSessionId);
+      };
       const hasConflictingParent = (item) => {
         const parent = parentOf(item);
-        return Boolean(hostSessionId && parent && parent !== hostSessionId);
+        if (!hostSessionId || !parent || parent === hostSessionId) return false;
+        const id = String(item?.id || item?.session_id || item?.project_session_id || "");
+        return resolveRootCoordinator(id) !== hostSessionId;
       };
       // Require confirmed root Project ownership before enabling sticky Project filtering;
       // a coordinated child that also spawns a sub-session is NOT the root Project coordinator.

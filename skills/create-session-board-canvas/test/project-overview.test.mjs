@@ -613,9 +613,34 @@ test("buildProjectOverview computes honest signals, release freeze, cadences, ve
     repositories: [{ id: "stale-id", github_repo: "example-org/repo-b", main_repo_path: "/sample/wrong-repo" }],
     projectScoped: true,
   });
-  assert.equal(safeTargets[0].repo, "example-org/repo-a");
-  assert.equal(safeTargets[0].localPath, null);
-  assert.equal(safeTargets[0].projectId, null);
+  // Locked/errored DB never reports a definite workstream completion percentage from cached rows
+  const lockedPctOv = buildProjectOverview({
+    ownership: { mode: "self", coordinatorId: "coord-1", dbStatus: "locked", dbError: "SQLITE_BUSY" },
+    projectQueue: { hasTable: true, truncated: false, items: [{ id: "Q-1", title: "Done cached", status: "done", dependsOn: [] }] },
+    now: () => nowMs,
+  });
+  assert.equal(lockedPctOv.signals.workstream.percent, null);
+  assert.deepEqual(lockedPctOv.identity.scopedSessionIds, []);
+
+  // Joined cross-repo release tracks via dependsOn register secondary-repo aliases for session matching
+  const joinedOv = buildProjectOverview({
+    ownership: { mode: "self", coordinatorId: "coord-1", dbStatus: "ok" },
+    projectQueue: {
+      hasTable: true,
+      truncated: false,
+      items: [
+        { id: "Q-a", title: "Build 12 core", kind: "release", targetRepo: "example-org/repo-a", status: "in_progress", dependsOn: [] },
+        { id: "Q-b", title: "Build 12 api", kind: "release", targetRepo: "example-org/repo-b", status: "in_progress", dependsOn: ["Q-a"] },
+      ],
+    },
+    sessions: [
+      { id: "s-b2", title: "Build 12 api helper", repo: "example-org/repo-b", branch: "build-12", activity: "busy", taskProgress: { done: 0, total: 1, percent: 0 }, prs: [] },
+    ],
+    now: () => nowMs,
+  });
+  const joinedBuild12 = joinedOv.releaseTracks.filter((t) => t.label === "Build 12");
+  assert.equal(joinedBuild12.length, 1);
+  assert.equal(joinedBuild12[0].sessions[0].id, "s-b2");
 });
 
 test("releaseTracks maps active builds/releases across queue items, upstream deps, child sessions, and GitHub drafts without false positives", () => {

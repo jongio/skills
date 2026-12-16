@@ -389,6 +389,7 @@ export function readProjectOwnerDb(dbPath, timeoutMs = 50) {
   } catch (error) {
     return {
       ok: false,
+      identityError: error?.code === "QUEUE_IDENTITY_ERROR",
       config: { hasTable: false, settings: null, configuredRepos: [], omittedKeyCount: 0, updatedAt: null },
       queue: { hasTable: false, items: [], truncated: false },
       error: String(error?.message || error).slice(0, 200),

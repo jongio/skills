@@ -710,7 +710,9 @@ function ReposBuildsCard({ repos, fetchingRepo, onRefreshRepo, onInspectSession 
               </div>
               <div class="ov-repo-release">
                 <span class="ck-caption">${latestReleaseLabel}</span>
-                ${latestReleaseTag ? (
+                ${releases.error ? html`
+                  <span class="ck-caption tone-danger" title=${releases.error}>Release fetch failed</span>
+                ` : latestReleaseTag ? (
                   latestReleaseUrl
                     ? html`<a class="ov-release-pill" href=${latestReleaseUrl} target="_blank" rel="noopener noreferrer">${latestReleaseTag}</a>`
                     : html`<span class="ov-release-pill">${latestReleaseTag}</span>`

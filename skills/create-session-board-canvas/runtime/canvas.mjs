@@ -185,11 +185,10 @@ export function createProgressCanvas(
       const fleetSnap = fleetService.snapshot();
       if (activeScope === "overview" && fleetSnap?.overview) {
         const scopedSessionIds = new Set(
-          (fleetSnap.overview.repos || []).flatMap((r) => (r.sessions || []).map((s) => s.id)),
+          Array.isArray(fleetSnap.overview.identity?.scopedSessionIds)
+            ? fleetSnap.overview.identity.scopedSessionIds
+            : [],
         );
-        for (const w of fleetSnap.overview.signals?.workers?.activeWorkers || []) {
-          if (w?.id) scopedSessionIds.add(w.id);
-        }
         const selectedOk = fleetSnap.selectedDetail && scopedSessionIds.has(fleetSnap.selectedDetail.id);
         snapshot.fleet = {
           revision: fleetSnap.revision,
