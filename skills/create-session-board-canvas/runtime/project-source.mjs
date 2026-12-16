@@ -337,6 +337,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
 
   const items = [];
   const seen = new Set();
+  let depsTruncated = false;
   for (const row of bounded) {
     const rawId = String(row.id ?? "").trim();
     qualifyQueueId(rawId);
@@ -355,6 +356,11 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     const rawCommit = cleanScalar(row.local_commit, 64);
     const localCommit = rawCommit && SAFE_COMMIT_RE.test(rawCommit) ? rawCommit : null;
     const { issueRef, issueUrl, issueDeepLink } = parseIssueRef(row.issue_ref);
+    const rawDepArray = Array.isArray(row.depends_on) ? row.depends_on : parseJsonSafe(row.depends_on);
+    const dependsOn = parseStringList(row.depends_on, 24, 122);
+    if (Array.isArray(rawDepArray) && rawDepArray.filter((d) => cleanScalar(d, 122)).length > dependsOn.length) {
+      depsTruncated = true;
+    }
 
     items.push({
       id,
@@ -366,7 +372,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       predictedSurfaces: parseStringList(row.predicted_surfaces, 20, 120),
       ratchet: Boolean(row.ratchet && row.ratchet !== "0" && row.ratchet !== "false"),
       status,
-      dependsOn: parseStringList(row.depends_on, 24, 122),
+      dependsOn,
       ownerSessionId,
       localCommit,
       issueRef,
@@ -376,7 +382,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     });
   }
 
-  return { hasTable: true, items, truncated };
+  return { hasTable: true, items, truncated: truncated || depsTruncated };
 }
 
 export function readProjectOwnerDb(dbPath, timeoutMs = 50) {

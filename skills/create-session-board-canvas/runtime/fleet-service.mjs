@@ -711,12 +711,15 @@ export function createFleetService({
         let ancestor = null;
         for (let depth = 0; depth < 8; depth += 1) {
           const next = parentOf(catalogById.get(current)) || parentOf(statusById.get(current));
-          if (!next || visited.has(next)) break;
+          if (!next) return ancestor;
+          if (visited.has(next)) return null; // Cycle detected: fail closed rather than picking a cyclic node as root.
           visited.add(next);
           ancestor = next;
           current = next;
         }
-        return ancestor;
+        // Depth exceeded without reaching a root: fail closed if the ancestor itself still has a parent.
+        const beyond = ancestor ? parentOf(catalogById.get(ancestor)) || parentOf(statusById.get(ancestor)) : null;
+        return beyond ? null : ancestor;
       };
       const rootCoordinatorForHost = resolveRootCoordinator(hostSessionId);
       const isOwnedByHost = (item) => {
@@ -1441,9 +1444,6 @@ export function createFleetService({
     if (mode != null && mode !== "" && !SESSION_MODES.has(mode)) throw new Error("Invalid session mode");
 
     const session = state.sessions.find((s) => s.id === id);
-    if (session?.surface === "cli") {
-      throw new Error(`Standalone CLI sessions cannot be messaged via desktop RPC; resume with: copilot --resume ${id}`);
-    }
     if (session?.awaitingInput) {
       throw new Error("Target session is blocked on an input question; answer the question first before sending a message.");
     }
@@ -1452,6 +1452,10 @@ export function createFleetService({
       if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
       await askHostAgent(text);
       return { ok: true, targetSessionId: id, selfRouted: true };
+    }
+
+    if (session?.surface === "cli") {
+      throw new Error(`Standalone CLI sessions cannot be messaged via desktop RPC; resume with: copilot --resume ${id}`);
     }
 
     if (!executeHostTool) throw new Error("Cross-session messaging tool is unavailable in this environment");

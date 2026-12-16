@@ -810,16 +810,53 @@ export function buildProjectOverview({
   let lastGithubFetchAt = null;
   const recentRunsAll = [];
 
-  const repos = repoTargets.map((target) => {
-    const repoSessions = sessions.filter((s) => s.repo && target.repo && s.repo === target.repo);
-    const prMap = new Map();
-    for (const s of repoSessions) {
-      for (const pr of s.prs || []) {
-        if (!pr?.url || pr.state !== "OPEN") continue;
-        if (!prMap.has(pr.url)) prMap.set(pr.url, pr);
+  // Reconcile open PRs across all scoped sessions by validated PR repository URL and freshest observation.
+  const prRepoFromUrl = (rawUrl) => {
+    if (typeof rawUrl !== "string") return null;
+    try {
+      const u = new URL(rawUrl);
+      if (u.protocol !== "https:") return null;
+      const m = /^\/([^/]+\/[^/]+)\/pull\/[1-9]\d*(?:\/|$)/.exec(u.pathname);
+      return m && isRepoFullName(m[1]) ? m[1] : null;
+    } catch {
+      return null;
+    }
+  };
+  const reconciledPrsByRepo = new Map();
+  for (const s of sessions) {
+    for (const pr of s.prs || []) {
+      if (!pr?.url || pr.state !== "OPEN") continue;
+      const prRepo = prRepoFromUrl(pr.url) || (s.repo && isRepoFullName(s.repo) ? s.repo : null);
+      if (!prRepo) continue;
+      let repoMap = reconciledPrsByRepo.get(prRepo);
+      if (!repoMap) {
+        repoMap = new Map();
+        reconciledPrsByRepo.set(prRepo, repoMap);
+      }
+      const prev = repoMap.get(pr.url);
+      if (!prev) {
+        repoMap.set(pr.url, pr);
+        continue;
+      }
+      const prevMs = Number.isFinite(prev.observedAtMs) ? prev.observedAtMs : -1;
+      const nextMs = Number.isFinite(pr.observedAtMs) ? pr.observedAtMs : -1;
+      if (nextMs > prevMs) {
+        repoMap.set(pr.url, pr);
+      } else if (nextMs === prevMs) {
+        const headsConflict = Boolean(prev.headRefOid && pr.headRefOid && prev.headRefOid !== pr.headRefOid);
+        const statusConflict = prev.ciStatus !== pr.ciStatus;
+        if (headsConflict || statusConflict) {
+          repoMap.set(pr.url, { ...prev, ciStatus: "unknown" });
+        }
       }
     }
-    const openPrs = [...prMap.values()];
+  }
+
+  const repos = repoTargets.map((target) => {
+    const repoSessions = sessions.filter((s) => s.repo && target.repo && s.repo === target.repo);
+    const openPrs = target.repo && reconciledPrsByRepo.has(target.repo)
+      ? [...reconciledPrsByRepo.get(target.repo).values()]
+      : [];
     for (const pr of openPrs) {
       openPrCount += 1;
       if (pr.ciStatus === "passed") prPassed += 1;

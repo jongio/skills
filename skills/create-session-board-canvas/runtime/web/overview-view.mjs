@@ -134,12 +134,15 @@ function WorkstreamDonutCard({ workstream }) {
 
 function WorkersCapacityCard({ workers, onInspectSession }) {
   const wk = workers || { busy: 0, waiting: 0, idle: 0, total: 0, maxParallelRaw: null, maxParallelCap: null, mode: null, activeWorkers: [] };
-  const slots = wk.maxParallelCap ? Math.min(8, Math.max(wk.maxParallelCap, wk.busy)) : Math.max(4, Math.min(8, wk.total || 4));
+  const capacity = wk.maxParallelCap || Math.max(4, wk.total || 4);
+  const visualSlots = Math.min(8, Math.max(4, capacity));
   const activeCount = wk.busy;
   const waitingCount = wk.waiting;
-  const slotItems = Array.from({ length: slots }, (_, idx) => {
-    if (idx < activeCount) return "busy";
-    if (idx < activeCount + waitingCount) return "waiting";
+  const busySlots = Math.min(visualSlots, Math.round((activeCount / capacity) * visualSlots));
+  const waitingSlots = Math.min(visualSlots - busySlots, Math.round((waitingCount / capacity) * visualSlots));
+  const slotItems = Array.from({ length: visualSlots }, (_, idx) => {
+    if (idx < busySlots) return "busy";
+    if (idx < busySlots + waitingSlots) return "waiting";
     return "empty";
   });
 
@@ -154,7 +157,7 @@ function WorkersCapacityCard({ workers, onInspectSession }) {
       ${wk.mode && html`<span class="ck-caption">· ${wk.mode}</span>`}
       ${!wk.maxParallelCap && wk.maxParallelRaw && html`<${Badge} tone="muted">cap ${wk.maxParallelRaw}</${Badge}>`}
     </div>
-    <div class="ov-cap-slots" role="meter" aria-label="Worker capacity" aria-valuemin="0" aria-valuemax=${slots} aria-valuenow=${activeCount}>
+    <div class="ov-cap-slots" role="meter" aria-label="Worker capacity" aria-valuemin="0" aria-valuemax=${capacity} aria-valuenow=${Math.min(activeCount, capacity)}>
       ${slotItems.map((kind, i) => html`<span key=${i} class=${`ov-cap-slot ov-cap-${kind}`}></span>`)}
     </div>
     <div class="ov-worker-chips">
