@@ -85,7 +85,12 @@ after live recheck, and stopping on `PR_CLOSED_OR_MERGED` or unrecoverable
 blockers). Never stop or claim
 completion while any requested or expected reviewer is still pending (check
 `pendingReviewers` and `expectedReviewers` surfaced by `FEEDBACK_ACTION_NEEDED`
-and live `reviewRequests`). For multi-PR watches, retain the cursor per PR. Do
+and live `reviewRequests`). Never stop monitoring, send a pre-merge handoff, go
+idle, or call `task_complete` while any required CI check on the current head is
+still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon.mjs watch`
+running until both CI checks and expected reviews finish on the current head,
+and yield to idle only when explicitly gated on external maintainer workflow
+approval or a user-confirmed draft hold. For multi-PR watches, retain the cursor per PR. Do
 not use a recurring prompt schedule or tight polling.
 
 During long work, report stage, elapsed time, last result, and next event at
@@ -212,6 +217,12 @@ monitoring, call `task_complete`, or pause with "awaiting merge approval" while
 any expected reviewer is still pending in `reviewRequests` or lacks a
 current-head review - even if `reviewDecision` is `APPROVED` (from a prior
 commit), CI is green, Copilot has finished, and `mergeStateStatus` is `CLEAN`.
+Likewise, never stop monitoring, send a pre-merge handoff, go idle, or call
+`task_complete` while any required CI check on the current head is still
+`IN_PROGRESS`, `QUEUED`, or `PENDING` (keep `pr-watch-daemon.mjs watch` running
+until both CI checks and expected reviews finish on the current head, yielding
+to idle only when explicitly gated on external maintainer workflow approval or a
+user-confirmed draft hold).
 GitHub also removes a requested reviewer from `reviewRequests` the moment they
 submit a `COMMENTED` or `CHANGES_REQUESTED` review, so always re-fetch live
 paginated `reviews` and `reviewThreads` immediately before prompting for merge

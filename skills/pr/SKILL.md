@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # PR Workflow
@@ -122,7 +122,13 @@ support never blocks delivery.
    or expected reviewer is still pending in `reviewRequests` or lacks a
    submitted, non-dismissed review on the current full head - even if
    `reviewDecision` is `APPROVED` (from a prior commit), CI is green, Copilot
-   finished, and `mergeStateStatus` is `CLEAN`. After every `FEEDBACK_ACTION_NEEDED`
+   finished, and `mergeStateStatus` is `CLEAN`. Likewise, never stop monitoring,
+   send a pre-merge handoff, go idle, or call `task_complete` while any required
+   CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`:
+   keep `pr-watch-daemon.mjs watch` running until both CI checks and expected
+   reviews finish on the current head, and yield to idle only when explicitly
+   gated on external maintainer workflow approval or a user-confirmed draft hold.
+   After every `FEEDBACK_ACTION_NEEDED`
    disposition (including comment-only or thread-resolution rounds), relaunch
    `pr-watch-daemon.mjs watch` until all checks pass and every requested
    reviewer finishes. GitHub also removes a requested reviewer from
