@@ -9,8 +9,9 @@ queue instead of spawning isolated, colliding sessions.
 - Normalizes any note into a structured queue item (`id`, `title`, `kind`,
   `priority`, `target_repo`, `predicted_surfaces`, `depends_on`, `ratchet`,
   and optional `issue_ref` when `issue_tracking=auto`).
-- Checks live active sessions (`get_sessions_status`) and queued items so
-  overlapping file edits chain cleanly into sequential waves.
+- Checks live active sessions (`get_sessions_status`), queued items, and active
+  child worktree diffs so overlapping file edits and shared backend/outage root
+  causes chain cleanly or consolidate proactively without user prompting.
 - Persists directly into Project SQLite `project_queue` from a coordinator
   session, forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
   child session, or falls back cleanly on plain CLI hosts.

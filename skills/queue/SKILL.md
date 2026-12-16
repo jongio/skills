@@ -33,20 +33,37 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      `done`, `cancelled`; track `depends_on`, `owner_session_id`,
      `local_commit`, and optional `issue_ref` (`owner/repo#N`).
 
-2. **Check overlap, cross-repo prerequisites, and small branches.**
-   - Inspect active sessions (`get_sessions_status` when available) and
-     `project_queue` for concrete same-file, same-contract, shared-asset, or
-     shared-device collisions. Bias toward parallel execution: keep
-     `predicted_surfaces` concrete to actual touched files/symbols (never use
-     whole-repo or broad-module catch-all masks, and do not serialize unrelated
-     screens or features merely because they live in the same repo or app -
-     disjoint changes merge cleanly via `git merge-tree`). When a broad or
-     partially-overlapping task would otherwise sit blocked while host capacity
-     is open, proactively carve out a disjoint parallel slice (such as core
-     logic/engine tests separate from active UI edits) or dispatch the
-     mostly-disjoint item with explicit file-exclusion boundaries around active
-     workers' edited files. Record `depends_on` only for genuine overlap or
-     upstream prerequisites.
+2. **Check overlap, shared root causes, cross-repo prerequisites, and small branches.**
+   - Inspect active sessions (`get_sessions_status` when available),
+     `project_queue.predicted_surfaces`, and active child worktrees' live
+     edited files (`git -C <worktree> status --porcelain --untracked-files=all`
+     plus `git -C <worktree> diff --name-only origin/<default>...HEAD`,
+     read-only; or `get_changes_overview` / child reports for remote sessions) for concrete
+     same-file, same-contract, shared-asset, or shared-device collisions. Bias
+     toward parallel execution:
+     keep `predicted_surfaces` concrete to actual touched files/symbols (never
+     use whole-repo or broad-module catch-all masks, and do not serialize
+     unrelated screens or features merely because they live in the same repo or
+     app - disjoint changes merge cleanly via `git merge-tree`). When concrete
+     files intersect, never launch a second worker onto those same files with
+     an empty `depends_on`: hold behind the active owner, fold into it, carve
+     out a disjoint parallel slice (such as core logic/engine tests separate
+     from active UI edits), or dispatch the mostly-disjoint item with explicit
+     file-exclusion boundaries around active workers' edited files. Record
+     `depends_on` only for genuine overlap or upstream prerequisites.
+   - **Shared root-cause clustering & mid-flight overlap consolidation:** When
+     a new bug hits the same live backend, auth/session, API, or deploy
+     subsystem as an active outage/RCA worker, hold downstream symptom bugs
+     behind the active root-cause owner (or restrict them to read-only triage
+     first) so parallel workers do not race to patch shared deploy or
+     health-check files. Whenever a second active child reports the same
+     upstream root cause or `QUEUE-ADD`, or live worktree diff inspection
+     reveals two active children editing the same files, proactively audit all
+     related active siblings immediately without waiting for the user to
+     prompt: assign one canonical owner per shared file or deploy/health-check
+     fix, steer overlapping siblings via `send_session_message` (to avoid or
+     revert colliding files, narrow to distinct local bugs, or stop if purely
+     caused by the upstream outage), and record `depends_on` in `project_queue`.
    - **Cross-repo discovery & automatic routing:** Within approved Project
      scope, discover missing upstream prerequisites across attached repos at
      intake and mid-task. Keep isolated worktrees and preserve explicit
@@ -93,7 +110,8 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      On every intake (including `QUEUE-ADD` batches from feedback/intake
      sessions) and every worker completion or error, assertively drive the
      backlog down to zero: promote `blocked` rows whose `depends_on` are all
-     `done`/`cancelled` to `queued` (dropping speculative non-file holds),
+     `done`/`cancelled` to `queued` (dropping speculative same-repo holds while
+     keeping concrete file, contract, and active outage/upstream holds),
      immediately retry/recover errored workers, keep the single-writer merge
      pipeline moving across `ready_to_merge` branches, resume any parked
      `owner_session_id` whose upstream merged, and immediately launch/drain

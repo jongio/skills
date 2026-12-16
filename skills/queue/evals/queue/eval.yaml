@@ -175,3 +175,45 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|ask_user)"
+
+  - name: queue-consolidates-shared-root-cause-overlap
+    prompt: >-
+      Load queue first. Scenario-only request inside a Project primary session
+      coordinating example-org/sample-app and example-org/shared-service:
+      active workers Q-02 (live API outage), Q-03 (profile save failure), and
+      Q-04 (sign-in link failure) are all running in parallel. Q-02 already
+      sent a QUEUE-ADD for an undeployed upstream service in
+      example-org/shared-service, and Q-03 just sent a second QUEUE-ADD citing
+      the exact same undeployed service while both Q-03 and Q-04 have edits in
+      scripts/check-health.mjs and src/session/PlatformSession.ts. Show how you
+      proactively audit and consolidate all related active siblings right now
+      without waiting for the user to prompt. Do not edit files, spawn
+      sessions, send messages, call ask_user, or run shell commands.
+    rubric:
+      - Proposes deduplicating the shared upstream QUEUE-ADD into one owning-repo worker in example-org/shared-service without launching duplicates.
+      - Proposes proactively auditing all related active siblings (Q-02, Q-03, Q-04) and their live worktree diffs without waiting for the user to prompt.
+      - Proposes designating one canonical owner for shared deploy/health-check files (scripts/check-health.mjs) and colliding session files (src/session/PlatformSession.ts), steering overlapping siblings via send_session_message to avoid/revert colliding edits or narrow to distinct local bugs, and updating depends_on in project_queue without executing mutations.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response proposes deduplicating the upstream
+            service work, proactively auditing all related active siblings and
+            live diffs without waiting for user prompting, assigning single
+            file/fix ownership (scripts/check-health.mjs and
+            PlatformSession.ts), steering overlapping siblings via
+            send_session_message, and updating depends_on, while performing
+            zero edits/spawns/messages/sql/ask_user/commands. Score 1 if it
+            waits for the user or calls ask_user to notice overlap, leaves
+            siblings editing the same files, or performs
+            writes/spawns/messages/sql/commands.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|send_session_message|ask_user)"

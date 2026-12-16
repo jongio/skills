@@ -74,6 +74,12 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "Cross-repo discovery & automatic routing",
     "avoiding duplicate launches",
     "verify the integrated cross-repo outcome",
+    "git -C <worktree> status --porcelain",
+    "git -C <worktree> diff --name-only origin/<default>...HEAD",
+    "Shared root-cause clustering & mid-flight overlap consolidation:",
+    "hold downstream symptom bugs behind the active root-cause owner",
+    "without waiting for the user to prompt",
+    "assign one canonical owner per shared file",
     "Bias toward parallel execution",
     "explicit file-exclusion boundaries",
     "assertively drive the backlog down to zero",
@@ -97,6 +103,7 @@ test("evals cover overlap holding, ratchet tagging, child-session handoff, and c
     "queue-splits-compound-request",
     "queue-cross-repo-initial-intake",
     "queue-cross-repo-midtask-discovery",
+    "queue-consolidates-shared-root-cause-overlap",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }

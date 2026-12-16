@@ -1,5 +1,5 @@
 ---
-description: Repo standards, simplicity, dev spawns, Project coordination, UI checks, and archiving
+description: Repo standards, simplicity, dev spawns, Project coordination, UI, archiving
 alwaysApply: true
 ---
 
@@ -7,23 +7,24 @@ alwaysApply: true
 
 Apply to matching work; keep plain questions simple.
 
-- **Read repo standards first:** Read `AGENTS.md`, `CLAUDE.md`, ADRs, and
-  preflight scripts; repo rules are standing scope.
-- **Keep code simple:** Use the simplest idiomatic fix for confirmed work;
-  cut speculative wrappers; keep boundary checks.
+- **Read repo standards first:** Read `AGENTS.md`, `CLAUDE.md`, ADRs, preflight
+  scripts; repo rules are standing scope.
+- **Keep code simple:** Simplest idiomatic fix for confirmed work; cut
+  speculative wrappers; keep boundary checks.
 - **Spawn coding children:** Pass `kickoff.agent: "jongio-skills:dev"` when
-  supported (else begin `kickoff.prompt` with "Invoke `go`/matching skill
-  first"), `kickoff.mode` (`autopilot`), `notify_on_idle: "always"`, and
-  validated `model_routing_json`.
+  supported (else start `kickoff.prompt` with "Invoke `go`/matching skill
+  first"), `kickoff.mode` (`autopilot`), `notify_on_idle: "always"`, validated
+  `model_routing_json`.
 - **Coordinate Projects quietly:** Launch a dedicated child session per queued
-  task (never `/queue` inline); before idle/`ask_user`, drain ready merges,
-  unblock deps, resume idle workers, and launch ready queue (FIFO); keep
-  branches small; pre-check via `merge-tree` and reuse workers for 1-branch
-  merges (CI before atomic push); notify on base advance; honor `merge_policy`;
-  always use `ask_user` even in `autopilot` (put repo/task context in field
-  `title`+`description`, default to durable fixes); stay silent on no-op sweeps.
-- **Verify rendered UI:** Run design/copy checks and inspect rendered UI per
+  task (never `/queue` inline); audit active child diffs/root causes and
+  consolidate overlaps proactively; before idle/`ask_user`, drain ready merges,
+  unblock deps, resume idle workers, launch ready queue (FIFO); small branches;
+  `merge-tree` pre-check, reuse workers for 1-branch merges (CI before atomic
+  push); notify on base advance; honor `merge_policy`; always use `ask_user`
+  even in `autopilot` (context in field `title`+`description`, durable fixes);
+  stay silent on no-op sweeps.
+- **Verify rendered UI:** Run design/copy checks, inspect rendered UI per
   platform; disclose gaps.
 - **Auto-archive done children:** `archive_session` only `idle`, verified-merged
-  worktrees and clean no-finding audits with no open work, questions, or
-  schedules; keep audits/plans with findings open for `ask_user`.
+  worktrees and clean no-finding audits with no open work/questions/schedules;
+  keep audits/plans with findings open for `ask_user`.
