@@ -43,17 +43,29 @@ export function createFleetWorkerClient({
     return instance;
   }
 
-  function scan() {
-    if (inFlight) return inFlight;
-    inFlight = new Promise((resolve, reject) => {
+  function scan(options = {}) {
+    if (inFlight && !options?.force) return inFlight;
+    const prioritySessionIds = Array.isArray(options?.prioritySessionIds) ? options.prioritySessionIds : [];
+    const ownerSessionId = typeof options?.ownerSessionId === "string" && options.ownerSessionId
+      ? options.ownerSessionId
+      : null;
+    const request = new Promise((resolve, reject) => {
       const id = nextId++;
       const instance = ensureWorker();
       pending.set(id, { resolve, reject, instance });
-      instance.postMessage({ id, copilotHome, maxSessions, sqliteTimeoutMs });
+      instance.postMessage({
+        id,
+        copilotHome,
+        maxSessions,
+        sqliteTimeoutMs,
+        prioritySessionIds,
+        ownerSessionId,
+      });
     }).finally(() => {
-      inFlight = null;
+      if (inFlight === request) inFlight = null;
     });
-    return inFlight;
+    inFlight = request;
+    return request;
   }
 
   async function stop() {

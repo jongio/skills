@@ -1,4 +1,7 @@
 
+import { createGithubBuildsClient } from "./github-builds.mjs";
+import { buildProjectOverview, resolveScopedRepoTargets } from "./project-overview.mjs";
+import { createRepoProbe } from "./repo-probe.mjs";
 import {
   buildPullRequestDeepLink,
   buildSessionDeepLink,
@@ -463,6 +466,8 @@ export function createFleetService({
   workerClient,
   watchdog = null,
   createWatchdog = null,
+  repoProbe = null,
+  githubBuilds = null,
   pollIntervalMs = 5000,
   maxPollIntervalMs = 30000,
   slowRpcThresholdMs = 250,
@@ -474,12 +479,20 @@ export function createFleetService({
   let pollTimer = null;
   let effectivePollMs = pollIntervalMs;
   let inFlightRefresh = null;
+  let inFlightRefreshOverviewEpoch = -1;
   let hostToolsAvailable = Boolean(executeHostTool);
   let selectedSessionId = null;
   let stopped = false;
+  let overviewActive = false;
+  let overviewEpoch = 0;
+  let resolvedOwnerSessionId = hostSessionId || null;
   let resolvedWatchdog = watchdog;
   let watchdogInitPromise = null;
   let stickyProjectScoped = false;
+  let lastOverviewInputs = null;
+  let lastRepoProbes = new Map();
+  const activeRepoProbe = repoProbe || createRepoProbe({ now });
+  const activeGithubBuilds = githubBuilds || createGithubBuildsClient({ now });
   const confirmedOwnedIds = new Set();
   const revokedOwnedIds = new Set();
 
@@ -515,8 +528,33 @@ export function createFleetService({
     sessions: [],
     inbox: [],
     workflows: [],
+    overview: null,
     error: null,
   };
+
+  function normalizeSessionAutomations(payload) {
+    if (!payload) return [];
+    if (Array.isArray(payload)) return payload;
+    if (typeof payload === "object") {
+      if (Array.isArray(payload.automations)) return payload.automations;
+      if (Array.isArray(payload.items)) return payload.items;
+      if (payload.automation && typeof payload.automation === "object") return [payload.automation];
+      if (payload.automation_id || payload.interval || payload.cron_expression) return [payload];
+    }
+    return [];
+  }
+
+  function setOverviewActive(active) {
+    const next = Boolean(active);
+    if (next !== overviewActive) {
+      overviewEpoch += 1;
+      if (!next) {
+        activeRepoProbe.abort?.();
+        activeGithubBuilds.abort?.();
+      }
+    }
+    overviewActive = next;
+  }
 
   async function safeToolCall(name, args = {}) {
     if (!executeHostTool) return { ok: false, unavailable: true, data: null };
@@ -548,9 +586,13 @@ export function createFleetService({
   async function clearAllViewers() {
     if (activeViewers.size > 0) viewerEpoch += 1;
     inFlightRefresh = null;
+    if (overviewActive) overviewEpoch += 1;
+    overviewActive = false;
     activeViewers.clear();
     clearTimeout(pollTimer);
     pollTimer = null;
+    activeRepoProbe.abort?.();
+    activeGithubBuilds.abort?.();
     await workerClient?.stop?.().catch(() => {});
   }
 
@@ -571,26 +613,46 @@ export function createFleetService({
       if (activeViewers.size === 0) {
         viewerEpoch += 1;
         inFlightRefresh = null;
+        if (overviewActive) overviewEpoch += 1;
+        overviewActive = false;
         clearTimeout(pollTimer);
         pollTimer = null;
+        activeRepoProbe.abort?.();
+        activeGithubBuilds.abort?.();
         await workerClient?.stop?.().catch(() => {});
       }
     }
   }
 
   async function refreshFleet() {
-    if (inFlightRefresh) return inFlightRefresh;
+    while (inFlightRefresh) {
+      if (!overviewActive || inFlightRefreshOverviewEpoch === overviewEpoch) {
+        return inFlightRefresh;
+      }
+      // Overview became active under a newer generation while an older refresh was running;
+      // wait for the older refresh to settle, then re-check coalescing before starting a new pass.
+      await inFlightRefresh.catch(() => {});
+      if (stopped || activeViewers.size === 0) return structuredClone(state);
+    }
     const refreshEpoch = viewerEpoch;
+    const startOverviewEpoch = overviewEpoch;
+    inFlightRefreshOverviewEpoch = startOverviewEpoch;
     let currentRefresh = null;
     currentRefresh = (async () => {
       const rpcStart = performance.now();
-      const [localResult, reposRes, catalogRes, statusRes, workflowsRes] = await Promise.all([
-        workerClient ? workerClient.scan().catch(() => ({ sessions: [], prCache: {}, stats: {} })) : Promise.resolve({ sessions: [], prCache: {}, stats: {} }),
+      const scanOpts = {
+        prioritySessionIds: [hostSessionId, resolvedOwnerSessionId].filter(Boolean),
+        ownerSessionId: resolvedOwnerSessionId,
+      };
+      const [localResultInitial, reposRes, catalogRes, statusRes, workflowsRes, sessionAutoRes] = await Promise.all([
+        workerClient ? workerClient.scan(scanOpts).catch(() => ({ sessions: [], prCache: {}, stats: {} })) : Promise.resolve({ sessions: [], prCache: {}, stats: {} }),
         safeToolCall("list_repositories"),
         safeToolCall("list_sessions_and_chats"),
         safeToolCall("get_sessions_status"),
         safeToolCall("list_workflows"),
+        safeToolCall("get_session_automation"),
       ]);
+      let localResult = localResultInitial;
       if (stopped || refreshEpoch !== viewerEpoch) {
         return state;
       }
@@ -637,15 +699,46 @@ export function createFleetService({
         if (!item || typeof item !== "object") return null;
         return String(item.coordinating_creator_session_id || item.parent_session_id || "").trim() || null;
       };
-      const isOwnedByHost = (item) => Boolean(hostSessionId && parentOf(item) === hostSessionId);
+      const catalogById = new Map();
+      for (const item of unarchivedCatalog) {
+        const id = String(item?.id || item?.session_id || "");
+        if (id) catalogById.set(id, item);
+      }
+      const resolveRootCoordinator = (startId) => {
+        if (!startId) return null;
+        const visited = new Set([startId]);
+        let current = startId;
+        let ancestor = null;
+        for (let depth = 0; depth < 8; depth += 1) {
+          const next = parentOf(catalogById.get(current)) || parentOf(statusById.get(current));
+          if (!next) return ancestor;
+          if (visited.has(next)) return null; // Cycle detected: fail closed rather than picking a cyclic node as root.
+          visited.add(next);
+          ancestor = next;
+          current = next;
+        }
+        // Depth exceeded without reaching a root: fail closed if the ancestor itself still has a parent.
+        const beyond = ancestor ? parentOf(catalogById.get(ancestor)) || parentOf(statusById.get(ancestor)) : null;
+        return beyond ? null : ancestor;
+      };
+      const rootCoordinatorForHost = resolveRootCoordinator(hostSessionId);
+      const isOwnedByHost = (item) => {
+        if (!hostSessionId || !item || typeof item !== "object") return false;
+        if (parentOf(item) === hostSessionId) return true;
+        const id = String(item.id || item.session_id || item.project_session_id || "");
+        return Boolean(id && resolveRootCoordinator(id) === hostSessionId);
+      };
       const hasConflictingParent = (item) => {
         const parent = parentOf(item);
-        return Boolean(hostSessionId && parent && parent !== hostSessionId);
+        if (!hostSessionId || !parent || parent === hostSessionId) return false;
+        const id = String(item?.id || item?.session_id || item?.project_session_id || "");
+        return resolveRootCoordinator(id) !== hostSessionId;
       };
-      // Require confirmed Project/ownership metadata before enabling sticky Project filtering;
-      // never infer Project mode from response-count differences alone.
+      // Require confirmed root Project ownership before enabling sticky Project filtering;
+      // a coordinated child that also spawns a sub-session is NOT the root Project coordinator.
       const hasProjectCoordinatorMetadata = Boolean(
         hostSessionId &&
+        !rootCoordinatorForHost &&
         (hostStatus?.session_type === "agent" ||
           unarchivedCatalog.some(isOwnedByHost) ||
           statusItems.some(isOwnedByHost)),
@@ -1096,9 +1189,131 @@ export function createFleetService({
         ? mergedSessions.find((s) => s.id === selectedSessionId) || null
         : null;
 
+      // Resolve canonical Project owner without guessing or merging across unrelated sessions by repo name.
+      // Use the cycle-safe root ancestor walk so nested children resolve the true Project root.
+      const rawSessionAutomations = sessionAutoRes.ok ? normalizeSessionAutomations(sessionAutoRes.data) : [];
+
+      let ownershipMode = "unconfigured";
+      let canonicalOwnerId = null;
+      if (rootCoordinatorForHost && rootCoordinatorForHost !== hostSessionId) {
+        ownershipMode = "coordinator";
+        canonicalOwnerId = rootCoordinatorForHost;
+      } else if (projectScoped && hostSessionId) {
+        ownershipMode = "self";
+        canonicalOwnerId = hostSessionId;
+      } else if (
+        hostSessionId &&
+        localResult.projectOwner?.sessionId === hostSessionId &&
+        (localResult.projectOwner.config?.hasTable || localResult.projectOwner.queue?.hasTable)
+      ) {
+        ownershipMode = "self";
+        canonicalOwnerId = hostSessionId;
+      }
+
+      // Only attribute host's get_session_automation results to the Project when host IS the canonical owner.
+      const sessionAutomations = ownershipMode === "self" ? rawSessionAutomations : [];
+
+      if (canonicalOwnerId && canonicalOwnerId !== resolvedOwnerSessionId) {
+        resolvedOwnerSessionId = canonicalOwnerId;
+        if (workerClient && localResult.projectOwner?.sessionId !== canonicalOwnerId) {
+          const ownerScan = await workerClient
+            .scan({
+              prioritySessionIds: [hostSessionId, canonicalOwnerId].filter(Boolean),
+              ownerSessionId: canonicalOwnerId,
+              force: true,
+            })
+            .catch(() => null);
+          if (ownerScan?.projectOwner) {
+            localResult = { ...localResult, projectOwner: ownerScan.projectOwner };
+          }
+        }
+      }
+
       if (stopped || refreshEpoch !== viewerEpoch) {
         return structuredClone(state);
       }
+
+      const ownerRecord =
+        canonicalOwnerId && localResult.projectOwner?.sessionId === canonicalOwnerId
+          ? localResult.projectOwner
+          : null;
+      const coordinatorEntry = canonicalOwnerId
+        ? unarchivedCatalog.find((item) => String(item?.id || item?.session_id || "") === canonicalOwnerId) ||
+          mergedSessions.find((s) => s.id === canonicalOwnerId) ||
+          null
+        : null;
+      const coordinatorTitle = coordinatorEntry
+        ? String(coordinatorEntry.name || coordinatorEntry.title || canonicalOwnerId)
+        : canonicalOwnerId || null;
+
+      // Fail closed on Overview scope: coordinator children see only their root coordinator's tree,
+      // configured standalone owners see only themselves + children, and unconfigured sessions see
+      // only their own session (never probing or fetching unrelated host repositories).
+      const overviewSessions =
+        ownershipMode === "coordinator" && canonicalOwnerId
+          ? mergedSessions.filter((s) => {
+              if (s.id === canonicalOwnerId || s.id === hostSessionId) return true;
+              return resolveRootCoordinator(s.id) === canonicalOwnerId;
+            })
+          : ownershipMode === "self" && !projectScoped && hostSessionId
+            ? mergedSessions.filter((s) => s.id === hostSessionId || s.parentSessionId === hostSessionId)
+            : ownershipMode === "unconfigured" && hostSessionId
+              ? mergedSessions.filter((s) => s.id === hostSessionId)
+              : mergedSessions;
+      const overviewSessionIds = new Set(overviewSessions.map((s) => s.id));
+      const overviewInbox =
+        ownershipMode === "coordinator" || ownershipMode === "unconfigured" || (ownershipMode === "self" && !projectScoped)
+          ? inbox.filter((item) => overviewSessionIds.has(item.sessionId))
+          : inbox;
+      const overviewScoped = true;
+      const emptyConfig = { hasTable: false, settings: null, configuredRepos: [], omittedKeyCount: 0, updatedAt: null };
+      const emptyQueue = { hasTable: false, items: [], truncated: false };
+      const ownerConfig = ownerRecord?.config || emptyConfig;
+      const ownerQueue = ownerRecord?.queue || emptyQueue;
+
+      if (overviewActive) {
+        const myOverviewEpoch = overviewEpoch;
+        const probeTargets = resolveScopedRepoTargets({
+          configuredRepos: ownerConfig.configuredRepos,
+          repositories,
+          sessions: overviewSessions,
+          projectScoped: overviewScoped,
+        });
+        const probed = await activeRepoProbe.probeMany(probeTargets).catch(() => new Map());
+        if (!stopped && refreshEpoch === viewerEpoch && overviewActive && myOverviewEpoch === overviewEpoch) {
+          lastRepoProbes = probed;
+        }
+      }
+
+      if (stopped || refreshEpoch !== viewerEpoch) {
+        return structuredClone(state);
+      }
+
+      const ownership = {
+        mode: ownershipMode,
+        coordinatorId: canonicalOwnerId,
+        coordinatorTitle,
+        coordinatorDeepLink: canonicalOwnerId ? buildSessionDetailDeepLink(canonicalOwnerId) : null,
+        dbStatus: ownerRecord?.dbStatus || (canonicalOwnerId ? "missing" : "missing"),
+        dbError: ownerRecord?.dbError || null,
+      };
+      lastOverviewInputs = {
+        ownership,
+        projectConfig: ownerConfig,
+        projectQueue: ownerQueue,
+        repositories,
+        sessions: overviewSessions,
+        inbox: overviewInbox,
+        sessionAutomations,
+        workflows,
+        projectScoped: overviewScoped,
+      };
+      const overview = buildProjectOverview({
+        ...lastOverviewInputs,
+        repoProbesByKey: lastRepoProbes,
+        githubBuildsByRepo: activeGithubBuilds.snapshot(),
+        now,
+      });
 
       state = {
         revision: state.revision + 1,
@@ -1122,6 +1337,7 @@ export function createFleetService({
         sessions: mergedSessions,
         inbox,
         workflows,
+        overview,
         error: null,
       };
       await onChange(state);
@@ -1228,9 +1444,6 @@ export function createFleetService({
     if (mode != null && mode !== "" && !SESSION_MODES.has(mode)) throw new Error("Invalid session mode");
 
     const session = state.sessions.find((s) => s.id === id);
-    if (session?.surface === "cli") {
-      throw new Error(`Standalone CLI sessions cannot be messaged via desktop RPC; resume with: copilot --resume ${id}`);
-    }
     if (session?.awaitingInput) {
       throw new Error("Target session is blocked on an input question; answer the question first before sending a message.");
     }
@@ -1239,6 +1452,10 @@ export function createFleetService({
       if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
       await askHostAgent(text);
       return { ok: true, targetSessionId: id, selfRouted: true };
+    }
+
+    if (session?.surface === "cli") {
+      throw new Error(`Standalone CLI sessions cannot be messaged via desktop RPC; resume with: copilot --resume ${id}`);
     }
 
     if (!executeHostTool) throw new Error("Cross-session messaging tool is unavailable in this environment");
@@ -1264,19 +1481,81 @@ export function createFleetService({
     return result;
   }
 
+  async function refreshBuilds({ repo } = {}) {
+    if (stopped || !overviewActive) {
+      throw new Error("Switch to Project overview before fetching GitHub CI and Releases");
+    }
+    const refreshEpoch = viewerEpoch;
+    const myOverviewEpoch = overviewEpoch;
+    if (!state.overview) {
+      await refreshFleet();
+    }
+    if (stopped || refreshEpoch !== viewerEpoch || myOverviewEpoch !== overviewEpoch || !overviewActive) {
+      return { fetched: 0, repos: [], cancelled: true };
+    }
+    const availableRepos = (state.overview?.repos || []).filter((r) => Boolean(r.repo));
+    let targets = availableRepos.map((r) => ({ repo: r.repo, defaultBranch: r.defaultBranch || "main" }));
+    if (typeof repo === "string" && repo.trim()) {
+      const requested = repo.trim();
+      const match = targets.find((t) => t.repo === requested);
+      if (!match) {
+        throw new Error(`Repository "${requested}" is not in the verified Project Overview scope`);
+      }
+      targets = [match];
+    }
+    if (targets.length === 0) {
+      return { fetched: 0, repos: [] };
+    }
+
+    const results = await activeGithubBuilds.fetchForRepos(targets);
+    if (stopped || refreshEpoch !== viewerEpoch || myOverviewEpoch !== overviewEpoch || !overviewActive) {
+      return { fetched: 0, repos: [], cancelled: true };
+    }
+    if (lastOverviewInputs) {
+      const overview = buildProjectOverview({
+        ...lastOverviewInputs,
+        repoProbesByKey: lastRepoProbes,
+        githubBuildsByRepo: activeGithubBuilds.snapshot(),
+        now,
+      });
+      state = {
+        ...state,
+        revision: state.revision + 1,
+        overview,
+      };
+      await onChange(state);
+    }
+    return {
+      fetched: results.length,
+      repos: results.map((r) => ({
+        repo: r.repo,
+        status: r.status,
+        runs: r.runs.length,
+        releases: r.releases.length,
+        error: r.runsError || r.releasesError || null,
+      })),
+    };
+  }
+
   async function shutdown() {
     stopped = true;
+    if (overviewActive) overviewEpoch += 1;
+    overviewActive = false;
     viewerEpoch += 1;
     inFlightRefresh = null;
     activeViewers.clear();
     clearTimeout(pollTimer);
     pollTimer = null;
+    activeRepoProbe.abort?.();
+    activeGithubBuilds.abort?.();
     await workerClient?.stop?.().catch(() => {});
   }
 
   return {
     refreshFleet,
+    refreshBuilds,
     setViewerActive,
+    setOverviewActive,
     clearAllViewers,
     selectSession,
     answerInput,

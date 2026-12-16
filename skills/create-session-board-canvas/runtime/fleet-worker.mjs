@@ -11,6 +11,8 @@ if (parentPort) {
         copilotHome: msg.copilotHome,
         maxSessions: msg.maxSessions,
         sqliteTimeoutMs: msg.sqliteTimeoutMs,
+        prioritySessionIds: msg.prioritySessionIds,
+        ownerSessionId: msg.ownerSessionId,
         cache,
       });
       parentPort.postMessage({ id: msg.id, ok: true, result });

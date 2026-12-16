@@ -117,7 +117,7 @@ test("native plan approval attention is visible without task assignment and clea
     const modules = new Map();
     const resolveLocal = async (specifier, referencingModule) => {
       if (specifier === "/kit/core-client.mjs" || specifier === "/kit/icons.mjs") return kit;
-      if (!["./view-model.mjs", "./fleet-view.mjs", "./deeplinks.mjs"].includes(specifier)) {
+      if (!["./view-model.mjs", "./fleet-view.mjs", "./overview-view.mjs", "./deeplinks.mjs"].includes(specifier)) {
         throw new Error("Unexpected UI dependency: " + specifier);
       }
       const url = new URL(specifier, referencingModule.identifier);

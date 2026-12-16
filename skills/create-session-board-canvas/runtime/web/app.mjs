@@ -1,6 +1,8 @@
 import { html, mountCanvas, useState } from "/kit/core-client.mjs";
 import { Icon } from "/kit/icons.mjs";
-import { FleetWorkspace, ScopeNav } from "./fleet-view.mjs";
+import { safeDeepLinkUrl } from "./deeplinks.mjs";
+import { FleetWorkspace, ScopeNav, SessionDrillDown } from "./fleet-view.mjs";
+import { OverviewWorkspace } from "./overview-view.mjs";
 import {
   activeWorkView, blockerEntries, blockingReportLabel, childTaskIds, dependencyIds, isBlockingReport, isLeaf,
   latestReports, leafProgress, milestoneProgress, operatorRequests, scopedReports, scopedTaskReports,
@@ -440,10 +442,12 @@ function App({ state, invoke, connected }) {
   const [showHistory, setShowHistory] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [switchingScope, setSwitchingScope] = useState(false);
+  const [fetchingBuilds, setFetchingBuilds] = useState(false);
+  const [fetchingRepo, setFetchingRepo] = useState(null);
   const [refreshError, setRefreshError] = useState("");
   const model = state || {};
   const hasFleet = model.fleet !== undefined;
-  const activeScope = hasFleet && (model.activeScope === "projects" || model.activeScope === "inbox")
+  const activeScope = hasFleet && (model.activeScope === "overview" || model.activeScope === "projects" || model.activeScope === "inbox")
     ? model.activeScope
     : "session";
   const source = model.source || {};
@@ -534,10 +538,55 @@ function App({ state, invoke, connected }) {
     }
   }
 
+  async function fetchBuilds(repo = null) {
+    if (fetchingBuilds || activeScope !== "overview") return;
+    setFetchingBuilds(true);
+    setFetchingRepo(repo || "__all__");
+    setRefreshError("");
+    try {
+      await invoke("refresh_builds", repo ? { repo } : {});
+    } catch (error) {
+      setRefreshError(`GitHub sync failed: ${error?.message || text(error) || "Unknown error"}`);
+    } finally {
+      setFetchingBuilds(false);
+      setFetchingRepo(null);
+    }
+  }
+
+  const overviewIdentity = model.fleet?.overview?.identity || null;
+  const overviewFallbackRepo = model.fleet?.overview?.repos?.[0]?.name || null;
+  const headerTitle = activeScope === "overview"
+    ? (overviewIdentity?.coordinatorTitle || overviewIdentity?.name || overviewFallbackRepo || "Project overview")
+    : activeScope === "projects"
+      ? "Sessions"
+      : activeScope === "inbox"
+        ? "Attention inbox"
+        : "Session board";
+  const headerCoordinatorLink = activeScope === "overview" && overviewIdentity?.ownershipMode === "coordinator"
+    ? safeDeepLinkUrl(overviewIdentity.coordinatorDeepLink)
+    : null;
+  const lastRefreshIso = activeScope === "session" ? source.lastRefresh : (model.fleet?.lastRefresh || source.lastRefresh);
+  const statusTooltip = [
+    freshness,
+    lastRefreshIso ? `Updated ${new Date(lastRefreshIso).toLocaleTimeString()}` : null,
+    model.revision != null ? `rev ${text(model.revision)}` : null,
+  ].filter(Boolean).join(" · ");
+  const isLiveDot = !loading && connected && source.status !== "stale";
+
   return html`<main class="dashboard">
     <header class="page-header">
-      <div class="page-brand"><span class="brand-icon"><${Icon} name="layout-list" size=${20} /></span>
-        <div><h1>Session Board Canvas</h1></div>
+      <div class="page-brand">
+        <span class="brand-icon"><${Icon} name=${activeScope === "overview" ? "layout-grid" : "layout-list"} size=${16} /></span>
+        <div class="brand-title-wrap">
+          ${headerCoordinatorLink ? html`
+            <h1>
+              <a class="brand-link" href=${headerCoordinatorLink} target="_blank" rel="noopener noreferrer" title=${`Open ${headerTitle} coordinator session`}>
+                <span>${headerTitle}</span>
+                <${Icon} name="arrow-up-right" size=${14} />
+              </a>
+            </h1>
+          ` : html`<h1>${headerTitle}</h1>`}
+        </div>
       </div>
       ${hasFleet && html`<${ScopeNav}
         activeScope=${activeScope}
@@ -546,20 +595,23 @@ function App({ state, invoke, connected }) {
         onSelectScope=${selectScope}
       />`}
       <div class="header-actions">
-        <span class="ck-status" role="status"><span class=${`ck-dot ${!loading && connected && source.status !== "stale" ? "ck-dot-live" : "ck-dot-off"}`}></span>${freshness}</span>
-        <button class="ck-btn ck-btn-sm" type="button" onClick=${refresh} disabled=${refreshing} aria-busy=${refreshing}>${refreshing ? "Refreshing…" : "Refresh"}</button>
+        <span class="header-live-dot" role="status" title=${statusTooltip} aria-label=${statusTooltip}>
+          <span class=${`ck-dot ${isLiveDot ? "ck-dot-live" : "ck-dot-off"}`}></span>
+        </span>
+        ${activeScope === "overview" && html`
+          <button class="ck-btn ck-btn-primary ck-btn-sm" type="button" onClick=${() => fetchBuilds(null)} disabled=${fetchingBuilds} aria-busy=${fetchingBuilds} title="Fetch GitHub Actions runs and Releases">
+            <${Icon} name="refresh-cw" size=${12} class=${fetchingBuilds ? "ck-spinner" : ""} />
+            ${fetchingBuilds ? "Syncing…" : "Sync GitHub"}
+          </button>
+        `}
+        <button class="ck-btn ck-btn-sm ck-btn-icon" type="button" onClick=${refresh} disabled=${refreshing} aria-busy=${refreshing} title="Refresh" aria-label="Refresh">
+          <${Icon} name="rotate-ccw" size=${12} class=${refreshing ? "ck-spinner" : ""} />
+        </button>
       </div>
     </header>
 
-    <div class="session-meta">
-      <span class="read-only-label">${activeScope === "session" ? "Read-only" : "Fleet view"}</span>
-      <span class="session-id" title=${text(model.sessionId)}>${model.sessionId ? `Session ${model.sessionId}` : "Waiting for session"}</span>
-      ${model.revision != null && html`<span class="revision">rev ${text(model.revision)}</span>`}
-      <span class="last-refresh">Refreshed <${Time} at=${activeScope === "session" ? source.lastRefresh : (model.fleet?.lastRefresh || source.lastRefresh)} /></span>
-    </div>
-
     ${(source.error || refreshError) && html`<div class="ck-callout ck-error error-notice" role="alert">
-      <${Icon} name="circle" size=${16} /><div>
+      <${Icon} name="circle-alert" size=${16} /><div>
         ${source.error && html`<p>${text(source.error)}</p>`}
         ${refreshError && html`<p>${refreshError}</p>`}
         <p class="ck-caption">Saved snapshot. Refresh to retry.</p>
@@ -568,7 +620,16 @@ function App({ state, invoke, connected }) {
     ${source.status === "stale" && !source.error && html`<div class="ck-callout freshness-notice" role="status">Source data is stale. Treat progress as the last known snapshot, not current confirmation.</div>`}
     ${!connected && state && html`<p class="connection-note">Live connection interrupted. Showing the last snapshot while reconnecting.</p>`}
 
-    ${activeScope !== "session" ? html`<${FleetWorkspace}
+    ${activeScope === "overview" ? html`<${OverviewWorkspace}
+      fleet=${model.fleet}
+      sessionId=${model.sessionId}
+      invoke=${invoke}
+      onSelectScope=${selectScope}
+      fetchingBuilds=${fetchingBuilds}
+      fetchingRepo=${fetchingRepo}
+      onFetchBuilds=${fetchBuilds}
+      DrillDownComponent=${SessionDrillDown}
+    />` : activeScope !== "session" ? html`<${FleetWorkspace}
       fleet=${model.fleet}
       activeScope=${activeScope}
       invoke=${invoke}

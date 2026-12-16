@@ -2,12 +2,13 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { readProjectOwnerDb } from "./project-source.mjs";
 import { mergeCanonicalTasks, readProjectQueueFromDb } from "./queue-source.mjs";
 
 const MAX_PLAN_BYTES = 64 * 1024;
 const MAX_BOARD_BYTES = 512 * 1024;
 const EVENTS_TAIL_BYTES = 64 * 1024;
-const SAFE_SESSION_ID = /^(?!^(?:__proto__|constructor|prototype)$)[A-Za-z0-9._-]{1,128}$/;
+const SAFE_SESSION_ID = /^(?!^(?:\.{1,2}|__proto__|constructor|prototype)$)[A-Za-z0-9._-]{1,128}$/;
 
 function defaultPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -429,8 +430,77 @@ export function createLocalFleetCache() {
   return {
     sessions: new Map(),
     servers: new Map(),
+    projectOwners: new Map(),
     prCache: { mtimeMs: -1, data: {} },
     issueCache: { mtimeMs: -1, data: {} },
+  };
+}
+
+function readCachedProjectOwner(sessionDir, ownerSessionId, cache, sqliteTimeoutMs) {
+  const dbPath = join(sessionDir, "session.db");
+  const preSignature = computeDbSignature(dbPath);
+  const ownersCache = cache.projectOwners || (cache.projectOwners = new Map());
+  if (!preSignature) {
+    ownersCache.delete(sessionDir);
+    return {
+      sessionId: ownerSessionId,
+      dbStatus: "missing",
+      dbError: null,
+      config: { hasTable: false, settings: null, configuredRepos: [], omittedKeyCount: 0, updatedAt: null },
+      queue: { hasTable: false, items: [], truncated: false },
+    };
+  }
+  const prev = ownersCache.get(sessionDir);
+  if (prev && prev.dbSignature === preSignature && prev.dbStatus === "ok") {
+    return {
+      sessionId: ownerSessionId,
+      dbStatus: "ok",
+      dbError: null,
+      config: prev.config,
+      queue: prev.queue,
+    };
+  }
+  const result = readProjectOwnerDb(dbPath, sqliteTimeoutMs);
+  const postSignature = computeDbSignature(dbPath);
+  if (result.ok) {
+    const entry = {
+      dbSignature: postSignature === preSignature ? postSignature : null,
+      dbStatus: "ok",
+      config: result.config,
+      queue: result.queue,
+    };
+    ownersCache.set(sessionDir, entry);
+    return {
+      sessionId: ownerSessionId,
+      dbStatus: "ok",
+      dbError: null,
+      config: result.config,
+      queue: result.queue,
+    };
+  }
+  if (result.identityError) {
+    // Fail closed on queue identity/schema errors: invalidate cached queue so stale items never persist.
+    ownersCache.set(sessionDir, {
+      dbSignature: postSignature === preSignature ? postSignature : null,
+      dbStatus: "error",
+      config: prev?.config || result.config,
+      queue: result.queue,
+    });
+    return {
+      sessionId: ownerSessionId,
+      dbStatus: "error",
+      dbError: result.error || "Invalid project_queue schema or identifier",
+      config: prev?.config || result.config,
+      queue: result.queue,
+    };
+  }
+  const isLocked = /busy|locked/i.test(String(result.error || ""));
+  return {
+    sessionId: ownerSessionId,
+    dbStatus: isLocked ? "locked" : "error",
+    dbError: result.error || "Could not read project database",
+    config: prev?.config || result.config,
+    queue: prev?.queue || result.queue,
   };
 }
 
@@ -440,6 +510,8 @@ export function readLocalFleetSnapshot({
   cache = createLocalFleetCache(),
   sqliteTimeoutMs = 50,
   pidAlive = defaultPidAlive,
+  prioritySessionIds = [],
+  ownerSessionId = null,
 } = {}) {
   const home = resolve(copilotHome);
   const stats = {
@@ -496,11 +568,23 @@ export function readLocalFleetSnapshot({
   }
 
   stats.totalDiscoveredDirs = candidates.length;
-  // Prioritize live sessions first, then activity-file recency, before applying the inspection cap.
-  candidates.sort((a, b) => Number(b.isLive) - Number(a.isLive) || b.recencyMs - a.recencyMs);
+  const prioritySet = new Set(
+    [
+      ...(Array.isArray(prioritySessionIds) ? prioritySessionIds : []),
+      ...(typeof ownerSessionId === "string" && ownerSessionId ? [ownerSessionId] : []),
+    ].filter((id) => typeof id === "string" && SAFE_SESSION_ID.test(id)),
+  );
+  // Prioritize verified owner/priority sessions, then live sessions, then recency before applying the cap.
+  candidates.sort(
+    (a, b) =>
+      Number(prioritySet.has(b.id)) - Number(prioritySet.has(a.id)) ||
+      Number(b.isLive) - Number(a.isLive) ||
+      b.recencyMs - a.recencyMs,
+  );
   const selected = candidates.slice(0, Math.max(1, maxSessions));
 
   const sessions = [];
+  const dirByResolvedId = new Map();
   for (const item of selected) {
     stats.inspectedSessions += 1;
     const cached = cache.sessions.get(item.id) || {};
@@ -700,6 +784,9 @@ export function readLocalFleetSnapshot({
     const sessionId = SAFE_SESSION_ID.test(rawWorkspaceId) ? rawWorkspaceId : item.id;
     const rawMcId = workspace.mc_session_id != null ? String(workspace.mc_session_id).trim() : "";
     const mcSessionId = SAFE_SESSION_ID.test(rawMcId) ? rawMcId : null;
+    dirByResolvedId.set(item.id, item.sessionDir);
+    dirByResolvedId.set(sessionId, item.sessionDir);
+    if (mcSessionId) dirByResolvedId.set(mcSessionId, item.sessionDir);
     sessions.push({
       id: sessionId,
       mcSessionId,
@@ -725,5 +812,41 @@ export function readLocalFleetSnapshot({
     });
   }
 
-  return { sessions, prCache, issueCache, stats };
+  let projectOwner = null;
+  if (typeof ownerSessionId === "string" && SAFE_SESSION_ID.test(ownerSessionId)) {
+    const directDir = join(stateRoot, ownerSessionId);
+    const directStat = safeStat(directDir);
+    let resolvedDir =
+      (directStat && directStat.isDirectory() ? directDir : null) ||
+      dirByResolvedId.get(ownerSessionId) ||
+      null;
+    // If owner is aliased via workspace.yaml (id or mc_session_id) and fell outside maxSessions, resolve it directly.
+    if (!resolvedDir && candidates.length > selected.length) {
+      for (const extra of candidates.slice(selected.length)) {
+        if (!extra.wsStat) continue;
+        const boundedWs = readBoundedUtf8(join(extra.sessionDir, "workspace.yaml"), 16 * 1024);
+        if (!boundedWs) continue;
+        const ws = parseWorkspaceYaml(boundedWs.content);
+        const wsId = ws.id != null ? String(ws.id).trim() : "";
+        const wsMcId = ws.mc_session_id != null ? String(ws.mc_session_id).trim() : "";
+        if (wsId === ownerSessionId || wsMcId === ownerSessionId) {
+          resolvedDir = extra.sessionDir;
+          break;
+        }
+      }
+    }
+    if (resolvedDir) {
+      projectOwner = readCachedProjectOwner(resolvedDir, ownerSessionId, cache, sqliteTimeoutMs);
+    } else {
+      projectOwner = {
+        sessionId: ownerSessionId,
+        dbStatus: "missing",
+        dbError: null,
+        config: { hasTable: false, settings: null, configuredRepos: [], omittedKeyCount: 0, updatedAt: null },
+        queue: { hasTable: false, items: [], truncated: false },
+      };
+    }
+  }
+
+  return { sessions, prCache, issueCache, projectOwner, stats };
 }

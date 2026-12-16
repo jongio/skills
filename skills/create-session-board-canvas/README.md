@@ -98,10 +98,23 @@ scans and zero fleet polling; while a panel is open it runs a 15-second session
 refresh timer and uses a short-lived off-thread `worker_threads` SQLite reader
 when `session.db` is present so `project_queue` reads stay non-blocking.
 
-## Opt-in fleet & project views (`Projects & sessions` / `Attention inbox`)
+## Opt-in Project Overview & fleet views (`Project overview` / `Projects & sessions` / `Attention inbox`)
 
-Opening with `{ scope: "fleet" }` or switching tabs in the header activates the
-viewer-gated fleet workspace:
+Opening with `{ scope: "overview" }` or `{ scope: "fleet" }`, or switching tabs
+in the header, activates the viewer-gated Project Overview and fleet workspace:
+
+- **Project Overview (`scope: "overview"`):** Displays a top-level Mission
+  Control view for the verified Project owner (`session.db` `project_config`
+  allowlist + structured `project_queue` across all 6 canonical statuses),
+  including a workstream donut and stacked stage pipeline, active workers and
+  capacity meter, CI and build health bar chart, release gate and latest version
+  card, active in-progress releases with mapped child sessions and live task/CI
+  status, attached repositories with bounded local git status
+  (`core.fsmonitor=false`), cached head-verified PR CI, explicit
+  operator-triggered GitHub Actions and Releases fetching (`refresh_builds`,
+  zero background polling), cadences and automations (`get_session_automation` +
+  scoped `list_workflows`), read-only allowlisted Project settings, and a
+  7D/14D/30D velocity chart.
 
 - **Zero-interference performance isolation:** Local `$COPILOT_HOME` reads run in
   an off-main-thread `worker_threads` worker only while a fleet tab is open and

@@ -44,9 +44,10 @@ function ciTone(status) {
 
 export function ScopeNav({ activeScope, inboxCount = 0, switching, onSelectScope }) {
   const tabs = [
-    { id: "session", label: "This session", icon: "layout-list" },
-    { id: "projects", label: "Projects & sessions", icon: "folder-git-2" },
-    { id: "inbox", label: "Attention inbox", icon: "inbox", count: inboxCount },
+    { id: "overview", label: "Overview", icon: "layout-grid" },
+    { id: "session", label: "Session", icon: "layout-list" },
+    { id: "projects", label: "Sessions", icon: "folder-git-2" },
+    { id: "inbox", label: "Inbox", icon: "inbox", count: inboxCount },
   ];
   return html`<nav class="scope-nav" aria-label="Board scope">
     ${tabs.map((tab) => html`
@@ -229,7 +230,7 @@ function InboxCard({ item, invoke, onInspectSession }) {
   </article>`;
 }
 
-function SessionDrillDown({ session, recoveryHistory = [], invoke, onClose }) {
+export function SessionDrillDown({ session, recoveryHistory = [], invoke, onClose }) {
   const [msg, setMsg] = useState("");
   const [deliveryMode, setDeliveryMode] = useState("immediate");
   const [modeOverride, setModeOverride] = useState("");
@@ -274,7 +275,7 @@ function SessionDrillDown({ session, recoveryHistory = [], invoke, onClose }) {
         <${Badge}>${surfaceLabel(session.surface)}</${Badge}>
         <${Badge}>${pretty(session.mode || "interactive")}</${Badge}>
         <h2>${session.title}</h2>
-        ${session.branch && html`<code><${Icon} name="git-branch" size=${11} /> ${session.branch}</code>`}
+        ${session.branch && html`<code><${Icon} name="git-branch" size=${12} /> ${session.branch}</code>`}
       </div>
       <div class="inbox-links">
         ${safeOpen && html`<a class="ck-btn ck-btn-sm" href=${safeOpen} target="_blank" rel="noopener noreferrer">
@@ -545,7 +546,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
                         </span>`;
                       })}
                       <button type="button" class="ck-btn ck-btn-sm" onClick=${() => inspectSession(session.id)}>Inspect</button>
-                      ${safeOpen && html`<a class="ck-btn ck-btn-sm" href=${safeOpen} target="_blank" rel="noopener noreferrer" title="Open session">
+                      ${safeOpen && html`<a class="ck-btn ck-btn-sm ck-btn-icon" href=${safeOpen} target="_blank" rel="noopener noreferrer" title="Open session" aria-label=${`Open ${session.title}`}>
                         <${Icon} name="arrow-up-right" size=${12} />
                       </a>`}
                     </div>

@@ -38,7 +38,7 @@ if (lease) {
   };
   const canvasInputSchema = {
     type: "object",
-    properties: { scope: { type: "string", enum: ["session", "fleet", "projects", "inbox"] } },
+    properties: { scope: { type: "string", enum: ["session", "overview", "fleet", "projects", "inbox"] } },
     additionalProperties: false,
   };
   const canvasOpener = createCanvasOpenerTracker();
@@ -53,7 +53,7 @@ if (lease) {
   const canvas = createCanvas({
     id: "session-progress",
     displayName: "Session Board Canvas",
-    description: "Live session kanban, team, blockers, delivery status, and opt-in cross-session project rollup.",
+    description: "Live session kanban, team, blockers, delivery status, opt-in Project Overview, and cross-session rollup.",
     inputSchema: canvasInputSchema,
     actions: ["get_status", "refresh"].map((name) => ({
       name,
