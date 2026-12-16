@@ -37,6 +37,8 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "code_root",
     "worktree_root",
     "after `queue` finishes intake, hand off serialized single-slot items directly to `go` in their isolated worktree",
+    "Never run queued tasks inline in a multi-session coordinator",
+    "instead of spawning wrapper subagents",
     "issue_tracking",
     "issue_ref",
     "pr_copilot_review",

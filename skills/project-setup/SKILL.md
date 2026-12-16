@@ -164,12 +164,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        duplicates), and update `project_queue.depends_on`. Include this
        read-only overlap audit in `manager_sweep` while staying silent when
        clean.
-     - Never run `/queue` tasks inline; launch a dedicated worktree child per
-       independent queued item (`worker_agent` via `kickoff.agent` when
-       declared in the host spawn schema, else instruct the worker at the top
-       of `kickoff.prompt` to invoke `go` or the matching workflow skill first;
+     - Never run `/queue` tasks inline on multi-session hosts; launch a
+       dedicated worktree child per independent queued item (`worker_agent` via
+       `kickoff.agent` when declared, else instruct the worker at the top of
+       `kickoff.prompt` to invoke `go` or the matching skill first;
        `worker_mode`, `notify_on_idle: "always"`, validated
-       `model_routing_json` in Copilot; worktree thread/subagent in Codex),
+       `model_routing_json` in Copilot; without `create_session`, hand
+       serialized single-slot items to `go` after intake and use subagents only
+       for 2+ parallel disjoint items),
        passing confirmed `delivery_mode` (`--delivery=local-main` when
        selected), `local_push_policy`, `issue_tracking`, any `issue_ref`,
        `pr_copilot_review`, `pr_reviewers_json`, and any user-confirmed
