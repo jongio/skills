@@ -2146,6 +2146,7 @@ function computeRecoveryPlan(state, options = {}) {
 
   for (const item of activeItems) {
     if (item.status !== "ready_to_merge") continue;
+    if (pendingDecisionQueueIds.has(item.id)) continue;
     const repoKey = normalizeRepo(item.target_repo);
     if (releaseFreezeActive && !p0ExemptIds.has(item.id)) {
       heldByReleaseFreeze.push({ id: item.id, title: item.title, priority: item.priority, stage: "merge" });

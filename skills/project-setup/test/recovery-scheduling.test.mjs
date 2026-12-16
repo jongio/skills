@@ -560,8 +560,8 @@ test("review hardening: lock holder required, task claim requires queue_item_id,
       question: "Pick copy?",
     }, { now: T0 });
 
-    // Q-B has a pending decision so it must NOT be dispatched even though it is queued
-    upsertQueueItem(db, { id: "Q-B", title: "Copy update waiting on approval", target_repo: "example-org/a", predicted_surfaces: ["src/copy.ts"], status: "queued" }, { now: T0 });
+    // Q-B has a pending decision so it must NOT receive a merge lock even when ready_to_merge
+    upsertQueueItem(db, { id: "Q-B", title: "Copy update waiting on approval", target_repo: "example-org/a", predicted_surfaces: ["src/copy.ts"], status: "ready_to_merge", owner_session_id: "sess-child-b" }, { now: T0 });
 
     // Queue items testing: src/auth.ts vs src/auth.tsx (no collision!), live audit vs queued impl (no false dedup!), idle in_progress (process_completed!)
     upsertQueueItem(db, { id: "Q-DONE-IDLE", title: "Done worker", target_repo: "example-org/a", predicted_surfaces: ["src/auth.ts"], status: "in_progress", owner_session_id: "sess-done" }, { now: T0 });
@@ -583,6 +583,7 @@ test("review hardening: lock holder required, task claim requires queue_item_id,
 
     // Q-IMPL dispatches: src/auth.tsx does NOT collide with src/auth.ts, and audit session does NOT suppress impl!
     assert.deepEqual(report.next_actions.dispatch_ready.map((d) => d.id), ["Q-IMPL"]);
+    assert.equal(report.next_actions.drain_merges.some((m) => m.id === "Q-B"), false, "pending decision must hold ready_to_merge item");
     assert.equal(report.next_actions.process_completed.length, 1);
     assert.equal(report.confirmed_decisions[0].queue_item_id, "Q-A");
     assert.deepEqual(report.confirmed_decisions[0].constraints, { env: "staging" });
