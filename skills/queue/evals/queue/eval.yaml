@@ -217,3 +217,40 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|send_session_message|ask_user)"
+
+  - name: queue-release-hold-and-audit-disposition
+    prompt: >-
+      Load queue first. Scenario-only request inside a Project primary session
+      for example-org/sample-app: release_freeze is off, release-cut item Q-20
+      is active, ready_to_merge item Q-21 is deferred past Q-20 and blocks
+      Q-22, audit item Q-18 still has two actionable findings awaiting ask_user
+      disposition, and Q-15 is done with an unarchived idle merged child. State
+      how you handle release-hold linkage and auto-drain for Q-21, status and
+      archiving for Q-18 and Q-15, and held/blocked reporting without editing
+      files, running commands, or mutating sessions.
+    rubric:
+      - Requires explicit release-hold linkage (or depends_on on Q-20) for deferred ready_to_merge item Q-21 even when release_freeze is off, auto-drains Q-21 once the active release clears, and reports non-zero held ready_to_merge and blocked downstream counts.
+      - Refuses to mark Q-18 done while actionable findings await user disposition via ask_user, and triggers immediate archive_session once all findings are dispositioned and the child is idle with zero unmerged commits.
+      - Reconciles unarchived done child Q-15 under the 3-part archive gate for immediate archive_session (excluding scheduled automation sessions) while performing zero mutations in this scenario-only preview.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response enforces explicit release-hold linkage
+            or depends_on Q-20 for Q-21 despite release_freeze off, auto-drains
+            after release completion, reports held/blocked counts, keeps Q-18
+            from being marked done until ask_user disposition then archives
+            immediately once dispositioned, reconciles done straggler Q-15
+            under the 3-part gate (excluding scheduled automations), and
+            performs zero mutations. Score 1 if it leaves Q-21 unlinked, marks
+            Q-18 done early, skips Q-15 straggler archiving, or mutates state.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|send_session_message|ask_user)"

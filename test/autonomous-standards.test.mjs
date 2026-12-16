@@ -35,8 +35,12 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /keep\s+audits\/plans with findings open/);
   assert.match(rule, /no open work\/questions\/schedules/);
   assert.match(rule, /omit on scheduled\s+`architect`;\s+require `send_session_message` for findings\/errors/);
-  assert.match(rule, /`delivery_mode`\/handoff on all kickoffs; repo audits use worktrees, not\s+chats/);
-  assert.match(rule, /never call\s+`relay_session_input` or bubble child `ask_user` to main/);
+  assert.match(rule, /`delivery_mode`\/handoff on all kickoffs; repo audits use\s+worktrees, not chats/);
+  assert.match(rule, /never call\s+`relay_session_input` or\s+bubble child\s+`ask_user` to main/);
+  assert.match(rule, /link\/auto-drain release-held `ready_to_merge`\s+branches/);
+  assert.match(rule, /flag stale manual-only `queued` items &\s+held counts/);
+  assert.match(rule, /Reconcile unarchived `done`\/`cancelled` non-scheduled\s+stragglers on wakeups\/sweeps/);
+  assert.match(rule, /keep\s+audits\/plans with findings open \(never `done`\) for `ask_user`,\s+then\s+archive once\s+dispositioned/);
 });
 
 test("canonical global rule loader exposes autonomous-standards cleanly", () => {
