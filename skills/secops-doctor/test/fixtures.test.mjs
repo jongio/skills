@@ -11,6 +11,7 @@ const requireFrom = existsSync(new URL("../node_modules/@microsoft/vally/package
   ? localPkg
   : sharedPkg;
 const require = createRequire(requireFrom);
+const yaml = require("yaml");
 const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(
   pathToFileURL(require.resolve("@microsoft/vally")).href
 );
@@ -20,6 +21,8 @@ const expected = [
   "public-visibility-neutral-framing",
   "cloudflare-edge-and-container-config",
   "workflow-and-boundary-remediation",
+  "auth-iap-and-toctou-audit",
+  "edge-actor-and-ffi-audit",
 ];
 const spec = (await readFile(new URL("eval.yaml", root), "utf8")).replace(/\r\n/g, "\n");
 
@@ -69,12 +72,15 @@ test("every synthetic secops-doctor scenario has a staged fixture, mandatory CI 
   }
 });
 
-test("all declared graders remain must_pass without deprecated scoring blocks", () => {
+test("all declared graders remain must_pass without deprecated scoring blocks or YAML aliases", () => {
   assert.match(spec, /runs: 1/);
   assert.match(spec, /timeout: 5m/);
   assert.match(spec, /Offline synthetic/);
   assert.doesNotMatch(spec, /^scoring:/m, "omit deprecated scoring block under Vally 0.22+");
   assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
+  const document = yaml.parseDocument(spec, { maxAliasCount: 0 });
+  assert.deepEqual(document.errors, [], "eval.yaml must parse with YAML alias resolution disabled");
+  assert.equal(document.toJS({ maxAliasCount: 0 }).stimuli.length, expected.length);
 });
 
 test("offline tool-calls guard blocks direct GitHub MCP and shell calls while allowing local file reads", async () => {

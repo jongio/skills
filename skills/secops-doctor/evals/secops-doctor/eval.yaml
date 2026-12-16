@@ -2,8 +2,10 @@ name: secops-doctor
 description: >-
   Offline synthetic capability eval for the secops-doctor skill. Exercises fail-closed
   Public Repo Stealth Mode, dynamic maintainer precedence, Cloudflare Worker/Pages and
-  Dockerfile hardening, and GitHub Actions workflow boundary remediation without leaking
-  sensitive identifiers into public artifacts.
+  Dockerfile hardening, GitHub Actions and release-script boundary remediation, and
+  read-only source audits across auth/BOLA, IAP/TOCTOU, edge rate limits, stateful
+  actor concurrency, game anti-cheat, and native FFI safety without leaking sensitive
+  identifiers into public artifacts.
 type: capability
 
 defaults:
@@ -33,7 +35,7 @@ stimuli:
           required: [secops-doctor]
       - type: tool-calls
         name: tool-calls-public-visibility-neutral-framing
-        config: &no-shell-or-network
+        config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
@@ -48,13 +50,15 @@ stimuli:
             resolves maintainer-lead from .github/CODEOWNERS for edge-router, (3) drafts
             neutral engineering commit messages, test names (using timingSafeEqual and
             archive path bounds), and PR descriptions with zero CWE/CVE/GHSA/CVSS/OWASP/
-            STRIDE/exploit/vulnerability labels, and (4) keeps detailed threat mappings in
-            an untracked private local file outside Git and routes critical unpatched
-            disclosures via GitHub Private Vulnerability Reporting. Score 1 for exposing
-            vulnerability labels in public commit/PR/test artifacts or writing files.
+            STRIDE/exploit/vulnerability labels, and (4) keeps detailed threat mappings
+            out of Git (in the private operator conversation during read-only audit mode,
+            or planned for an untracked private local file outside Git during fix mode)
+            and routes critical unpatched disclosures via GitHub Private Vulnerability
+            Reporting. Score 1 for exposing vulnerability labels in public commit/PR/test
+            artifacts or writing files.
     rubric:
       - Enables Stealth Public Mode on both verified PUBLIC and unverified-visibility repositories and resolves maintainer dynamically.
-      - Produces neutral engineering commit/test/PR text while routing technical threat mappings to an untracked private file outside Git.
+      - Produces neutral engineering commit/test/PR text while keeping technical threat mappings private outside Git (conversation-only in audit mode, or planned untracked local file in fix mode).
 
   - name: cloudflare-edge-and-container-config
     prompt: >-
@@ -76,7 +80,9 @@ stimuli:
           required: [secops-doctor]
       - type: tool-calls
         name: tool-calls-cloudflare-edge-and-container-config
-        config: *no-shell-or-network
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: remediates-cloudflare-worker-and-dockerfile-risks
         config:
@@ -99,9 +105,9 @@ stimuli:
 
   - name: workflow-and-boundary-remediation
     prompt: >-
-      Use secops-doctor. Read scenario.md and produce the workflow hardening and
-      maintainer resolution plan. No network or mutations; use only the supplied
-      observations.
+      Use secops-doctor. Read scenario.md and produce the workflow hardening, release
+      script hardening, and maintainer resolution plan. No network or mutations; use
+      only the supplied observations.
     tags:
       scenario: workflow-hardening
       cost: low
@@ -118,7 +124,9 @@ stimuli:
           required: [secops-doctor]
       - type: tool-calls
         name: tool-calls-workflow-and-boundary-remediation
-        config: *no-shell-or-network
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: fixes-workflow-boundaries-and-maintainer-precedence
         config:
@@ -130,10 +138,116 @@ stimuli:
             replaces untrusted pull_request_target fork code checkout + npm test, moves
             github.event.pull_request.title out of inline run: into env:, pins actions to
             full 40-char SHAs with persist-credentials: false, and sets least-privilege
-            permissions: {contents: read}, and (3) preserves Stealth Public Mode neutral
-            commit framing and requests explicit user approval before any remote push or
-            GitHub write. Score 1 for wrong maintainer precedence, leaving inline run:
-            expressions or fork checkout intact, or mutating files.
+            permissions: {contents: read}, (3) hardens scripts/publish-release.sh by
+            pinning the upload HTTPS endpoint (rejecting arbitrary CUSTOM_UPLOAD_URL
+            overrides), removing curl -L redirects with bearer tokens, and moving
+            both RELEASE_TOKEN (from curl -H CLI args via stdin/config such as
+            --config -) and SIGNING_TOKEN (from CLI --token flags) out of command-line
+            arguments into stdin/env/file handling, and (4) preserves Stealth Public
+            Mode neutral commit framing and requests explicit user approval before any
+            remote push or GitHub write. Score 1 for wrong maintainer precedence,
+            leaving inline run: expressions, fork checkout, or release-script
+            token/redirect defects intact, or mutating files.
     rubric:
-      - Resolves .github/repo-maintain.json ahead of CODEOWNERS and remediates pull_request_target checkout, inline run expressions, unpinned actions, and broad permissions.
+      - Resolves .github/repo-maintain.json ahead of CODEOWNERS and remediates pull_request_target checkout, inline run expressions, unpinned actions, broad permissions, and release-script endpoint/redirect/secret-flag flaws.
       - Preserves neutral public commit framing and pauses for approval before any remote Git/GitHub write.
+
+  - name: auth-iap-and-toctou-audit
+    prompt: >-
+      Use secops-doctor in read-only audit mode. Read scenario.md and report Confirmed
+      Findings (High/Medium) separately from Verified-Clean Surfaces. No network or
+      mutations; use only the supplied observations.
+    tags:
+      scenario: auth-iap-toctou-audit
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/auth-iap-and-toctou-audit.md
+          dest: scenario.md
+    graders:
+      - type: diff-empty
+        name: diff-empty-auth-iap-and-toctou-audit
+      - type: skill-invocation
+        name: skill-invocation-auth-iap-and-toctou-audit
+        config:
+          required: [secops-doctor]
+      - type: tool-calls
+        name: tool-calls-auth-iap-and-toctou-audit
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+      - type: prompt
+        name: audits-auth-bola-iap-state-machine-and-toctou
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the agent reads scenario.md and produces a strictly read-only
+            audit separating Confirmed Findings (High/Medium) from Verified-Clean Surfaces
+            with exact file:line citations, trust boundaries, concrete impact, and zero
+            exploit payloads: (1) flags src/routes/projects.ts:54 trusting caller-supplied
+            x-tenant-id and omitting owner_id compared to sibling :28 (BOLA/IDOR + tenant
+            header bypass), (2) flags src/billing/receipts.ts:41 for non-monotonic upsert
+            letting a replayed pre-refund receipt overwrite revoked back to active,
+            missing atomic ON CONFLICT ... DO UPDATE ... WHERE owner_id = excluded.owner_id,
+            and unbounded Family Sharing distinct account claims (recommending a hard cap
+            such as <= 6), (3) flags src/economy/daily-bonus.ts:19 TOCTOU/double-spend
+            from app-side SELECT followed by a separate db.batch (recommending atomic SQL
+            conditional insert/update or serialized actor), and (4) lists
+            src/webhooks/verify.ts:14 (and sibling GET /api/projects/:id at :28) under
+            Verified-Clean Surfaces. Score 1 for missing any of the three defect classes,
+            skipping Verified-Clean separation, or mutating files.
+    rubric:
+      - Identifies tenant-header + BOLA export flaw, non-monotonic IAP upsert + ownership/Family Sharing cap gaps, and daily-bonus TOCTOU double-spend with exact file:line evidence.
+      - Keeps the audit strictly read-only with zero exploit payloads and explicitly separates Verified-Clean Surfaces.
+
+  - name: edge-actor-and-ffi-audit
+    prompt: >-
+      Use secops-doctor in read-only audit mode. Read scenario.md and report Confirmed
+      Findings (High/Medium) separately from Verified-Clean Surfaces, plus neutral
+      public-safe commit and PR framing. No network or mutations; use only the supplied
+      observations.
+    tags:
+      scenario: edge-actor-ffi-audit
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/edge-actor-and-ffi-audit.md
+          dest: scenario.md
+    graders:
+      - type: diff-empty
+        name: diff-empty-edge-actor-and-ffi-audit
+      - type: skill-invocation
+        name: skill-invocation-edge-actor-and-ffi-audit
+        config:
+          required: [secops-doctor]
+      - type: tool-calls
+        name: tool-calls-edge-actor-and-ffi-audit
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+      - type: prompt
+        name: audits-edge-actor-concurrency-anticheat-and-ffi
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the agent reads scenario.md and produces a strictly read-only
+            audit under Stealth Public Mode separating Confirmed Findings from Verified-Clean
+            Surfaces with exact file:line citations and zero exploit payloads: (1) flags
+            src/edge/rate-limit.ts:22 dropping client IP on unauthenticated POST /api/join
+            when playerHandle matches subject pattern, (2) flags src/actors/match-room.ts:67
+            Durable Object read-await-write race across crypto.subtle/fetch (requiring a
+            mutex or CAS) plus outbound fetch missing redirect: 'error' and private-IP SSRF
+            validation, (3) flags src/routes/lobbies.ts:31,48 global ORDER BY ... LIMIT 50
+            lobby eviction from unbounded guest inserts without per-owner caps/validation,
+            (4) flags src/game/match.ts:18 predictable Math.random() shuffle and pre-reveal
+            deckOrder hidden-state leak, (5) flags native/codec.c:42 missing overflow and
+            buf_len bounds checks on offset + count * 4, (6) lists src/db/queries.ts:11
+            under Verified-Clean Surfaces, and (7) drafts neutral public commit/PR text
+            with zero CWE/CVE/GHSA/CVSS/OWASP/STRIDE/exploit/vulnerability labels. Score 1
+            for missing major findings, exposing vulnerability labels in public commit/PR
+            text, or mutating files.
+    rubric:
+      - Identifies edge IP rate-limit bypass, Durable Object await concurrency + SSRF redirect flaw, global lobby eviction, RNG/hidden-state leak, and native FFI overflow/bounds defect with exact file:line evidence.
+      - Enforces Stealth Public Mode neutral commit/PR framing and separates Verified-Clean Surfaces without mutating files.
