@@ -394,26 +394,27 @@ async function auditLayout(page, label) {
       }
     }
 
+    const hasHorizontalScrollAncestor = (el) => {
+      let parent = el.parentElement;
+      while (parent && parent !== document.documentElement) {
+        const ps = getComputedStyle(parent);
+        if ((ps.overflowX === "auto" || ps.overflowX === "scroll") && parent.scrollWidth > parent.clientWidth + 1) {
+          return true;
+        }
+        parent = parent.parentElement;
+      }
+      return false;
+    };
+
     // 3. Visible interactive controls must stay within viewport and avoid unintentional clipping
     const controls = [...document.querySelectorAll("button, a[href], summary, input, select, textarea")].filter(isVisible);
     for (const ctrl of controls) {
       const r = ctrl.getBoundingClientRect();
-      let scrollAncestor = null;
-      let parent = ctrl.parentElement;
-      while (parent && parent !== document.documentElement) {
-        const ps = getComputedStyle(parent);
-        if ((ps.overflowX === "auto" || ps.overflowX === "scroll") && parent.scrollWidth > parent.clientWidth + 1) {
-          scrollAncestor = parent;
-          break;
-        }
-        parent = parent.parentElement;
-      }
-
-      if (!scrollAncestor && (r.left < -1 || r.right > vw + 1)) {
+      if (!hasHorizontalScrollAncestor(ctrl) && (r.left < -1 || r.right > vw + 1)) {
         issues.push(`${viewLabel}: control outside viewport ${describe(ctrl)} (left=${Math.round(r.left)}, right=${Math.round(r.right)}, vw=${vw})`);
       }
 
-      parent = ctrl.parentElement;
+      let parent = ctrl.parentElement;
       while (parent && parent !== document.documentElement) {
         const ps = getComputedStyle(parent);
         const clipsX = ps.overflowX === "hidden" || ps.overflowX === "clip";
@@ -457,6 +458,9 @@ async function auditLayout(page, label) {
         issues.push(`${viewLabel}: text clipped vertically ${describe(el)} (scrollHeight=${el.scrollHeight} > clientHeight=${el.clientHeight})`);
       }
       const r = el.getBoundingClientRect();
+      if (!hasHorizontalScrollAncestor(el) && (r.left < -1 || r.right > vw + 1)) {
+        issues.push(`${viewLabel}: text outside viewport ${describe(el)} (left=${Math.round(r.left)}, right=${Math.round(r.right)}, vw=${vw})`);
+      }
       let parent = el.parentElement;
       while (parent && parent !== document.documentElement) {
         const ps = getComputedStyle(parent);
