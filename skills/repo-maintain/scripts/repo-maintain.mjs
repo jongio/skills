@@ -1227,8 +1227,10 @@ function validateSafeRegexBranch(atoms, rawPattern, flags) {
   let requiredSeparators = [];
 
   for (const item of atoms) {
-    const isMulti = Boolean(item.quant && item.quant.maxCount > 1);
-    if (isMulti) {
+    const isVariableMulti = Boolean(
+      item.quant && item.quant.maxCount > 1 && item.quant.maxCount > item.quant.minCount,
+    );
+    if (isVariableMulti) {
       if (prevMulti) {
         const hasDisjointSeparator = requiredSeparators.some(
           (sepChar) => !atomMatchesChar(prevMulti.atomRaw, sepChar, flags),
@@ -1295,12 +1297,13 @@ function isNamingWordChar(ch) {
   );
 }
 
+const HAS_NON_ASCII_RE = /[^\x00-\x7F]/;
+
 function findLiteralMatches(text, rule, limit = Infinity) {
   const hits = [];
   if (!rule.caseSensitive) {
-    const lower = text.toLowerCase();
-    if (lower.length !== text.length) {
-      // Preserve original-string offsets when Unicode case-folding changes string length (e.g. U+0130)
+    if (HAS_NON_ASCII_RE.test(rule.pattern) || HAS_NON_ASCII_RE.test(text)) {
+      // Use compiled RegExp consistently for non-ASCII text/patterns so Unicode case folding never varies with surrounding text
       rule.matcher.lastIndex = 0;
       let m;
       while ((m = rule.matcher.exec(text)) !== null) {
@@ -1310,6 +1313,7 @@ function findLiteralMatches(text, rule, limit = Infinity) {
       }
       return hits;
     }
+    const lower = text.toLowerCase();
     const needle = rule.needle;
     let pos = 0;
     while (pos <= lower.length - needle.length) {
@@ -1770,7 +1774,8 @@ function stripYamlComment(line) {
   return line;
 }
 
-function workflowTriggersOnPr(lines) {
+function workflowPrTriggerEvents(lines) {
+  const events = new Set();
   for (let i = 0; i < lines.length; i += 1) {
     const raw = stripYamlComment(lines[i]);
     if (!raw.trim()) continue;
@@ -1778,34 +1783,304 @@ function workflowTriggersOnPr(lines) {
     if (!onMatch) continue;
     const inline = onMatch[1].trim();
     if (inline) {
-      if (/\b(?:pull_request|pull_request_target|merge_group)\b/.test(inline)) return true;
+      for (const m of inline.matchAll(/\b(pull_request|pull_request_target|merge_group)\b/g)) {
+        events.add(m[1]);
+      }
       continue;
     }
     for (let j = i + 1; j < lines.length; j += 1) {
       const sub = stripYamlComment(lines[j]);
       if (!sub.trim()) continue;
       if (!/^\s+/.test(sub)) break;
-      if (/^\s+(?:-\s+)?(?:pull_request|pull_request_target|merge_group)\b/.test(sub)) {
-        return true;
-      }
+      const m = /^\s+(?:-\s+)?(pull_request|pull_request_target|merge_group)\b/.exec(sub);
+      if (m) events.add(m[1]);
     }
   }
-  return false;
+  return events;
 }
 
-function isFalseCondition(value) {
-  const normalized = value.trim().replace(/^["']|["']$/g, "").trim();
-  return /^(?:false|\$\{\{\s*false\s*\}\})$/i.test(normalized);
+function stripMatchingQuotes(value) {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
 }
 
-function workflowHasEnforcedNamingStep(lines, checkCommand) {
-  const matchesCommand = (cmdLine) => {
-    const trimmed = cmdLine.trim();
-    if (!trimmed || trimmed.startsWith("#")) return false;
-    if (/^(?:echo|printf)\b/.test(trimmed)) return false;
-    if (/\|\|\s*(?:true|:)(?=$|\s|;|#)/.test(trimmed)) return false;
-    if (/\bnaming-audit\b/.test(trimmed)) return true;
-    if (checkCommand && trimmed.includes(checkCommand)) return true;
+function unwrapGhExpression(value) {
+  let normalized = stripMatchingQuotes(value);
+  const expr = /^\$\{\{\s*([\s\S]*?)\s*\}\}$/.exec(normalized);
+  if (expr) normalized = expr[1].trim();
+  return normalized;
+}
+
+function intersectPrConditionEvents(value, allowedEvents) {
+  if (allowedEvents.size === 0) return new Set();
+  const expr = unwrapGhExpression(value);
+  if (!expr) return new Set();
+  if (/^(?:true|always\(\)|success\(\))$/i.test(expr)) return new Set(allowedEvents);
+  if (/^(?:!github\.event\.repository\.fork|github\.event\.repository\.fork\s*==\s*false)$/i.test(expr)) {
+    return new Set(allowedEvents);
+  }
+  if (/^github\.event_name\s*!=\s*['"](?:push|schedule|workflow_dispatch)['"]$/i.test(expr)) {
+    return new Set(allowedEvents);
+  }
+  if (!expr.includes("&&") && !/[()]/.test(expr)) {
+    const matched = new Set();
+    for (const branch of expr.split(/\s*\|\|\s*/)) {
+      const m = /^github\.event_name\s*==\s*['"](pull_request|pull_request_target|merge_group)['"]$/i.exec(
+        branch.trim(),
+      );
+      if (m) {
+        const ev = m[1].toLowerCase();
+        if (allowedEvents.has(ev)) matched.add(ev);
+      }
+    }
+    return matched;
+  }
+  return new Set();
+}
+
+function stripShellComment(line) {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (!inSingle && ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (!inDouble && ch === "'") {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (!inSingle && ch === '"') {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function joinShellLogicalLines(rawLines) {
+  const logical = [];
+  let buffer = "";
+  for (const rawLine of rawLines) {
+    const stripped = stripShellComment(rawLine).trim();
+    if (!stripped) {
+      if (buffer && !/(?:\\|\|\||&&|\|)$/.test(buffer)) {
+        logical.push(buffer);
+        buffer = "";
+      }
+      continue;
+    }
+    if (buffer) {
+      buffer = buffer.endsWith("\\")
+        ? `${buffer.slice(0, -1).trimEnd()} ${stripped}`
+        : `${buffer} ${stripped}`;
+    } else {
+      buffer = stripped;
+    }
+    if (!/(?:\\|\|\||&&|\|)$/.test(buffer)) {
+      logical.push(buffer);
+      buffer = "";
+    }
+  }
+  if (buffer) logical.push(buffer);
+  return logical;
+}
+
+function splitUnquotedShell(line, delimiters) {
+  const parts = [];
+  let current = "";
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (!inSingle && ch === "\\") {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+    if (!inDouble && ch === "'") {
+      inSingle = !inSingle;
+      current += ch;
+      continue;
+    }
+    if (!inSingle && ch === '"') {
+      inDouble = !inDouble;
+      current += ch;
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      const matched = delimiters.find((d) => line.startsWith(d, i));
+      if (matched) {
+        parts.push(current);
+        current = "";
+        i += matched.length - 1;
+        continue;
+      }
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
+function tokenizeShellCommand(cmd) {
+  const tokens = [];
+  let current = "";
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  let hasToken = false;
+
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      hasToken = true;
+      continue;
+    }
+    if (!inSingle && ch === "\\") {
+      escaped = true;
+      hasToken = true;
+      continue;
+    }
+    if (!inDouble && ch === "'") {
+      inSingle = !inSingle;
+      hasToken = true;
+      continue;
+    }
+    if (!inSingle && ch === '"') {
+      inDouble = !inDouble;
+      hasToken = true;
+      continue;
+    }
+    if (!inSingle && !inDouble && /\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(current);
+        current = "";
+        hasToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    hasToken = true;
+  }
+  if (hasToken) tokens.push(current);
+  return tokens;
+}
+
+function isBundledNamingAuditInvocation(tokens) {
+  let idx = 0;
+  while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx])) {
+    idx += 1;
+  }
+  if (idx >= tokens.length) return false;
+  const first = tokens[idx].replace(/\\/g, "/");
+  let argStart = -1;
+  if (/(?:^|\/)repo-maintain\.mjs$/i.test(first)) {
+    if (tokens[idx + 1] !== "naming-audit") return false;
+    argStart = idx + 2;
+  } else if (/(?:^|\/)(?:node|bun|deno)(?:\.exe)?$/i.test(first)) {
+    let scriptIdx = idx + 1;
+    while (scriptIdx < tokens.length && tokens[scriptIdx].startsWith("-")) {
+      scriptIdx += 1;
+    }
+    const script = (tokens[scriptIdx] || "").replace(/\\/g, "/");
+    if (!/(?:^|\/)repo-maintain\.mjs$/i.test(script)) return false;
+    if (tokens[scriptIdx + 1] !== "naming-audit") return false;
+    argStart = scriptIdx + 2;
+  } else {
+    return false;
+  }
+
+  let requireConfigEnabled = false;
+  let hasExplicitPolicy = false;
+  for (let i = argStart; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok === "--require-config") {
+      const next = tokens[i + 1];
+      if (next && !next.startsWith("-") && /^(?:true|false|1|0)$/i.test(next)) {
+        requireConfigEnabled = /^(?:true|1)$/i.test(next);
+        i += 1;
+      } else {
+        requireConfigEnabled = true;
+      }
+    } else if (tok.startsWith("--require-config=")) {
+      const val = tok.slice("--require-config=".length);
+      requireConfigEnabled = /^(?:true|1)$/i.test(val);
+    } else if (tok === "--policy" && tokens[i + 1] && !tokens[i + 1].startsWith("-")) {
+      hasExplicitPolicy = true;
+      i += 1;
+    } else if (tok.startsWith("--policy=") && tok.slice("--policy=".length).trim()) {
+      hasExplicitPolicy = true;
+    }
+  }
+  return requireConfigEnabled || hasExplicitPolicy;
+}
+
+function isConfiguredCheckCommandInvocation(tokens, checkTokens) {
+  if (!checkTokens || checkTokens.length === 0) return false;
+  let idx = 0;
+  while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx])) {
+    idx += 1;
+  }
+  if (tokens.length - idx < checkTokens.length) return false;
+  for (let i = 0; i < checkTokens.length; i += 1) {
+    if (tokens[idx + i] !== checkTokens[i]) return false;
+  }
+  return true;
+}
+
+function workflowHasEnforcedNamingStep(lines, checkCommand, prEvents) {
+  const checkTokens = checkCommand ? tokenizeShellCommand(checkCommand) : null;
+  const runBlockHasEnforcedCommand = (rawBlockLines) => {
+    for (const logicalLine of joinShellLogicalLines(rawBlockLines)) {
+      for (const stmt of splitUnquotedShell(logicalLine, [";"])) {
+        for (const segment of splitUnquotedShell(stmt, ["&&"])) {
+          const trimmed = segment.trim();
+          if (!trimmed) continue;
+          if (/^false(?:\s|$)/.test(trimmed)) break;
+          if (/^(?:if\b|!\s)/.test(trimmed)) continue;
+          const orParts = splitUnquotedShell(trimmed, ["||"]);
+          if (
+            orParts.length > 1 &&
+            orParts
+              .slice(1)
+              .some((fallback) => /^(?:true|:|echo\b|printf\b|exit\s+0\b)/.test(fallback.trim()))
+          ) {
+            continue;
+          }
+          const primary = orParts[0].trim();
+          if (!primary || /^(?:echo|printf)\b/.test(primary)) continue;
+          if (splitUnquotedShell(primary, ["|"]).length > 1) continue;
+          const tokens = tokenizeShellCommand(primary);
+          if (isBundledNamingAuditInvocation(tokens)) return true;
+          if (isConfiguredCheckCommandInvocation(tokens, checkTokens)) return true;
+        }
+      }
+    }
     return false;
   };
 
@@ -1813,25 +2088,27 @@ function workflowHasEnforcedNamingStep(lines, checkCommand) {
   let jobsIndent = -1;
   let jobIndent = -1;
   let currentJobDisabled = false;
+  let currentJobEvents = new Set(prEvents);
   let currentJobHasEnforcedStep = false;
   let inSteps = false;
   let stepsIndent = -1;
   let stepIndent = -1;
   let currentStepDisabled = false;
-  let currentStepCommands = [];
+  let currentStepRunBlocks = [];
 
   const flushStep = () => {
-    if (!currentStepDisabled && currentStepCommands.some(matchesCommand)) {
+    if (!currentStepDisabled && currentStepRunBlocks.some(runBlockHasEnforcedCommand)) {
       currentJobHasEnforcedStep = true;
     }
     currentStepDisabled = false;
-    currentStepCommands = [];
+    currentStepRunBlocks = [];
   };
 
   const flushJob = () => {
     flushStep();
     const passed = !currentJobDisabled && currentJobHasEnforcedStep;
     currentJobDisabled = false;
+    currentJobEvents = new Set(prEvents);
     currentJobHasEnforcedStep = false;
     inSteps = false;
     stepsIndent = -1;
@@ -1883,8 +2160,9 @@ function workflowHasEnforcedNamingStep(lines, checkCommand) {
         continue;
       }
       const jobIf = /^if\s*:\s*(.*)$/.exec(trimmed);
-      if (jobIf && isFalseCondition(jobIf[1])) {
-        currentJobDisabled = true;
+      if (jobIf) {
+        currentJobEvents = intersectPrConditionEvents(jobIf[1], currentJobEvents);
+        if (currentJobEvents.size === 0) currentJobDisabled = true;
         continue;
       }
       if (/^steps\s*:/.test(trimmed)) {
@@ -1906,8 +2184,10 @@ function workflowHasEnforcedNamingStep(lines, checkCommand) {
       continue;
     }
     const stepIf = /^(?:-\s+)?if\s*:\s*(.*)$/.exec(trimmed);
-    if (stepIf && isFalseCondition(stepIf[1])) {
-      currentStepDisabled = true;
+    if (stepIf) {
+      if (intersectPrConditionEvents(stepIf[1], currentJobEvents).size === 0) {
+        currentStepDisabled = true;
+      }
       continue;
     }
 
@@ -1916,16 +2196,18 @@ function workflowHasEnforcedNamingStep(lines, checkCommand) {
     const runValue = runMatch[1].trim();
     if (/^[|>][+-]?\d*$/.test(runValue)) {
       const runKeyIndent = indent + (trimmed.startsWith("- ") ? 2 : 0);
+      const blockLines = [];
       for (let j = i + 1; j < lines.length; j += 1) {
         const blockLine = lines[j];
         if (!blockLine.trim()) continue;
         const blockIndent = blockLine.length - blockLine.trimStart().length;
         if (blockIndent <= runKeyIndent) break;
-        currentStepCommands.push(blockLine.trim());
+        blockLines.push(blockLine.trim());
         i = j;
       }
+      currentStepRunBlocks.push(runValue.startsWith(">") ? [blockLines.join(" ")] : blockLines);
     } else if (runValue) {
-      currentStepCommands.push(runValue.replace(/^["']|["']$/g, ""));
+      currentStepRunBlocks.push([stripMatchingQuotes(runValue)]);
     }
   }
 
@@ -1944,7 +2226,8 @@ export function detectNamingCiGate(cwd, checkCommand = null) {
   for (const entry of entries) {
     if (!entry.isFile() || !/\.(?:ya?ml)$/i.test(entry.name)) continue;
     const lines = readFileSync(join(workflowsDir, entry.name), "utf8").split(/\r?\n/);
-    if (workflowTriggersOnPr(lines) && workflowHasEnforcedNamingStep(lines, checkCommand)) {
+    const prEvents = workflowPrTriggerEvents(lines);
+    if (prEvents.size > 0 && workflowHasEnforcedNamingStep(lines, checkCommand, prEvents)) {
       return true;
     }
   }
@@ -2310,7 +2593,8 @@ export function runNamingAudit({
             break;
           }
         }
-        const key = `${dirPart}${rule.caseInsensitive ? stem.toLowerCase() : stem}`;
+        const rawKey = `${dirPart}${stem}`;
+        const key = rule.caseInsensitive ? rawKey.toLowerCase() : rawKey;
         stemsByDir.get(dir).add(key);
         allStems.add(key);
       }

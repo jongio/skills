@@ -1324,10 +1324,44 @@ test("naming-audit unwraps wrapped standalone config, enforces regex wholeWord, 
       "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n    if: false\n",
       "on: pull_request\njobs:\n  lint:\n    steps:\n      - if: ${{ false }}\n        run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
       "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: echo naming-audit\n",
+      "on: [push, pull_request]\njobs:\n  lint:\n    if: github.event_name == 'push'\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: [push, pull_request]\njobs:\n  lint:\n    steps:\n      - if: github.event_name == 'push'\n        run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/report.mjs --output naming-audit.json\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: |\n          node --version # naming-audit\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config=false\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: |\n          node scripts/repo-maintain.mjs naming-audit --require-config ||\n            true\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: >\n          node scripts/repo-maintain.mjs naming-audit --require-config\n          || true\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: false && node scripts/repo-maintain.mjs naming-audit --require-config\n",
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config | true\n",
+      "on: pull_request\njobs:\n  lint:\n    if: github.event_name == 'merge_group'\n    steps:\n      - run: node scripts/repo-maintain.mjs naming-audit --require-config\n",
     ]) {
       writeFileSync(wfPath, nonGateYaml, "utf8");
       assert.equal(detectNamingCiGate(tempRoot), false, `should reject non-gate workflow:\n${nonGateYaml}`);
     }
+
+    // PR-scoped condition, explicit --policy, and configured checkCommand are accepted
+    writeFileSync(
+      wfPath,
+      [
+        "on: [push, pull_request]",
+        "jobs:",
+        "  lint:",
+        "    if: github.event_name == 'pull_request'",
+        "    steps:",
+        "      - run: node scripts/repo-maintain.mjs naming-audit --policy .github/naming-hygiene.json",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    assert.equal(detectNamingCiGate(tempRoot), true);
+
+    writeFileSync(
+      wfPath,
+      "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: node scripts/check-naming.mjs\n",
+      "utf8",
+    );
+    assert.equal(detectNamingCiGate(tempRoot, "node scripts/check-naming.mjs"), true);
+    assert.equal(detectNamingCiGate(tempRoot, "node scripts/other.mjs"), false);
 
     // Real block-style pull_request workflow with multi-line run step returns true
     writeFileSync(
@@ -1479,6 +1513,55 @@ test("naming-audit unwraps wrapped standalone config, enforces regex wholeWord, 
       assert.match(timeoutRes.error, /timed out/);
     } finally {
       rmSync(timeoutRoot, { recursive: true, force: true });
+    }
+
+    // Adjacent fixed-width regex repetitions, Unicode case-insensitive literals, and nested parity directory casing
+    const extraRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "repo-maintain-review-fixes-")));
+    try {
+      mkdirSync(join(extraRoot, ".github"), { recursive: true });
+      mkdirSync(join(extraRoot, "ios", "Auth"), { recursive: true });
+      mkdirSync(join(extraRoot, "android", "auth"), { recursive: true });
+      writeFileSync(
+        join(extraRoot, ".github", "naming-hygiene.json"),
+        JSON.stringify({
+          bannedTerms: [
+            { id: "fixed-width-re", pattern: "OLD_[A-Z]{2}[0-9]{4}", regex: true },
+            { id: "greek-lit", pattern: "\u03bf\u03c3" },
+          ],
+          parityRules: [
+            {
+              id: "nested-case-parity",
+              directories: ["ios", "android"],
+              stripExtensions: true,
+              caseInsensitive: true,
+            },
+          ],
+        }),
+        "utf8",
+      );
+      writeFileSync(join(extraRoot, "codes.txt"), "const code = 'OLD_AB1234';\n", "utf8");
+      writeFileSync(join(extraRoot, "greek.txt"), "\u039f\u03a3\n", "utf8");
+      writeFileSync(join(extraRoot, "ios", "Auth", "Login.swift"), "// ok\n", "utf8");
+      writeFileSync(join(extraRoot, "android", "auth", "Login.kt"), "// ok\n", "utf8");
+
+      const extraRes = runNamingAudit({ cwd: extraRoot, requireConfig: true });
+      assert.equal(extraRes.ok, false);
+      assert.equal(extraRes.error, undefined);
+      assert.ok(
+        extraRes.findings.some((f) => f.file === "codes.txt" && f.ruleId === "fixed-width-re"),
+        "adjacent fixed-width regex repetitions must be allowed and matched",
+      );
+      assert.ok(
+        extraRes.findings.some((f) => f.file === "greek.txt" && f.ruleId === "greek-lit"),
+        "non-ASCII case-insensitive literal must match regardless of surrounding text",
+      );
+      assert.equal(
+        extraRes.findings.filter((f) => f.category === "parityRules").length,
+        0,
+        "caseInsensitive parity rules must normalize nested directory casing",
+      );
+    } finally {
+      rmSync(extraRoot, { recursive: true, force: true });
     }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
