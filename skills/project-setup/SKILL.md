@@ -273,14 +273,14 @@ across Copilot App, CLI, and Codex; idempotent on re-run.
        repo backlogs or triaged issues when `project_queue` runs low.
      - **Assertive auto-archiving (strict 3-part gate):** Call `archive_session`
        **only** after `get_session` confirms the child is `idle` (never archive
-       a `busy` child on an interim `handoff`) and (1) changes are merged to
-       `<default>` (clean `git status`, `git rev-list --count
-       origin/<default>..HEAD == 0`, `git merge-base --is-ancestor`, or a
-       merged PR matching the child's exact `HEAD` OID, or zero-edit
-       read-only), (2) zero open work/findings remain, and (3) zero open
-       questions or automations exist. Without `archive_session`, remove merged
-       ephemeral worktrees, run `git worktree prune`, and delete merged local
-       branches. **Do not auto-archive read-only audit, review, planning, or
+       a `busy` child on an interim `handoff`) and (1) clean `git status` plus
+       either (`git rev-list --count origin/<default>..HEAD == 0` and
+       `git merge-base --is-ancestor`), a merged PR matching the child's exact
+       `HEAD` OID, or zero-edit read-only, (2) zero open work/findings remain,
+       and (3) zero open questions or automations exist. Without
+       `archive_session`, remove verified merged worktrees, run
+       `git worktree prune`, and delete merged local branches. **Do not
+       auto-archive read-only audit, review, planning, or
        research chats that returned actionable findings, recommendations, or
        options:** summarize, call `ask_user`, and keep open until dispositioned.
        Stop worktree-local background build daemons before handoff/archiving.
