@@ -1059,8 +1059,18 @@ export function buildProjectOverview({
     settings,
   });
 
-  // 6. Active release tracks & child session mapping
-  const releaseTracks = buildReleaseTracks({ queueItems, sessions, repos, ownerQueueVerified });
+  // 6. Active release tracks & child session mapping (using reconciled PR observations so release tracks match repo cards)
+  const reconciledPrByUrl = new Map();
+  for (const repoMap of reconciledPrsByRepo.values()) {
+    for (const [url, pr] of repoMap.entries()) {
+      reconciledPrByUrl.set(url, pr);
+    }
+  }
+  const sessionsWithReconciledPrs = sessions.map((s) => ({
+    ...s,
+    prs: (s.prs || []).map((pr) => (pr?.url && reconciledPrByUrl.has(pr.url) ? reconciledPrByUrl.get(pr.url) : pr)),
+  }));
+  const releaseTracks = buildReleaseTracks({ queueItems, sessions: sessionsWithReconciledPrs, repos, ownerQueueVerified });
 
   // 7. Velocity (30d daily buckets from real done timestamps & scoped fetched runs)
   const scopedRepoSlugs = new Set(repos.map((r) => r.repo).filter(Boolean));
