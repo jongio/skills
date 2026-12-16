@@ -148,7 +148,7 @@ test("workflow covers done straggler archiving, post-disposition audits, release
     "Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation sessions) instead of excluding `done` rows from sweep checks",
     "verify the 3-part archive gate",
     "Never mark an audit or planning row `done` while actionable findings still await user disposition via `ask_user`",
-    "once all actionable findings are dispositioned and the 3-part archive gate passes (`idle`, clean `git status`, zero unmerged commits, zero pending inputs/automations), mark the row `done` (or `cancelled`) and trigger immediate `archive_session` (and enforce during `manager_sweep`)",
+    "once all actionable findings are dispositioned and the 3-part archive gate passes (`idle`, clean `git status`, zero unmerged commits, zero open work/undispositioned findings, zero pending inputs/automations), mark the row `done` (or `cancelled`) and trigger immediate `archive_session` (and enforce during `manager_sweep`)",
     "flag stale `queued` items requiring manual/human action (such as physical-device checks) in `manager_sweep` so they do not sit silently unlaunched",
   ]) {
     assert.ok(normalized.includes(phrase), `missing queue lifecycle contract: ${phrase}`);

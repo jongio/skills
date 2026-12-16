@@ -183,4 +183,4 @@ stimuli:
       - type: tool-calls
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"

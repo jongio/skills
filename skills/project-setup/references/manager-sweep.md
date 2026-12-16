@@ -40,9 +40,9 @@ clean no-op sweeps when all four checks find nothing actionable.
 
 - First inspect open audit/planning sessions whose actionable findings have all
   been dispositioned; only after the full 3-part archive gate passes (`idle`,
-  clean `git status`, zero unmerged commits, and zero pending
-  inputs/automations), mark the row `done` (or `cancelled` if declined) so it
-  enters straggler cleanup below.
+  clean `git status`, zero unmerged commits, zero open work/undispositioned
+  findings, and zero pending inputs/automations), mark the row `done` (or
+  `cancelled` if declined) so it enters straggler cleanup below.
 - Inspect all unarchived coordinated children from `list_sessions_and_chats`
   and `get_sessions_status` whose `project_queue` row is `done` or `cancelled`,
   excluding scheduled automation sessions (such as `manager_sweep` or
@@ -50,15 +50,17 @@ clean no-op sweeps when all four checks find nothing actionable.
 - Keep the unhanded-off-commit check scoped to `in_progress` worktrees, and
   run this separate straggler reconciliation pass so `done` and `cancelled`
   rows are never excluded from archive cleanup.
-- Before archiving each straggler, let `<base>` be `origin/<default>` when an
-  `origin` remote exists (or local `<default>` in local-only repos) and verify
-  the 3-part archive gate:
+- Before archiving each straggler (even when already marked `done` or
+  `cancelled`), let `<base>` be `origin/<default>` when an `origin` remote
+  exists (or local `<default>` in local-only repos) and verify the 3-part
+  archive gate:
   1. `get_session` confirms `idle` (never archive a `busy` child).
   2. Clean `git status` plus either (`git rev-list --count <base>..HEAD == 0`
      and `git merge-base --is-ancestor`), a merged PR matching the child's
      exact `HEAD` OID, or a zero-edit dispositioned audit/planning session with
      `git rev-list --count <base>..HEAD == 0`.
-  3. Zero pending inputs/questions and zero attached automations.
+  3. Zero open work or undispositioned findings remain, and zero pending
+     inputs/questions or attached automations exist.
 - Call `archive_session` immediately once all three checks pass (or remove
   verified merged worktrees, run `git worktree prune`, and delete merged local
   branches when `archive_session` is unavailable).
@@ -67,9 +69,10 @@ clean no-op sweeps when all four checks find nothing actionable.
   disposition via `ask_user` (including partial dispositions). Once all
   actionable findings are dispositioned (follow-ups queued in `project_queue`,
   implemented, or declined) and the full 3-part archive gate passes (`idle`,
-  clean `git status`, zero unmerged commits, zero pending inputs/automations),
-  mark the row `done` (or `cancelled` if declined) and call `archive_session`
-  immediately, enforcing cleanup on the next `manager_sweep`.
+  clean `git status`, zero unmerged commits, zero open work/undispositioned
+  findings, zero pending inputs/automations), mark the row `done` (or
+  `cancelled` if declined) and call `archive_session` immediately, enforcing
+  cleanup on the next `manager_sweep`.
 
 ## 4. Stale Manual-Only `queued` Items
 

@@ -164,14 +164,15 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        instead of excluding `done` rows from sweep checks, verify the 3-part
        archive gate (`idle`, clean `git status` + `origin/<default>..HEAD == 0`
        or local `<default>..HEAD == 0` / merged exact-HEAD PR / zero-edit
-       dispositioned audit with zero unmerged commits, zero pending
-       inputs/automations), and call `archive_session` immediately. Never mark
-       an audit or planning row `done` while actionable findings still await
-       user disposition via `ask_user`; once all actionable findings are
-       dispositioned and the 3-part archive gate passes (`idle`, clean
-       `git status`, zero unmerged commits, zero pending inputs/automations),
-       mark the row `done` (or `cancelled`) and trigger immediate
-       `archive_session` (and enforce during `manager_sweep`).
+       dispositioned audit with zero unmerged commits, zero open work or
+       undispositioned findings, zero pending inputs/automations), and call
+       `archive_session` immediately. Never mark an audit or planning row
+       `done` while actionable findings still await user disposition via
+       `ask_user`; once all actionable findings are dispositioned and the
+       3-part archive gate passes (`idle`, clean `git status`, zero unmerged
+       commits, zero open work/undispositioned findings, zero pending
+       inputs/automations), mark the row `done` (or `cancelled`) and trigger
+       immediate `archive_session` (and enforce during `manager_sweep`).
      - Keep the single-writer merge pipeline moving across `ready_to_merge`
        branches (auto-draining release-held branches once the linked
        release-cut item reaches terminal `done`/`cancelled` and any
