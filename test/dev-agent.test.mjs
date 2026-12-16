@@ -55,6 +55,8 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.ok(keys.description.length >= 60 && keys.description.length <= 500);
   assert.ok(source.length <= 3500, `charter is ${source.length} chars; keep it lightweight (<= 3500)`);
   assert.match(source, /Check available skills first/i);
+  assert.match(source, /mandatory before code edits for any multi-file/i);
+  assert.match(source, /investigate\/audit and implement/i);
   assert.match(source, /Do not over-trigger/i);
   assert.match(source, /Never skip approval gates or exit with unanswered questions/i);
   assert.match(source, /Keep diffs simple and proportional/i);
