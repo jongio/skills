@@ -120,10 +120,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        audits) so quality gates still run consistently.
      - In Codex/other hosts without `create_session`: resolve each item's
        `target_repo` checkout from `project_config.repos_json` (or `code_root`)
-       and use isolated `git worktree` checkouts under `worktree_root`; spawn
-       parallel worktree subagents only when 2+ disjoint items run concurrently,
-       and execute serialized single-slot items directly in their isolated
-       worktree without wrapper subagent ping-pong.
+       and target isolated `git worktree` checkouts under `worktree_root`;
+       dispatch parallel worktree subagents only when 2+ disjoint items run
+       concurrently, and after `queue` finishes intake, hand off serialized
+       single-slot items directly to `go` in their isolated worktree without
+       wrapper subagent ping-pong.
      - Include confirmed `delivery_mode` (explicitly `--delivery=local-main`
        when selected), `local_push_policy`, `issue_tracking` and any linked
        `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, and any

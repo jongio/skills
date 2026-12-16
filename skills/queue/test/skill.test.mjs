@@ -36,7 +36,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "repos_json",
     "code_root",
     "worktree_root",
-    "execute serialized single-slot items directly in their isolated worktree",
+    "after `queue` finishes intake, hand off serialized single-slot items directly to `go` in their isolated worktree",
     "issue_tracking",
     "issue_ref",
     "pr_copilot_review",
