@@ -1,0 +1,379 @@
+export const STATUS_RANK = Object.freeze({
+  blocked: 0,
+  ready_to_merge: 1,
+  in_progress: 2,
+  queued: 3,
+  unknown: 4,
+  done: 5,
+  cancelled: 6,
+});
+
+const RELEASE_STATUS_RANK = Object.freeze({
+  blocked: 0,
+  in_progress: 1,
+  ready_to_ship: 2,
+  queue_done: 3,
+  draft: 4,
+  unknown: 5,
+  shipped: 6,
+  cancelled: 7,
+});
+
+const BUILD_TOKEN_RE = /\bbuild[\s#_-]*(\d+(?:\.\d+)*)\b/i;
+const RELEASE_TOKEN_RE = /\brelease[\s/#_-]*v?(\d+(?:\.\d+){1,2}(?:-[0-9A-Za-z.-]+)?)\b/i;
+const PRERELEASE_TOKEN_RE = /\b(v?\d+\.\d+(?:\.\d+)?-(?:rc|beta|alpha)[.\d-]*)\b/i;
+const STRICT_SEMVER_RE = /\bv?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/i;
+
+export function extractReleaseIdentity(rawText, { allowBareSemver = false } = {}) {
+  const input = typeof rawText === "string" ? rawText.trim() : "";
+  if (!input) return null;
+
+  const buildMatch = BUILD_TOKEN_RE.exec(input);
+  if (buildMatch) {
+    const num = buildMatch[1];
+    return { key: `build:${num.toLowerCase()}`, label: `Build ${num}`, sortNum: Number(num.split(".")[0]) || 0 };
+  }
+
+  const releaseMatch = RELEASE_TOKEN_RE.exec(input);
+  if (releaseMatch) {
+    const ver = releaseMatch[1];
+    return { key: `release:${ver.toLowerCase()}`, label: `Release ${ver}`, sortNum: 0 };
+  }
+
+  const preMatch = PRERELEASE_TOKEN_RE.exec(input);
+  if (preMatch) {
+    const ver = preMatch[1];
+    const clean = ver.startsWith("v") || ver.startsWith("V") ? ver : `v${ver}`;
+    return { key: `release:${clean.toLowerCase().replace(/^v/, "")}`, label: clean, sortNum: 0 };
+  }
+
+  if (allowBareSemver) {
+    const semverMatch = STRICT_SEMVER_RE.exec(input);
+    if (semverMatch) {
+      const ver = semverMatch[1];
+      return { key: `release:${ver.toLowerCase()}`, label: `v${ver}`, sortNum: 0 };
+    }
+  }
+
+  return null;
+}
+
+export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQueueVerified = true } = {}) {
+  const tracks = new Map();
+  const queueById = new Map(queueItems.map((q) => [q.id, q]));
+
+  const ensureTrack = (key, label, sortNum = 0, { coordinated = false } = {}) => {
+    let track = tracks.get(key);
+    if (!track) {
+      track = {
+        id: key,
+        label,
+        sortNum: sortNum || 0,
+        coordinated,
+        sources: new Set(),
+        queueItems: new Map(),
+        sessions: new Map(),
+        repos: new Set(),
+        githubReleases: new Map(),
+      };
+      tracks.set(key, track);
+    }
+    return track;
+  };
+
+  // 1. Discover queue release tracks partitioned by repo unless explicitly linked via depends_on
+  const queueTracksByRepoToken = new Map();
+  const trackByQueueItemId = new Map();
+
+  const mergeTracks = (target, source) => {
+    if (!source || target === source) return;
+    for (const s of source.sources) target.sources.add(s);
+    for (const [qId, qVal] of source.queueItems.entries()) {
+      const existing = target.queueItems.get(qId);
+      if (!existing || (existing.viaDependency && !qVal.viaDependency)) {
+        target.queueItems.set(qId, qVal);
+      }
+      trackByQueueItemId.set(qId, target);
+    }
+    for (const [sId, sVal] of source.sessions.entries()) {
+      if (!target.sessions.has(sId)) target.sessions.set(sId, sVal);
+    }
+    for (const r of source.repos) target.repos.add(r);
+    for (const [rKey, rel] of source.githubReleases.entries()) {
+      if (!target.githubReleases.has(rKey)) target.githubReleases.set(rKey, rel);
+    }
+    for (const [aliasKey, mapped] of queueTracksByRepoToken.entries()) {
+      if (mapped === source) queueTracksByRepoToken.set(aliasKey, target);
+    }
+    tracks.delete(source.id);
+  };
+
+  for (const item of queueItems) {
+    const isReleaseKind = item.kind === "release";
+    const ident =
+      extractReleaseIdentity(item.title, { allowBareSemver: isReleaseKind }) ||
+      extractReleaseIdentity(item.description, { allowBareSemver: false }) ||
+      (isReleaseKind ? { key: `queue:${item.id}`, label: item.title, sortNum: 0 } : null);
+    if (!ident) continue;
+
+    // Collect ALL existing tracks connected via explicit depends_on edges (in either direction) for the same token.
+    const connected = new Set();
+    for (const depId of item.dependsOn || []) {
+      const linked = trackByQueueItemId.get(depId);
+      if (linked && linked.tokenKey === ident.key) connected.add(linked);
+    }
+    for (const other of queueItems) {
+      if ((other.dependsOn || []).includes(item.id)) {
+        const linked = trackByQueueItemId.get(other.id);
+        if (linked && linked.tokenKey === ident.key) connected.add(linked);
+      }
+    }
+
+    const repoTokenKey = `${item.targetRepo || "workspace"}::${ident.key}`;
+    const existingByRepo = queueTracksByRepoToken.get(repoTokenKey);
+    if (existingByRepo) connected.add(existingByRepo);
+
+    let track = null;
+    for (const candidate of connected) {
+      if (!track) track = candidate;
+      else mergeTracks(track, candidate);
+    }
+    if (!track) {
+      track = ensureTrack(repoTokenKey, ident.label, ident.sortNum, { coordinated: true });
+      track.tokenKey = ident.key;
+    }
+    // Always register this repo/token alias so sessions and GitHub releases in joined secondary repos attach to this track.
+    queueTracksByRepoToken.set(repoTokenKey, track);
+
+    track.sources.add("queue");
+    track.queueItems.set(item.id, { ...item, viaDependency: false });
+    trackByQueueItemId.set(item.id, track);
+    if (item.targetRepo) track.repos.add(item.targetRepo);
+
+    // Traverse the transitive depends_on closure with a visited set so indirect blockers enter the release track.
+    const depQueue = [...(item.dependsOn || [])];
+    const visitedDeps = new Set([item.id]);
+    while (depQueue.length > 0) {
+      const depId = depQueue.shift();
+      if (!depId || visitedDeps.has(depId)) continue;
+      visitedDeps.add(depId);
+      const dep = queueById.get(depId);
+      if (!dep) continue;
+      if (!track.queueItems.has(dep.id)) {
+        track.queueItems.set(dep.id, { ...dep, viaDependency: true });
+        trackByQueueItemId.set(dep.id, track);
+        if (dep.targetRepo) track.repos.add(dep.targetRepo);
+      }
+      for (const nextDep of dep.dependsOn || []) {
+        if (!visitedDeps.has(nextDep)) depQueue.push(nextDep);
+      }
+    }
+  }
+
+  // 2. Map scoped child sessions via direct queue ownership OR repo-scoped title/branch/PR release tokens
+  const sessionsById = new Map(sessions.map((s) => [s.id, s]));
+  const addSessionToTrack = (track, session, matchReason) => {
+    if (!session) return;
+    if (session.repo) track.repos.add(session.repo);
+    const existing = track.sessions.get(session.id);
+    if (existing && existing.matchReason === "queue_owner") return;
+    const prs = Array.isArray(session.prs) ? session.prs : [];
+    track.sessions.set(session.id, {
+      id: session.id,
+      title: session.title,
+      repo: session.repo || null,
+      branch: session.branch || "",
+      activity: session.activity || "idle",
+      awaitingOperator: Boolean(session.awaitingOperator),
+      operatorAttentionMessage: session.operatorAttentionMessage || null,
+      taskProgress: session.taskProgress || { done: 0, total: 0, percent: null, truncated: false },
+      prs: prs.map((pr) => ({
+        url: pr.url,
+        reference: pr.reference,
+        state: pr.state,
+        ciStatus: pr.ciStatus || "unknown",
+      })),
+      matchReason,
+      deepLink: session.deepLink || null,
+    });
+  };
+
+  for (const track of tracks.values()) {
+    for (const qItem of track.queueItems.values()) {
+      if (qItem.ownerSessionId && sessionsById.has(qItem.ownerSessionId)) {
+        addSessionToTrack(track, sessionsById.get(qItem.ownerSessionId), "queue_owner");
+      }
+    }
+  }
+
+  for (const session of sessions) {
+    const branchIsRelease = /^release\//i.test(session.branch || "");
+    const titleIsRelease = /\b(release|build)\b/i.test(session.title || "");
+    const ident =
+      extractReleaseIdentity(session.title, { allowBareSemver: titleIsRelease }) ||
+      extractReleaseIdentity(session.branch, { allowBareSemver: branchIsRelease }) ||
+      (session.prs || [])
+        .map((pr) => extractReleaseIdentity(pr?.title || "", { allowBareSemver: false }))
+        .find(Boolean) ||
+      null;
+    if (!ident) continue;
+
+    const scopedKey = `${session.repo || "workspace"}::${ident.key}`;
+    const track = queueTracksByRepoToken.get(scopedKey) || ensureTrack(scopedKey, ident.label, ident.sortNum, { coordinated: false });
+    track.tokenKey ||= ident.key;
+    track.sources.add("session");
+    addSessionToTrack(track, session, "session_ref");
+  }
+
+  // 3. Match or surface GitHub draft / prerelease releases (strictly repo-scoped)
+  for (const repoEntry of repos) {
+    const repoKey = repoEntry?.repo || repoEntry?.key || "workspace";
+    for (const rel of repoEntry?.releases?.items || []) {
+      const ident =
+        extractReleaseIdentity(rel.name, { allowBareSemver: true }) ||
+        extractReleaseIdentity(rel.tagName, { allowBareSemver: true });
+      const scopedMatch = ident
+        ? queueTracksByRepoToken.get(`${repoKey}::${ident.key}`) || tracks.get(`${repoKey}::${ident.key}`) || null
+        : null;
+
+      if (scopedMatch) {
+        scopedMatch.sources.add("github_release");
+        if (repoEntry.repo) scopedMatch.repos.add(repoEntry.repo);
+        if (!scopedMatch.githubReleases.has(repoKey)) {
+          scopedMatch.githubReleases.set(repoKey, { ...rel, repo: repoEntry.repo });
+        }
+      } else if (rel.isDraft || rel.isPrerelease) {
+        const key = `${repoKey}::gh-release:${rel.tagName}`;
+        const track = ensureTrack(key, rel.name || rel.tagName, 0, { coordinated: false });
+        track.sources.add("github_release");
+        if (repoEntry.repo) track.repos.add(repoEntry.repo);
+        if (!track.githubReleases.has(repoKey)) {
+          track.githubReleases.set(repoKey, { ...rel, repo: repoEntry.repo });
+        }
+      }
+    }
+  }
+
+  // 4. Finalize status, progress, and sorting (never overstate "Shipped" or "Ready to ship" without complete verified evidence!)
+  return [...tracks.values()]
+    .map((track) => {
+      const allQ = [...track.queueItems.values()].sort(
+        (a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9) || a.id.localeCompare(b.id),
+      );
+      const activeQ = allQ.filter((q) => q.status !== "cancelled");
+      const childSessions = [...track.sessions.values()].sort((a, b) => {
+        const score = (s) => (s.awaitingOperator ? 0 : s.activity === "busy" ? 1 : s.activity === "waiting" ? 2 : 3);
+        return score(a) - score(b) || a.title.localeCompare(b.title);
+      });
+
+      const trackReleases = [...track.githubReleases.values()];
+      const primaryGithubRelease =
+        trackReleases.find((r) => r.isDraft) ||
+        trackReleases.find((r) => r.isPrerelease) ||
+        trackReleases[0] ||
+        null;
+      const anyDraftGh = trackReleases.some((r) => r.isDraft);
+      const allParticipatingReposPublished = Boolean(
+        trackReleases.length > 0 &&
+          (track.repos.size === 0 || [...track.repos].every((r) => track.githubReleases.has(r))) &&
+          trackReleases.every((r) => !r.isDraft && !r.isPrerelease),
+      );
+
+      const queueBacked = allQ.length > 0;
+      const anyUnknownQueueStatus = activeQ.some((q) => q.status === "unknown");
+      const anyMissingPrereq = activeQ.some((q) => (q.dependsOn || []).some((depId) => !queueById.has(depId)));
+      const queueEvidenceTrusted = !queueBacked || (ownerQueueVerified && !anyUnknownQueueStatus && !anyMissingPrereq);
+
+      const anyBlockedQueue = activeQ.some((q) => q.status === "blocked");
+      const anyWaitingSession = childSessions.some((s) => s.awaitingOperator);
+      const anyFailingCi = childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN" && pr.ciStatus === "failed"));
+      const anyUnverifiedOpenPr = childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN" && pr.ciStatus !== "passed"));
+      const anyBusySession = childSessions.some((s) => s.activity === "busy");
+      const anyIncompleteSession = childSessions.some(
+        (s) => s.taskProgress.truncated || (s.taskProgress.total > 0 && s.taskProgress.done < s.taskProgress.total),
+      );
+      const anyCompleteSessionTasks = childSessions.some(
+        (s) => !s.taskProgress.truncated && s.taskProgress.total > 0 && s.taskProgress.done === s.taskProgress.total,
+      );
+      const anyInProgressQueue = activeQ.some((q) => q.status === "in_progress" || q.status === "queued");
+      const anyReadyQueue = activeQ.some((q) => q.status === "ready_to_merge");
+      const allDoneQueue = activeQ.length > 0 && activeQ.every((q) => q.status === "done");
+      const allCancelledQueue = allQ.length > 0 && activeQ.length === 0 && childSessions.length === 0;
+
+      let status = "unknown";
+      if (!queueEvidenceTrusted) {
+        status = anyBlockedQueue || anyWaitingSession || anyFailingCi
+          ? "blocked"
+          : anyInProgressQueue || anyBusySession || anyIncompleteSession || anyUnverifiedOpenPr
+            ? "in_progress"
+            : "unknown";
+      } else if (allCancelledQueue) {
+        status = "cancelled";
+      } else if (anyBlockedQueue || anyWaitingSession || anyFailingCi) {
+        status = "blocked";
+      } else if (allParticipatingReposPublished && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession && !anyUnverifiedOpenPr) {
+        status = "shipped";
+      } else if (anyInProgressQueue || anyBusySession || anyIncompleteSession || anyUnverifiedOpenPr) {
+        status = "in_progress";
+      } else if (anyReadyQueue) {
+        status = "ready_to_ship";
+      } else if (allDoneQueue || anyCompleteSessionTasks) {
+        // Tasks are done, but no published GitHub release or ready_to_merge queue state has been verified.
+        status = "queue_done";
+      } else if (anyDraftGh) {
+        status = "draft";
+      }
+
+      let progress;
+      if (activeQ.length > 0) {
+        const done = activeQ.filter((q) => q.status === "done").length;
+        progress = {
+          done,
+          total: activeQ.length,
+          percent: ownerQueueVerified ? Math.floor((done * 100) / activeQ.length) : null,
+          unit: "queue_items",
+        };
+      } else if (childSessions.length > 0) {
+        const done = childSessions.reduce((sum, s) => sum + (s.taskProgress.done || 0), 0);
+        const total = childSessions.reduce((sum, s) => sum + (s.taskProgress.total || 0), 0);
+        const truncated = childSessions.some((s) => s.taskProgress.truncated);
+        progress = {
+          done,
+          total,
+          percent: !truncated && total > 0 ? Math.floor((done * 100) / total) : null,
+          unit: "session_tasks",
+        };
+      } else {
+        progress = { done: 0, total: 0, percent: null, unit: "none" };
+      }
+
+      return {
+        id: track.id,
+        label: track.label,
+        sortNum: track.sortNum,
+        status,
+        sources: [...track.sources],
+        repos: [...track.repos],
+        progress,
+        githubRelease: primaryGithubRelease,
+        queueItems: allQ.map((q) => ({
+          id: q.id,
+          title: q.title,
+          priority: q.priority,
+          status: q.status,
+          targetRepo: q.targetRepo,
+          ownerSessionId: q.ownerSessionId,
+          issueRef: q.issueRef,
+          issueUrl: q.issueUrl,
+          viaDependency: Boolean(q.viaDependency),
+        })),
+        sessions: childSessions.map((s) => ({ ...s, prs: s.prs.slice(0, 3) })),
+      };
+    })
+    .sort((a, b) => {
+      const sr = (RELEASE_STATUS_RANK[a.status] ?? 9) - (RELEASE_STATUS_RANK[b.status] ?? 9);
+      if (sr !== 0) return sr;
+      if (b.sortNum !== a.sortNum) return b.sortNum - a.sortNum;
+      return a.label.localeCompare(b.label);
+    });
+}

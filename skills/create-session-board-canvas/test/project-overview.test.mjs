@@ -12,9 +12,14 @@ import { createFleetService } from "../runtime/fleet-service.mjs";
 import { classifyRunOutcome, createGithubBuildsClient } from "../runtime/github-builds.mjs";
 import {
   buildProjectOverview,
+  buildReleaseTracks as reExportedBuildReleaseTracks,
   extractReleaseIdentity,
   resolveScopedRepoTargets,
 } from "../runtime/project-overview.mjs";
+import {
+  buildReleaseTracks,
+  extractReleaseIdentity as directExtractReleaseIdentity,
+} from "../runtime/release-tracks.mjs";
 import {
   readProjectConfigFromDb,
   readProjectOwnerDb,
@@ -110,6 +115,8 @@ test("project-source allowlists safe project_config keys, omits unknown/secret k
       { key: "merge_policy", value: "ask" },
       { key: "local_push_policy", value: "auto-push" },
       { key: "release_freeze", value: "auto" },
+      { key: "release_orchestration", value: "auto" },
+      { key: "active_release_scope", value: "Build 12 (example-org/core-app)" },
       { key: "issue_tracking", value: "auto" },
       { key: "pr_copilot_review", value: "auto" },
       { key: "pr_reviewers_json", value: JSON.stringify(["octocat", "example-org/core"]) },
@@ -169,6 +176,8 @@ test("project-source allowlists safe project_config keys, omits unknown/secret k
   assert.equal(result.config.hasTable, true);
   assert.equal(result.config.omittedKeyCount, 2); // custom_api_token + code_root
   assert.equal(result.config.settings.deliveryMode, "pr");
+  assert.equal(result.config.settings.releaseOrchestration, "auto");
+  assert.equal(result.config.settings.activeReleaseScope, "Build 12 (example-org/core-app)");
   assert.equal(result.config.settings.maxParallelWorkers, "4");
   assert.deepEqual(result.config.settings.prReviewers, ["octocat", "example-org/core"]);
   assert.deepEqual(result.config.settings.issueTrackingRepos, { "example-org/core-app": "auto" });
@@ -1063,7 +1072,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
           }],
           cadences: [{ id: "a1", name: "Manager sweep", kind: "project_automation", source: "host", cadenceLabel: "every 30m", status: "enabled", nextRunAt: "2026-12-16T10:30:00Z", recentRuns: [{ outcome: "passed" }] }],
           newAutomationDeepLink: "ghapp://automations/new",
-          settings: { configured: true, omittedKeyCount: 1, values: { deliveryMode: "pr", mergePolicy: "ask", issueTracking: "auto", prCopilotReview: "auto", maxParallelWorkers: "4", releaseFreeze: "auto", localPushPolicy: "auto-push", workerMode: "autopilot", workerAgent: "sample:dev", modelRouting: { worker: { model: "gpt-sample", reasoningEffort: "high" } }, prReviewers: ["octocat"], acceptedUnverifiedUiPlatforms: [] } },
+          settings: { configured: true, omittedKeyCount: 1, values: { deliveryMode: "pr", mergePolicy: "ask", issueTracking: "auto", prCopilotReview: "auto", maxParallelWorkers: "4", releaseFreeze: "auto", releaseOrchestration: "auto", activeReleaseScope: "Build 12", localPushPolicy: "auto-push", workerMode: "autopilot", workerAgent: "sample:dev", modelRouting: { worker: { model: "gpt-sample", reasoningEffort: "high" } }, prReviewers: ["octocat"], acceptedUnverifiedUiPlatforms: [] } },
           velocity: { hasData: true, days: [{ date: "2026-12-15", label: "Dec 15", completedItems: 1, buildsPassed: 2, buildsFailed: 0 }, { date: "2026-12-16", label: "Dec 16", completedItems: 2, buildsPassed: 3, buildsFailed: 1 }] },
         },
       },
@@ -1112,6 +1121,8 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(popText, /Build overview/);
   assert.match(popText, /example-org\/core-app/);
   assert.match(popText, /Manager sweep/);
+  assert.match(popText, /Release orchestration/);
+  assert.match(popText, /Active release scope/);
   assert.match(popText, /Rerun setup/);
   assert.match(popText, /non-allowlisted key omitted/);
   assert.match(popText, /Cancelled items \(\s*1\s*\)/);
@@ -1125,4 +1136,190 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(emptyText, /No project_queue table found/);
   assert.match(emptyText, /No project_config found/);
   assert.match(emptyText, /No repositories attached/);
+});
+
+test("unconfigured overview fails closed to empty sessions when hostSessionId is null or empty", async (t) => {
+  const home = makeTempDir(t, "copilot-home-unconf-");
+  for (const hostSessionId of [null, "", "   "]) {
+    let probedTargets = [];
+    const fleetService = createFleetService({
+      hostSessionId,
+      pollIntervalMs: 60000,
+      executeHostTool: async (name) => {
+        if (name === "list_repositories") return [];
+        if (name === "list_sessions_and_chats") {
+          return [
+            { id: "other-1", name: "Unrelated Session 1", repo_full_name: "example-org/unrelated-a" },
+            { id: "other-2", name: "Unrelated Session 2", repo_full_name: "example-org/unrelated-b" },
+          ];
+        }
+        if (name === "get_sessions_status") {
+          return [
+            {
+              id: "other-1",
+              activity: "waiting",
+              awaiting_input: { request_id: "req-1", prompt: "Need answer", questions: [{ id: "q1", question: "Continue?" }] },
+            },
+          ];
+        }
+        return [];
+      },
+      workerClient: {
+        scan: async (opts) => readLocalFleetSnapshot({ copilotHome: home, ...opts }),
+        stop: async () => {},
+        isRunning: () => false,
+      },
+      repoProbe: {
+        probeMany: async (targets) => {
+          probedTargets = targets;
+          return new Map();
+        },
+        abort: () => {},
+      },
+    });
+    t.after(() => fleetService.shutdown());
+
+    fleetService.setViewerActive("panel-unconf", true);
+    fleetService.setOverviewActive(true);
+    await fleetService.refreshFleet({ force: true });
+    const snap = fleetService.snapshot();
+
+    assert.equal(snap.overview.identity.ownershipMode, "unconfigured");
+    assert.equal(snap.overview.identity.scopedSessionCount, 0);
+    assert.deepEqual(snap.overview.identity.scopedSessionIds, []);
+    assert.equal(snap.overview.signals.attentionCount, 0);
+    assert.deepEqual(snap.overview.repos, []);
+    assert.deepEqual(probedTargets, []);
+  }
+});
+
+test("reconciling conflicting PR headRefOid with a null observedAtMs keeps ciStatus unknown in every session order", () => {
+  const nowMs = Date.parse("2026-12-16T12:00:00Z");
+  const prUrl = "https://github.com/example-org/core-app/pull/88";
+  const headOld = "a".repeat(40);
+  const headNew = "b".repeat(40);
+
+  const sessionTimestampedOld = {
+    id: "s-old",
+    title: "Build 15 old cache",
+    repo: "example-org/core-app",
+    branch: "release/build-15",
+    activity: "idle",
+    taskProgress: { done: 1, total: 1, percent: 100, truncated: false },
+    prs: [{
+      url: prUrl,
+      reference: "example-org/core-app#88",
+      state: "OPEN",
+      headRefOid: headOld,
+      observedAtMs: nowMs - 60_000,
+      ciStatus: "passed",
+      ciPassed: 5,
+      ciTotal: 5,
+    }],
+  };
+  const sessionUntimestampedNew = {
+    id: "s-new",
+    title: "Build 15 fresh push",
+    repo: "example-org/core-app",
+    branch: "release/build-15",
+    activity: "idle",
+    taskProgress: { done: 1, total: 1, percent: 100, truncated: false },
+    prs: [{
+      url: prUrl,
+      reference: "example-org/core-app#88",
+      state: "OPEN",
+      headRefOid: headNew,
+      observedAtMs: null,
+      ciStatus: "unknown",
+      ciPassed: null,
+      ciTotal: null,
+    }],
+  };
+  const sessionTimestampedNewerOldHead = {
+    ...sessionTimestampedOld,
+    id: "s-old-2",
+    prs: [{ ...sessionTimestampedOld.prs[0], observedAtMs: nowMs - 10_000 }],
+  };
+  const sessionTimestampedNullHead = {
+    ...sessionTimestampedOld,
+    id: "s-null-head",
+    prs: [{ ...sessionTimestampedOld.prs[0], headRefOid: null }],
+  };
+
+  for (const orderedSessions of [
+    [sessionTimestampedOld, sessionUntimestampedNew],
+    [sessionUntimestampedNew, sessionTimestampedOld],
+    [sessionTimestampedOld, sessionUntimestampedNew, sessionTimestampedNewerOldHead],
+    [sessionTimestampedNullHead, sessionTimestampedOld, sessionUntimestampedNew],
+    [sessionUntimestampedNew, sessionTimestampedNullHead, sessionTimestampedOld],
+  ]) {
+    const ov = buildProjectOverview({
+      ownership: { mode: "self", dbStatus: "ok" },
+      projectQueue: {
+        hasTable: true,
+        truncated: false,
+        items: [{ id: "Q-15", title: "Cut Build 15", kind: "release", targetRepo: "example-org/core-app", status: "ready_to_merge", dependsOn: [] }],
+      },
+      repositories: [{ id: "r1", github_repo: "example-org/core-app", default_branch: "main", in_this_project: true }],
+      sessions: orderedSessions,
+      projectScoped: true,
+      now: () => nowMs,
+    });
+    const openPr = ov.repos[0].openPrs[0];
+    assert.equal(openPr.headRefOid, null);
+    assert.equal(openPr.ciStatus, "unknown");
+    assert.equal(openPr.ciPassed, null);
+    assert.equal(openPr.ciTotal, null);
+    assert.equal(ov.signals.ci.prPassed, 0);
+    assert.equal(ov.signals.ci.prUnknown, 1);
+    // Reconciled unknown CI must also prevent release track from claiming ready_to_ship
+    assert.equal(ov.releaseTracks.find((tr) => tr.id === "example-org/core-app::build:15").status, "in_progress");
+  }
+
+  // Non-conflicting same head with one null observedAtMs still trusts the verified timestamped observation
+  const sameHeadOv = buildProjectOverview({
+    ownership: { mode: "self", dbStatus: "ok" },
+    repositories: [{ id: "r1", github_repo: "example-org/core-app", default_branch: "main", in_this_project: true }],
+    sessions: [
+      sessionTimestampedOld,
+      { ...sessionUntimestampedNew, prs: [{ ...sessionUntimestampedNew.prs[0], headRefOid: headOld }] },
+    ],
+    projectScoped: true,
+    now: () => nowMs,
+  });
+  assert.equal(sameHeadOv.repos[0].openPrs[0].ciStatus, "passed");
+  assert.equal(sameHeadOv.signals.ci.prPassed, 1);
+
+  // Two timestamped conflicting heads still allow the strictly newer verified observation to win
+  const bothTimestampedOv = buildProjectOverview({
+    ownership: { mode: "self", dbStatus: "ok" },
+    repositories: [{ id: "r1", github_repo: "example-org/core-app", default_branch: "main", in_this_project: true }],
+    sessions: [
+      sessionTimestampedOld,
+      { ...sessionUntimestampedNew, prs: [{ ...sessionUntimestampedNew.prs[0], observedAtMs: nowMs - 5_000, ciStatus: "failed", ciPassed: 3, ciTotal: 5 }] },
+    ],
+    projectScoped: true,
+    now: () => nowMs,
+  });
+  assert.equal(bothTimestampedOv.repos[0].openPrs[0].ciStatus, "failed");
+  assert.equal(bothTimestampedOv.signals.ci.prFailed, 1);
+});
+
+test("release-tracks module exports buildReleaseTracks and extractReleaseIdentity directly and via project-overview re-exports", () => {
+  assert.equal(buildReleaseTracks, reExportedBuildReleaseTracks);
+  assert.equal(directExtractReleaseIdentity, extractReleaseIdentity);
+
+  const tracks = buildReleaseTracks({
+    queueItems: [
+      { id: "Q-20", title: "Release 3.0.0", kind: "release", priority: "P1", targetRepo: "example-org/core-app", status: "in_progress", dependsOn: ["Q-21"] },
+      { id: "Q-21", title: "Harden installer", kind: "feature", priority: "P1", targetRepo: "example-org/core-app", status: "done", dependsOn: [] },
+    ],
+    sessions: [],
+    repos: [],
+    ownerQueueVerified: true,
+  });
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].id, "example-org/core-app::release:3.0.0");
+  assert.equal(tracks[0].status, "in_progress");
+  assert.deepEqual(tracks[0].progress, { done: 1, total: 2, percent: 50, unit: "queue_items" });
 });
