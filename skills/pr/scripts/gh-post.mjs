@@ -526,7 +526,20 @@ const UNFILLED_PLACEHOLDER_RE =
   /<(?:area or component|command|number|file|step (?:one|two|\d+)|expected behavior|observed behavior|verifiable condition[^>\n]*|concrete deliverable[^>\n]*)>/i;
 
 function stripHtmlComments(text) {
-  return text.replace(/<!--[\s\S]*?-->/g, "");
+  let out = "";
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf("<!--", pos);
+    if (start === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    out += text.slice(pos, start);
+    const end = text.indexOf("-->", start + 4);
+    if (end === -1) break;
+    pos = end + 3;
+  }
+  return out;
 }
 
 function hasSubstantiveSectionContent(lines) {
@@ -597,18 +610,28 @@ export function validateDescriptionStructure(text, kind) {
       continue;
     }
 
-    let visibleLine = line;
-    if (inHtmlComment) {
-      const closeIdx = visibleLine.indexOf("-->");
-      if (closeIdx === -1) continue;
-      visibleLine = visibleLine.slice(closeIdx + 3);
-      inHtmlComment = false;
-    }
-    visibleLine = visibleLine.replace(/<!--[\s\S]*?-->/g, "");
-    const openCommentIdx = visibleLine.indexOf("<!--");
-    if (openCommentIdx !== -1) {
-      visibleLine = visibleLine.slice(0, openCommentIdx);
-      inHtmlComment = true;
+    let visibleLine = "";
+    let pos = 0;
+    while (pos < line.length) {
+      if (inHtmlComment) {
+        const closeIdx = line.indexOf("-->", pos);
+        if (closeIdx === -1) {
+          pos = line.length;
+        } else {
+          inHtmlComment = false;
+          pos = closeIdx + 3;
+        }
+      } else {
+        const openIdx = line.indexOf("<!--", pos);
+        if (openIdx === -1) {
+          visibleLine += line.slice(pos);
+          pos = line.length;
+        } else {
+          visibleLine += line.slice(pos, openIdx);
+          inHtmlComment = true;
+          pos = openIdx + 4;
+        }
+      }
     }
     if (visibleLine.trim().length === 0) continue;
 
