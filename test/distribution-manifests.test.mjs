@@ -107,6 +107,137 @@ const assertExactKeys = (value, expectedKeys, label) => {
   );
 };
 
+const allowedSkillFrontmatterKeys = new Set([
+  "name",
+  "description",
+  "license",
+  "compatibility",
+  "metadata",
+  "allowed-tools",
+]);
+
+const parseFrontmatterScalar = (rawValue, label) => {
+  const value = rawValue.trim();
+  if (value.startsWith('"')) {
+    const match = value.match(/^"(?:[^"\\]|\\.)*"/);
+    assert.ok(match, `${label} has an unterminated double-quoted YAML scalar`);
+    const trailing = value.slice(match[0].length).trim();
+    assert.ok(
+      trailing === "" || trailing.startsWith("#"),
+      `${label} has invalid trailing content after its YAML scalar`,
+    );
+    return JSON.parse(match[0]).trim();
+  }
+  if (value.startsWith("'")) {
+    const match = value.match(/^'(?:[^']|'')*'/);
+    assert.ok(match, `${label} has an unterminated single-quoted YAML scalar`);
+    const trailing = value.slice(match[0].length).trim();
+    assert.ok(
+      trailing === "" || trailing.startsWith("#"),
+      `${label} has invalid trailing content after its YAML scalar`,
+    );
+    return match[0].slice(1, -1).replaceAll("''", "'").trim();
+  }
+  return value.replace(/\s+#.*$/, "").trim();
+};
+
+const assertValidSkillFrontmatter = (source, skillName) => {
+  const label = `skills/${skillName}/SKILL.md`;
+  const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const match = normalized.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+  assert.ok(match, `${label} must start with valid YAML frontmatter`);
+
+  const lines = match[1].split("\n");
+  const entries = new Map();
+  let currentKey = null;
+
+  for (const line of lines) {
+    if (line.trim() === "" || /^#/.test(line)) {
+      continue;
+    }
+    if (/^[ \t]+/.test(line)) {
+      assert.ok(
+        currentKey !== null,
+        `${label} has indented content before any top-level key`,
+      );
+      entries.get(currentKey).continuations.push(line);
+      continue;
+    }
+    if (/^-(?:\s|$)/.test(line)) {
+      assert.ok(
+        currentKey !== null,
+        `${label} frontmatter must be a YAML mapping`,
+      );
+      entries.get(currentKey).continuations.push(line);
+      continue;
+    }
+    const keyMatch = line.match(
+      /^(?:"([^"]+)"|'([^']+)'|([^\s:#][^:#]*?))\s*:(?:\s(.*)|$)/,
+    );
+    assert.ok(keyMatch, `${label} has malformed YAML frontmatter line: ${line}`);
+    const key = (keyMatch[1] ?? keyMatch[2] ?? keyMatch[3]).trim();
+    assert.equal(
+      entries.has(key),
+      false,
+      `${label} has duplicate top-level frontmatter key: ${key}`,
+    );
+    entries.set(key, { rawValue: keyMatch[4] ?? "", continuations: [] });
+    currentKey = key;
+  }
+
+  const unsupportedKeys = [...entries.keys()].filter(
+    (key) => !allowedSkillFrontmatterKeys.has(key),
+  );
+  assert.deepEqual(
+    unsupportedKeys,
+    [],
+    `${label} uses non-spec Agent Skills v1 top-level frontmatter keys: ${unsupportedKeys.join(", ")}`,
+  );
+
+  assert.ok(entries.has("name"), `${label} frontmatter must define name`);
+  const nameEntry = entries.get("name");
+  assert.equal(
+    nameEntry.continuations.filter((line) => !line.trim().startsWith("#")).length,
+    0,
+    `${label} frontmatter name must be a single-line scalar`,
+  );
+  assert.equal(
+    parseFrontmatterScalar(nameEntry.rawValue, `${label} name`),
+    skillName,
+    `${label} frontmatter name must match its directory`,
+  );
+
+  assert.ok(
+    entries.has("description"),
+    `${label} frontmatter must define description`,
+  );
+  const descriptionEntry = entries.get("description");
+  const descriptionHeader = descriptionEntry.rawValue
+    .trim()
+    .replace(/\s+#.*$/, "");
+  let description;
+  if (/^[>|](?:[+-][1-9]?|[1-9][+-]?)?$/.test(descriptionHeader)) {
+    description = descriptionEntry.continuations
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(" ");
+  } else if (descriptionHeader === "") {
+    description = descriptionEntry.continuations
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#"))
+      .join(" ");
+  } else {
+    description = parseFrontmatterScalar(
+      descriptionEntry.rawValue,
+      `${label} description`,
+    );
+  }
+  assert.ok(
+    description.length > 0,
+    `${label} frontmatter description must not be empty`,
+  );
+};
+
 const assertSafeHttpsUrl = (value, label) => {
   const url = new URL(value);
   assert.equal(url.protocol, "https:", `${label} must use HTTPS`);
@@ -380,6 +511,86 @@ test("every canonical skill is registered in the Copilot marketplace", async () 
     "Install the complete Jon Gallant skills collection as one plugin.",
   );
   assert.equal(aggregate.version, packageVersion);
+});
+
+test("every SKILL.md uses only Agent Skills v1 top-level frontmatter keys", async () => {
+  assert.ok(skillNames.length > 0, "expected at least one canonical skill");
+  for (const name of skillNames) {
+    assertValidSkillFrontmatter(await read("skills", name, "SKILL.md"), name);
+  }
+
+  assert.doesNotThrow(() =>
+    assertValidSkillFrontmatter(
+      [
+        "\uFEFF---  ",
+        "name: sample-skill",
+        'description: Use when the user says "check status"',
+        "license: MIT",
+        "compatibility: Requires Node.js 20+",
+        "metadata:",
+        '  version: "1.0.0"',
+        "allowed-tools:",
+        "- Read",
+        "---  ",
+        "",
+      ].join("\n"),
+      "sample-skill",
+    ),
+  );
+
+  for (const [label, invalidSource, pattern] of [
+    [
+      "argument-hint",
+      "---\nname: sample-skill\ndescription: Valid.\nargument-hint: <target>\n---\n",
+      /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,
+    ],
+    [
+      "user-invocable",
+      "---\nname: sample-skill\ndescription: Valid.\nuser-invocable: true\n---\n",
+      /non-spec Agent Skills v1 top-level frontmatter keys: user-invocable/,
+    ],
+    [
+      "disable-model-invocation",
+      "---\nname: sample-skill\ndescription: Valid.\ndisable-model-invocation: true\n---\n",
+      /non-spec Agent Skills v1 top-level frontmatter keys: disable-model-invocation/,
+    ],
+    [
+      "quoted non-spec key",
+      '---\nname: sample-skill\ndescription: Valid.\n"argument-hint": <target>\n---\n',
+      /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,
+    ],
+    [
+      "duplicate top-level key",
+      "---\nname: sample-skill\ndescription: First.\ndescription: Second.\n---\n",
+      /duplicate top-level frontmatter key: description/,
+    ],
+    [
+      "mismatched name",
+      "---\nname: other-skill\ndescription: Valid.\n---\n",
+      /frontmatter name must match its directory/,
+    ],
+    [
+      "multiline name continuation",
+      "---\nname: sample-skill\n  extra\ndescription: Valid.\n---\n",
+      /frontmatter name must be a single-line scalar/,
+    ],
+    [
+      "missing description",
+      "---\nname: sample-skill\n---\n",
+      /frontmatter must define description/,
+    ],
+    [
+      "empty description",
+      "---\nname: sample-skill\ndescription: >-\n---\n",
+      /frontmatter description must not be empty/,
+    ],
+  ]) {
+    assert.throws(
+      () => assertValidSkillFrontmatter(invalidSource, "sample-skill"),
+      pattern,
+      `expected ${label} to be rejected`,
+    );
+  }
 });
 
 test("Codex and ChatGPT manifests expose the aggregate skills package", () => {

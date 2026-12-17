@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.9.1"
+      "version": "2.9.2"
     },
     {
       "name": "statuslines",
@@ -42,7 +42,7 @@
       "name": "create-skills-repo",
       "source": "./skills/create-skills-repo",
       "description": "Create or safely upgrade a cross-agent skills marketplace repository with manifests, Vally, secure CI, Dependabot, a starter skill, and an optional GitHub Pages catalog.",
-      "version": "1.1.4"
+      "version": "1.1.5"
     },
     {
       "name": "naming-is-hard",

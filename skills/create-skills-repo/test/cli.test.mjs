@@ -701,6 +701,67 @@ test("managed transaction preserves edits made after a file is published", async
   assert.equal(await readFile(pluginPath, "utf8"), beforePlugin);
 });
 
+test("generated distribution-manifests test enforces Agent Skills v1 SKILL.md frontmatter keys", async (t) => {
+  const fx = await fixture();
+  t.after(() => rm(fx.root, { recursive: true, force: true }));
+  await execute(createArgs(fx.target, ["--no-catalog"]), fx.dependencies);
+
+  const skillPath = path.join(fx.target, "skills", "example-skill", "SKILL.md");
+  const original = await readFile(skillPath, "utf8");
+  const runGeneratedManifestTests = () =>
+    spawnSync(
+      process.execPath,
+      [
+        "--test",
+        "--test-name-pattern",
+        "Agent Skills v1",
+        "test/distribution-manifests.test.mjs",
+      ],
+      {
+        cwd: fx.target,
+        encoding: "utf8",
+        env: standaloneTestEnvironment(),
+        shell: false,
+      },
+    );
+
+  const baseline = runGeneratedManifestTests();
+  assert.equal(baseline.status, 0, baseline.stderr || baseline.stdout);
+
+  for (const [label, mutated, pattern] of [
+    [
+      "argument-hint",
+      original.replace("metadata:\n", "argument-hint: <target>\nmetadata:\n"),
+      /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,
+    ],
+    [
+      "user-invocable",
+      original.replace("metadata:\n", "user-invocable: true\nmetadata:\n"),
+      /non-spec Agent Skills v1 top-level frontmatter keys: user-invocable/,
+    ],
+    [
+      "mismatched name",
+      original.replace("name: example-skill", "name: wrong-skill"),
+      /frontmatter name must match its directory/,
+    ],
+  ]) {
+    await writeFile(skillPath, mutated);
+    const failed = runGeneratedManifestTests();
+    assert.notEqual(failed.status, 0, `expected ${label} to fail generated test`);
+    assert.match(failed.stdout + failed.stderr, pattern);
+  }
+
+  await writeFile(
+    skillPath,
+    original.replace(
+      "metadata:\n",
+      "license: MIT\ncompatibility: Node.js 20+\nallowed-tools:\n- Read\nmetadata:\n",
+    ),
+  );
+  const validSpec = runGeneratedManifestTests();
+  assert.equal(validSpec.status, 0, validSpec.stderr || validSpec.stdout);
+});
+
 test("managed transaction never reclaims a lock based on stale observations", async (t) => {
   const fx = await fixture();
   t.after(() => rm(fx.root, { recursive: true, force: true }));
