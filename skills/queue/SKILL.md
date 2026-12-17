@@ -109,7 +109,8 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      items plus blocked downstream counts in sweeps when non-zero. When opt-in
      `release_orchestration=auto` is set, audit merged-since-last-release and
      active/queued sessions, confirm risky scope via `ask_user`, save
-     `active_release_scope`, drain included sessions, and clear freeze on ship.
+     `active_release_scope`, drain included sessions, and clear
+     `release_freeze` and `active_release_scope` on ship.
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope;
      when parallel items touch a shared sibling surface (site, docs,
      screenshots), add one downstream `depends_on` item instead of asking for

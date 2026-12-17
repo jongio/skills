@@ -39,8 +39,8 @@ delivery mode, models, and repo standards. Portable and idempotent.
      `local-main` silently.
    - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or
      `auto` (dedupe/create in `target_repo`, save `owner/repo#N` in
-     `project_queue.issue_ref`, link/close on push; overrides in
-     `issue_tracking_repos_json`).
+     `project_queue.issue_ref`, link PRs or close on `<default>` push;
+     overrides in `issue_tracking_repos_json`).
    - **`pr_copilot_review`** & **`pr_reviewers_json`** (PR mode): Copilot
      (`auto`/`on`/`off`) and extra reviewers (`[]`).
    - **`local_push_policy`** (`local-main`): `ask` (default) or `auto-push`.
@@ -66,8 +66,8 @@ delivery mode, models, and repo standards. Portable and idempotent.
      `release_orchestration` defaults to `manual` (never infer `auto`); when
      `auto`, automatically audits merged-since-last-release + active/queued
      sessions, confirms risky scope via `ask_user`, saves
-     `active_release_scope`, drains included sessions, and clears freeze on
-     ship.
+     `active_release_scope`, drains included sessions, and clears
+     `release_freeze` and `active_release_scope` on ship.
    - **`worker_mode`** & **`worker_agent`**: `worker_mode` defaults to
      `autopilot` (opt-in `plan`, `kickoff.mode`); save `worker_agent`
      (`"jongio-skills:dev"` in Copilot) in `project_config` and pass
