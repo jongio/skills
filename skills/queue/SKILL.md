@@ -110,8 +110,8 @@ backlog down to zero:
   completion wakeups and `manager_sweep`, inspect live GitHub PR state read-only via `gh pr view --json` (`state`,
   `isDraft`, `reviewDecision`, `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus paginated
   `gh api graphql` / `--paginate` reads for `reviews` (including bodies and commit OIDs), PR conversation `comments`,
-  and unresolved `reviewThreads`, `mergeQueueEntry`/`isInMergeQueue`: wake the worker via `send_session_message` if CI
-  is still running without an external
+  and unresolved `reviewThreads`, atomic `state`/`headRefOid`/`mergeQueueEntry`/`isInMergeQueue`: wake the worker via
+  `send_session_message` if CI is still running without an external
   gate, CI failed, new review/conversation comments or threads appeared, or merge conflicts arose; verify current-head
   completion for every expected reviewer (empty `reviewRequests` and matching submitted reviews on `headRefOid`, not
   `reviewDecision` alone), zero unresolved threads or undispositioned feedback, and fresh readiness on `headRefOid` -
@@ -119,10 +119,10 @@ backlog down to zero:
   under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`); on `MERGED` or `CLOSED`, verify clean
   `git status` and `HEAD == headRefOid` before reconciling `done` or `cancelled` and archiving under the 3-part gate (if
   unpushed local commits diverge, keep non-terminal and confirm via `ask_user`); stay silent on clean external waits.
-  Merge Queue: treat active `mergeQueueEntry`/`isInMergeQueue` as enqueued and stay silent while `OPEN` (no duplicate
-  `ask_user`/re-enqueue/archive), enqueue approved PRs in order, wake via `send_session_message` on eviction
-  (`mergeQueueEntry: null` while `OPEN` after admission or `DIRTY`/`CONFLICTING`/failed checks), and run `done` + atomic
-  expected-OID remote cleanup (if not auto-deleted) + 3-part archive only after `state: MERGED`.
+  Merge Queue: check membership before every PR drain (incl. intake), stay silent while active/`OPEN` (no duplicate
+  `ask_user`/re-enqueue/archive), enqueue approved PRs in order, hold manual removals, wake via `send_session_message`
+  on eviction (`mergeQueueEntry: null` after admission or `DIRTY`/`CONFLICTING`/failed checks), and run `done` + `pr`
+  stage 7 expected-OID cleanup + 3-part archive only on `state: MERGED`.
 - Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile all unarchived coordinated children
   (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding
   scheduled automation and research/review/doc-analysis/planning/audit sessions) instead of excluding `done` rows from

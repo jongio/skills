@@ -614,14 +614,17 @@ test("GitHub Merge Queue reconciliation and eviction recovery in SKILL.md, manag
   const normalizedReadme = readme.replace(/\s+/g, " ");
 
   for (const phrase of [
-    "Merge Queue `mergeQueueEntry` and `isInMergeQueue`",
+    "Merge Queue `mergeQueueEntry` and `isInMergeQueue` in the same GraphQL response",
     "GitHub Merge Queue reconciliation:",
+    "Check live queue membership before every PR drain (including intake) and skip active entries",
     "active `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`",
     "treat it as enqueued and stay silent: do not emit duplicate `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete remote branches, or archive the session prematurely",
+    "keep the worker or a quiet follow-up owner tracking admitted PRs until they reach `MERGED`, `CLOSED`, or removal",
     "allow multiple approved PRs to be enqueued in order",
     "evicted from the Merge Queue (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after admission, or `DIRTY`/`CONFLICTING` / failed queue checks)",
-    "wake the worker via `send_session_message` to rebase or fix the failing checks",
-    "Reconcile `done`, atomic expected-OID remote branch cleanup (when not auto-deleted by GitHub), and the 3-part archive gate ONLY after `state: MERGED`",
+    "hold manually removed PRs until explicitly released",
+    "wake the worker via `send_session_message` to rebase or fix the failing checks and require fresh readiness before re-enqueueing",
+    "Reconcile `done`, atomic expected-OID remote branch cleanup (delegated to `pr` stage 7 to honor any keep-branch choice when not auto-deleted by GitHub), and the 3-part archive gate ONLY after `state: MERGED`",
   ]) {
     assert.ok(
       normalizedSweep.includes(phrase),
