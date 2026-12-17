@@ -39,7 +39,11 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
     rule,
     /`notify_on_idle: "always"` on one-shot workers\s+\(omit on all scheduled children;\s+`send_session_message` for\s+findings\/QUEUE-ADD\/errors\)/,
   );
-  assert.match(rule, /`delivery_mode`\/handoff on\s+all kickoffs; repo audits use worktrees, not chats/);
+  assert.match(
+    rule,
+    /`delivery_mode`\/handoff on\s+all kickoffs;\s+queued repo\s+tasks\/audits use writable worktrees \(never\s+chat\/read-only unless explicitly\s+requested\)/,
+  );
+  assert.doesNotMatch(rule, /read-only-first gate/i);
   assert.match(rule, /never call\s+`relay_session_input` or\s+bubble child\s+`ask_user` to main/);
   assert.match(rule, /link\/auto-drain release-held `ready_to_merge`\s+branches/);
   assert.match(rule, /flag stale manual-only `queued` items &\s+held\s+counts/);

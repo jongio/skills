@@ -98,11 +98,11 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "even in `autopilot`",
     "git worktree prune",
     '--reason "not planned"',
-    "including read-only research, audit, and triage sessions",
+    "including research, architecture, audit, and triage sessions",
     "never calls `relay_session_input` or bubbles a child session's `ask_user` up to the main coordinator",
     "each child asks the user directly in its own session so the main session never hangs waiting",
     "Never call `create_session` to spawn an uncoordinated grandchild worktree",
-    "Launch repo-scoped audits, investigations, and \"audit X\" tasks",
+    "Always launch queued repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated `worktree`",
     'call `create_session` with `workspace_type: "worktree"`',
     "so new worktrees start from the latest `origin/<default>`",
     "Never halt non-overlapping worktree launches during a freeze",
@@ -526,4 +526,21 @@ test("workflow surfaces batched once-per-(pr, headRefOid) approval-blocker ask_u
     ),
     "README.md missing approval-blocker checkpoint note",
   );
+});
+
+test("queued repository tasks default to writable isolated worktrees and forbid default read-only or chat-only spawns", () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  for (const phrase of [
+    'Always launch queued repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated `worktree` (`workspace_type: "worktree"`, never `session_kind: "chat"`, never read-only or no-edit kickoffs by default)',
+    "confirm tradeoffs via `ask_user` and implement directly in the same worktree",
+    "reserve read-only / no-edit restrictions strictly for explicit user read-only requests",
+    'call `create_session` with `workspace_type: "worktree"` (never `branch` or `session_kind: "chat"`, and never mark the kickoff read-only or no-edit unless the user explicitly requested read-only mode)',
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing writable-worktree default ratchet: ${phrase}`,
+    );
+  }
+  assert.doesNotMatch(skill, /read-only-first gate/i);
+  assert.doesNotMatch(skill, /read-only\s+(triage|research)/i);
 });
