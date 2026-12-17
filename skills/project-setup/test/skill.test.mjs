@@ -388,6 +388,23 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
   );
 });
 
+test("manager_sweep isolates confirmed model failures and preserves a single worker", () => {
+  const rules = managerSweep.replace(/\s+/g, " ");
+  for (const rule of [
+    "On every sweep, wakeup and merge handoff, inspect `last_error` and interruption",
+    "Group only errors explicitly confirming an unavailable model",
+    "New spawn defaults leave existing workers unchanged",
+    "Never retry or re-prompt on an unchanged failure",
+    "Reconcile completed operations without replay; hold unknown outcomes",
+    "manually switch the existing worker, authorize replacement, or hold",
+    "Preserve edits, durable state and schedules; transfer ownership only after the old writer is stopped",
+    "pending messages and scheduled runs cannot create a second writer",
+    "Exclude only that owner from pre-spawn adoption",
+  ]) {
+    assert.ok(rules.includes(rule), `Missing manager recovery rule: ${rule}`);
+  }
+});
+
 test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode workers", () => {
   const normalizedSkill = skill.replace(/\s+/g, " ");
   const normalizedSweep = managerSweep.replace(/\s+/g, " ");

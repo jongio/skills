@@ -38,6 +38,27 @@ findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
 
+- **Worker recovery overrides wake and retry rules below.** On every sweep,
+  wakeup and merge handoff, inspect `last_error` and interruption via
+  `get_session`. Group only errors explicitly confirming an unavailable model
+  by model and cause; interruption alone is inconclusive. New spawn defaults
+  leave existing workers unchanged. Record the affected owner, error and
+  decision in durable Project state. Never retry or re-prompt on an unchanged failure.
+- Check live worktree, queue and remote state first. Reconcile completed
+  operations without replay; hold unknown outcomes and respect active Merge
+  Queue waits. Drain independent work first, then batch unresolved decisions
+  in one `ask_user` with each Q-ID, worker, model and impact: manually switch
+  the existing worker, authorize replacement, or hold. Preserve edits, durable
+  state and schedules; transfer ownership only after the old writer is stopped
+  and pending messages and scheduled runs cannot create a second writer.
+  For an authorized replacement, record the stopped owner as superseded in
+  durable Project state. Exclude only that owner from pre-spawn adoption.
+- After a confirmed switch or replacement, request a read-only status update
+  if needed. Before retrying, require fresh worker progress after the change;
+  message acceptance alone does not prove recovery. For a pending merge, recheck
+  live PR and Merge Queue state, exact head, current approval and the per-repo
+  single-writer lock before resending. Reapply normal gates on any change.
+
 - **Live GitHub PR state reconciliation (PR mode):** For idle `in_progress` and
   `ready_to_merge` workers when `delivery_mode=pr`, inspect live PR state
   read-only via `gh pr view --json` (`state`, `isDraft`, `reviewDecision`,
