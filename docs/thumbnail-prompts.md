@@ -528,3 +528,12 @@ SHA-256: 5b5b6fc3e08a62e776dcc2484bae9a680203d11887be7bd7b9219e371459097d
 - Source: `skills/queue/thumbnail.png`.
 - Catalog mapping: `images/thumb-queue.png`.
 - SHA-256: 7d6140526ca40be2d5d16947ef02e1169fd1db733f22766d3e2e2f7e8903861a
+
+## interview (42427fd82c72)
+
+Prompt: "Flat vector illustration on a pure white background, square 1:1 aspect ratio (1024x1024 pixels), centered composition with generous white margins. One large rounded dark-navy (#0f1b33) decision-workspace panel with a soft drop shadow is the single hero surface. A small dark-navy circular GitHub Octocat mark sits in the upper-right white margin above the panel, connected down to the top-right edge of the panel by a neat dark dotted tether line, never the main subject. Inside the dark-navy panel, show a clear left-to-right transformation for an interactive decision interview: on the left, three slightly staggered speech-bubble and document cards with abstract rounded bars and warm-amber circular question-mark badges representing open questions and ambiguities; dashed guide lines lead into the center, where a sleek tradeoff comparison card holds a small cyan balance-scale icon above three stacked ranked option pills, with the top option pill highlighted in glowing cyan with a small star badge and tiny emerald-green plus and coral minus bars representing pros and cons; from the highlighted option, a crisp dashed arrow flows rightward into a clean Decision Log card on the right showing three aligned rows each marked with a glowing circular emerald-green checkmark badge. Deep navy, electric cyan, soft indigo, emerald health green, warm amber, and restrained coral palette; clean modern rounded vector shapes, soft long shadows, subtle dashed connectors, tiny four-point sparkles, strong simple silhouette clearly legible when downscaled to 175 pixels. Strict diagram treatment only: abstract short rounded bars and pills instead of text. Absolutely no words, no letters, no numerals, no readable labels, no fake text, no watermarks, no photorealism, no 3D rendering, and no clutter."
+
+Provider: copilot-image-generation
+model: copilot-image-generation
+delivery: Copilot image_generation tool
+SHA-256: 42427fd82c725c5a487c0e3b9a634c07667c0b06fce08c99c6cbfffd816bce26
