@@ -184,7 +184,7 @@ test("tiered effort escalation, branch-size splitting, shared-resource locks, to
     "`resource_locks`",
     "explicit shared-resource serialization locks (`resource_locks`, e.g., emulators, simulators, heavy WSL builds)",
     "do not thrash the same device or VM",
-    "gate launch directly on `in_progress` holders of a colliding lock token (kept separate from `depends_on` so locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled` and never deadlock with release holds)",
+    "gate launch and resumed post-rebase verification directly on active holders of a colliding lock token (kept separate from `depends_on` so locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled`, reacquire before resumed checks, and never deadlock with release holds)",
     "never add cyclic edges",
     "WSL `/tmp` free space and VM memory headroom when applicable before launching heavy workers",
     "`medium` `reasoning_effort` default when supported",

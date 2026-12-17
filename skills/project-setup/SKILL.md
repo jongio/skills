@@ -133,9 +133,9 @@ delivery mode, models, and repo standards. Portable and idempotent.
      `owner_session_id`, `local_commit`, `issue_ref`, `updated_at`), and
      normalize wide-column `project_config` without dropping rows. Use only
      these two tables (no ad-hoc side tables); serialize shared devices or
-     heavy WSL builds via `project_queue.resource_locks` (gating launches only
-     while an `in_progress` holder holds the lock so release holds never
-     deadlock).
+     heavy WSL builds via `project_queue.resource_locks` (gating launches and
+     resumed checks on active holders so locks release at `ready_to_merge`,
+     reacquire before resumed checks, and never deadlock).
    - **Sync Project Memory:** `update_project_memory` saves
      `AGENTS.md`/`CLAUDE.md`/ADR digest, `project_config`, columns, and paths.
    - **Standing coordination rules for the coordinator:**

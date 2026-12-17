@@ -57,10 +57,11 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
      file-exclusion boundaries around active workers' edited files. Also check
      explicit shared-resource serialization locks (`resource_locks`, e.g.,
      emulators, simulators, heavy WSL builds) alongside file-overlap checks so
-     parallel workers do not thrash the same device or VM: gate launch directly
-     on `in_progress` holders of a colliding lock token (kept separate from
-     `depends_on` so locks release once the holder reaches `ready_to_merge`,
-     `done`, or `cancelled` and never deadlock with release holds). Record
+     parallel workers do not thrash the same device or VM: gate launch and
+     resumed post-rebase verification directly on active holders of a colliding
+     lock token (kept separate from `depends_on` so locks release once the
+     holder reaches `ready_to_merge`, `done`, or `cancelled`, reacquire before
+     resumed checks, and never deadlock with release holds). Record
      `depends_on` only for genuine code/contract overlap or upstream
      prerequisites, and never add cyclic edges.
    - **Shared root-cause clustering & mid-flight overlap consolidation:** When a
