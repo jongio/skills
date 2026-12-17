@@ -171,7 +171,7 @@ backlog down to zero:
   (never scenario-only previews), preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or
   `architect` sweep message, or search open issues first to deduplicate and reuse any matching issue; otherwise create
   one structured issue in `target_repo` (verify visibility first; follow `.github/ISSUE_TEMPLATE*` when present,
-  matching YAML form `### <Label>` headings and any `title:` prefix once, else
+  matching YAML form `### <Label>` headings and any `title:` prefix once; stop on lookup failure; only if absent
   use `##` headings - Bug: `Summary`, `Steps to Reproduce`, `Expected vs. Actual`, `Context / Evidence`,
   `Acceptance Criteria`; Feature/Task: `Problem`, `Goal`, `Proposed Scope`, `Acceptance Criteria`; include
   only verified, shareable context for why it matters and show current vs. proposed steps for workflow changes; post via

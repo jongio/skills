@@ -66,7 +66,7 @@ proposing or creating new issues, inspect and follow the target repository's
 `.github/ISSUE_TEMPLATE*` first (matching YAML form `### <Label>` headings and
 any `title:` prefix once). Explain why using only verified, shareable context.
 For workflow changes, show today's steps and the proposed alternative.
-When no template exists, use structured `##`
+Stop on lookup failure. When no template exists, use structured `##`
 headings (Bug: `Summary`, `Steps to Reproduce`, `Expected vs. Actual`,
 `Context / Evidence`, `Acceptance Criteria`; Feature/Task: `Problem`, `Goal`,
 `Proposed Scope`, `Acceptance Criteria`).

@@ -14,11 +14,16 @@ outcome for issues. Never use vague titles like `Fix bug` or `Updates`.
   `.github/ISSUE_TEMPLATE/*.yml` without duplicating it (for example, do not
   write `[Feature]: [Feature Request] ...`).
 - Use native GitHub tools or single-quoted shell arguments for literal titles.
+  For example, pass `'Preserve schema=$schema'` so the shell cannot expand
+  `$schema`. Compare the final title with the intended text before posting.
 
 ## 1. Repository template precedence
 
 Always inspect the target repository for existing templates before drafting,
-including during fast CLI issue creation:
+even when it differs from the current checkout. Stop on lookup failure;
+only a successful lookup can establish that no matching template exists.
+For example, check the target branch's file listing before treating a missing
+path as evidence of absence. Report access errors without posting.
 
 - **PR templates:** `.github/PULL_REQUEST_TEMPLATE.md`,
   `.github/PULL_REQUEST_TEMPLATE/*.md`, `PULL_REQUEST_TEMPLATE.md`, or

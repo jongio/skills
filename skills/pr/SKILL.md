@@ -78,7 +78,9 @@ support never blocks delivery.
    pushing or posting any public PR title, body, comment, review reply, or
    issue update, inspect the branch name, commits, diff, and outgoing text and
    remove any private repo names, links, issue/PR refs, or personal home paths.
-   Read the repository PR template. Preserve its headings, comments, checklist,
+   Inspect the target repository's PR template before drafting. Stop on lookup
+   failure. Explain why the change matters and show what users do differently
+   in the existing fields. Preserve its headings, comments, checklist,
    and order; when no template exists, use the canonical reviewer-first
    structure (`## Summary`, `## Why & User Impact`, `## Changes`,
    `## Verification`, optional `## Reviewer Notes`, `## Related Issues`) from

@@ -31,7 +31,7 @@ PR conversation comment, inline review reply, or issue body/comment.
 - **Structure PR and issue descriptions for reviewers:** Write concise,
   standalone titles (<= 72 chars, ASCII `-` for dashes) and
   always inspect the target repository's `.github/PULL_REQUEST_TEMPLATE*` or
-  `.github/ISSUE_TEMPLATE*` first. For YAML issue forms, render each field as
+  `.github/ISSUE_TEMPLATE*` first. Stop on lookup failure. For YAML issue forms, render each field as
   `### <Label>` and apply any `title:` prefix once. In existing fields explain
   who is affected and why, using only verified, shareable history. Show a
   Before -> After example when behavior changes. Label proposals clearly.

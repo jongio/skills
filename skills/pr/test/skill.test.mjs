@@ -204,6 +204,7 @@ test("publish stage enforces a fail-closed confidentiality check before public p
   assert.match(descriptions, /PULL_REQUEST_TEMPLATE/);
   assert.match(descriptions, /ISSUE_TEMPLATE/);
   assert.match(descriptions, /only verified history/);
+  assert.match(descriptions, /only a successful lookup/);
   assert.match(descriptions, /Illustrative issue:.*Proposed:.*Illustrative PR:/s);
   assert.match(descriptions, /### <Label>/);
   assert.match(descriptions, /`title:` prefix/);
