@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.6"
+  version: "1.4.7"
 ---
 
 # PR Workflow
@@ -78,7 +78,9 @@ support never blocks delivery.
    pushing or posting any public PR title, body, comment, review reply, or
    issue update, inspect the branch name, commits, diff, and outgoing text and
    remove any private repo names, links, issue/PR refs, or personal home paths.
-   Read the repository PR template. Preserve its headings, comments, checklist,
+   Inspect the target repository's PR template before drafting. Stop on lookup
+   failure. Explain why the change matters and show what users do differently
+   in the existing fields. Preserve its headings, comments, checklist,
    and order; when no template exists, use the canonical reviewer-first
    structure (`## Summary`, `## Why & User Impact`, `## Changes`,
    `## Verification`, optional `## Reviewer Notes`, `## Related Issues`) from

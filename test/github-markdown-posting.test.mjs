@@ -17,9 +17,16 @@ test("the plugin ships a default-on safe GitHub Markdown posting rule", () => {
   assert.match(rule, /gh-post\.mjs/);
   assert.match(rule, /--body-file/);
   assert.match(rule, /--body-stdin/);
-  assert.match(rule, /Structure PR and issue descriptions for reviewers/);
-  assert.match(rule, /PULL_REQUEST_TEMPLATE/);
-  assert.match(rule, /ISSUE_TEMPLATE/);
+  const normalizedRule = rule.replace(/\s+/g, " ");
+  assert.match(normalizedRule, /Structure PR and issue descriptions for reviewers/);
+  assert.match(normalizedRule, /PULL_REQUEST_TEMPLATE/);
+  assert.match(normalizedRule, /ISSUE_TEMPLATE/);
+  assert.match(normalizedRule, /verified, shareable history/);
+  assert.match(normalizedRule, /Label proposals/);
+  assert.match(normalizedRule, /Before -> After/);
+  assert.match(normalizedRule, /### <Label>/);
+  assert.match(normalizedRule, /`title:` prefix/);
+  assert.match(normalizedRule, /ASCII `-`/);
 });
 
 test("repository ships canonical PR and issue templates", () => {
