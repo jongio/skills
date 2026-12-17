@@ -168,6 +168,16 @@ when any trigger fires:
   high-severity blocking bug or failing required check; otherwise escalate via
   `ask_user` instead of pushing new commits that dismiss human approval or
   restart bot review cycles.
+- **Pre-push live approval check:** Right before running `git push` for any
+  bot-driven fix commit, verify live human `APPROVED` reviews on GitHub (for
+  example via `pr-watch-daemon.mjs once` or a live `reviews` query) so an
+  approval submitted while edits were in flight is not silently dismissed. If a
+  human approval appeared in the meantime, stop and escalate via `ask_user`
+  unless the commit fixes a clear, high-severity blocking bug or failing
+  required check. Also honor the watcher's `FEEDBACK_ACTION_NEEDED` guard
+  fields (`humanApproved`, `activeHumanApprovals`, `dismissedHumanApprovals`,
+  `automatedReviewFixRounds`, `reviewSnowballCapReached`,
+  `pauseBotFixLoopRecommended`).
 - Cumulative production diff grows past **2x the initial PR production diff**
   (when the baseline is known), or exceeds roughly 500 net production lines on
   a targeted bug fix.
