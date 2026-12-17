@@ -176,6 +176,14 @@ clean no-op sweeps when all four checks find nothing actionable.
   work remains unmerged, mark the row `done` (or `cancelled` if declined) and
   leave the session unarchived. Child sessions must never report "ready to
   archive" on research, review, doc-analysis, planning, or audit handoffs.
+- **Legacy/pre-Project session migration:** Because `archive_session` can only
+  archive coordinator-created children, when migrating or re-queuing unfinished
+  work from non-child/pre-Project sessions, reuse an existing healthy live
+  session in place via `send_session_message` when its checkout, branch, and
+  scope are safe to continue; whenever a fresh coordinated worktree must be
+  spawned instead, output a concise manual-archive checklist listing the
+  superseded legacy session names/links so the user can archive them in one
+  pass.
 
 ## 4. Stale Manual-Only `queued` Items
 

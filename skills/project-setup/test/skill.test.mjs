@@ -705,3 +705,43 @@ test("merge_group CI monitoring and fix-ownership deduplication in SKILL.md, man
     );
   }
 });
+
+test("legacy/pre-Project session reuse or manual-archive checklist in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Legacy/pre-Project sessions:",
+    "`archive_session` only archives coordinator-created children",
+    "When migrating or re-queuing unfinished work from non-child/pre-Project sessions, reuse a healthy live session via `send_session_message` if checkout, branch, and scope are safe",
+    "when spawning a fresh coordinated worktree instead, emit a concise manual-archive checklist of superseded legacy session names/links",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing legacy session migration contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Legacy/pre-Project session migration:",
+    "Because `archive_session` can only archive coordinator-created children",
+    "when migrating or re-queuing unfinished work from non-child/pre-Project sessions, reuse an existing healthy live session in place via `send_session_message` when its checkout, branch, and scope are safe to continue",
+    "whenever a fresh coordinated worktree must be spawned instead, output a concise manual-archive checklist listing the superseded legacy session names/links so the user can archive them in one pass",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing legacy session migration contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "migrating or re-queuing unfinished work from non-child/pre-Project sessions",
+    "reuse healthy live sessions in place via `send_session_message` when safe or output a concise manual-archive checklist of superseded legacy session names/links whenever a fresh coordinated worktree is spawned",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing legacy session migration note: ${phrase}`,
+    );
+  }
+});

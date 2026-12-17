@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.5"
+  version: "1.2.6"
 ---
 
 # Queue
@@ -67,6 +67,11 @@ Portable across Copilot App, CLI, and Codex.
      audits, investigations, and "audit X" tasks in an isolated `worktree` (`workspace_type: "worktree"`, never
      `session_kind: "chat"`)** with a read-only-first gate; reserve `session_kind: "chat"` for non-code work. Mark
      superseded release queue items `cancelled` once clean.
+   - **Legacy/pre-Project session migration:** Because `archive_session` can only archive coordinator-created children,
+     when migrating or re-queuing unfinished work from non-child/pre-Project sessions, reuse an existing healthy live
+     session in place via `send_session_message` when its checkout, branch, and scope are safe to continue; whenever a
+     fresh coordinated worktree must be spawned instead, output a concise manual-archive checklist listing the
+     superseded legacy session names/links so the user can archive them in one pass.
    - **Blocking defects vs. pre-existing hardening:** Separate blocking defects from pre-existing infra hardening
      (queue as `P2`; never block a targeted fix on provisioning hosts/VMs/accounts).
    - **Release-freeze discipline:** Respect `release_freeze` (`on`, or auto during a `P0` cut): freeze only `<default>`
