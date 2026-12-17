@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.8.13"
+      "version": "2.8.14"
     },
     {
       "name": "statuslines",
@@ -168,7 +168,7 @@
       "name": "release-doctor",
       "source": "./skills/release-doctor",
       "description": "Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release.",
-      "version": "1.0.1"
+      "version": "1.1.0"
     },
     {
       "name": "diff",
