@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
 ---
 
 # PR Workflow
@@ -153,8 +153,12 @@ support never blocks delivery.
    the PR, pause further automated bot review-fix loops by default: push a new
    fix only for a clear, high-severity blocking bug or failing required check,
    and otherwise escalate via `ask_user` instead of pushing commits that
-   dismiss human approval or restart bot review cycles. Stop on unresolved
-   findings or missing evidence.
+   dismiss human approval or restart bot review cycles. Before running
+   `git push` for any bot-driven fix commit, verify live human `APPROVED`
+   reviews on GitHub so an approval submitted while edits were in flight is not
+   silently dismissed; if a human approval appeared, pause and escalate via
+   `ask_user` unless the fix resolves a blocking bug or failing required check.
+   Stop on unresolved findings or missing evidence.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an
    explicit user request or a validated `go` or `repo-maintain` handoff
    (`"autoMerge": true`) with its authorization source; a later explicit user

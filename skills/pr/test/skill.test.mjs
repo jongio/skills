@@ -133,7 +133,10 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /review-snowball circuit breaker/);
   assert.match(normalizedSkill, /count completed automated review-fix rounds directly from GitHub PR review and commit history \(automated review submissions followed by pushed fix commits on the PR\) rather than local session memory so the 2-round cap survives restarts, compaction, and recovery turns/);
   assert.match(normalizedSkill, /Once a human reviewer has already `APPROVED` the PR, pause further automated bot review-fix loops by default: push a new fix only for a clear, high-severity blocking bug or failing required check, and otherwise escalate via `ask_user` instead of pushing commits that dismiss human approval or restart bot review cycles/);
+  assert.match(normalizedSkill, /Before running `git push` for any bot-driven fix commit, verify live human `APPROVED` reviews on GitHub so an approval submitted while edits were in flight is not silently dismissed/);
   assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
+  assert.match(normalizedMonitoring, /Pre-push live approval check:.*Right before running `git push` for any bot-driven fix commit, verify live human `APPROVED` reviews on GitHub.*not silently dismissed/);
+  assert.match(normalizedMonitoring, /humanApproved.*activeHumanApprovals.*dismissedHumanApprovals.*automatedReviewFixRounds.*reviewSnowballCapReached.*pauseBotFixLoopRecommended/);
   assert.match(normalizedMonitoring, /Baseline \(initial or pre-publication\) production or test footprint is disproportionate to comparable sibling code and the user's goal/);
   assert.match(normalizedMonitoring, /Check baseline proportionality in Stage 2 \(Preflight\) before publication/);
   assert.match(normalizedMonitoring, /simplification or deletion candidates \(speculative CLI parsers, redundant formatting or summary builders, and repetitive copy-pasted test fixture boilerplate\)/);

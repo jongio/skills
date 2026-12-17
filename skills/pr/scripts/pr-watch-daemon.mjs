@@ -17,6 +17,103 @@ export function isCopilotBotLogin(login) {
   );
 }
 
+export function isAutomatedReviewerLogin(authorOrLogin, botLogins = null) {
+  if (!authorOrLogin) return false;
+  if (typeof authorOrLogin === "object") {
+    if (authorOrLogin.__typename === "Bot" || authorOrLogin.authorType === "Bot") return true;
+    return isAutomatedReviewerLogin(authorOrLogin.login ?? authorOrLogin.author, botLogins);
+  }
+  const login = String(authorOrLogin).trim();
+  if (!login) return false;
+  if (botLogins && botLogins.has(login.toLowerCase())) return true;
+  return isCopilotBotLogin(login) || /\[bot\]$/i.test(login);
+}
+
+export function computeReviewLoopGuards({
+  reviews = [],
+  headOid = "",
+  reviewDecision = null,
+  unresolvedThreads = [],
+  bodyFindings = [],
+  botLogins = null,
+} = {}) {
+  const knownBots = new Set(botLogins || []);
+  for (const r of reviews || []) {
+    if (r?.author?.__typename === "Bot" && r.author?.login) {
+      knownBots.add(String(r.author.login).trim().toLowerCase());
+    }
+  }
+  for (const t of unresolvedThreads || []) {
+    for (const c of t?.comments || []) {
+      if ((c?.author?.__typename === "Bot" || c?.authorType === "Bot") && (c?.author?.login || c?.author)) {
+        const login = typeof c.author === "object" ? c.author.login : c.author;
+        if (login) knownBots.add(String(login).trim().toLowerCase());
+      }
+    }
+  }
+
+  let dismissedHumanApprovals = 0;
+  const latestHumanDecisionByLogin = new Map();
+  const reviewedPriorCommitOids = new Set();
+
+  for (const r of reviews || []) {
+    if (!r) continue;
+    const isBot = isAutomatedReviewerLogin(r.author, knownBots);
+    if (isBot) {
+      if (r.state !== "PENDING" && r.submittedAt && !isErroredCopilotReview(r)) {
+        const commitOid = typeof r.commit?.oid === "string" ? r.commit.oid.trim() : "";
+        if (commitOid && headOid && commitOid !== headOid) {
+          reviewedPriorCommitOids.add(commitOid);
+        }
+      }
+      continue;
+    }
+    const login = typeof r.author?.login === "string" ? r.author.login.trim() : "";
+    if (!login) continue;
+    if (r.state === "DISMISSED") {
+      dismissedHumanApprovals += 1;
+      continue;
+    }
+    if (r.state === "PENDING" || !r.submittedAt) continue;
+    if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED") {
+      latestHumanDecisionByLogin.set(login.toLowerCase(), { login, state: r.state });
+    }
+  }
+
+  const activeHumanApprovals = [...latestHumanDecisionByLogin.values()]
+    .filter((entry) => entry.state === "APPROVED")
+    .map((entry) => entry.login);
+  const humanApproved = activeHumanApprovals.length > 0;
+  const automatedReviewFixRounds = reviewedPriorCommitOids.size;
+  const reviewSnowballCapReached = automatedReviewFixRounds >= 2;
+
+  const hasFeedback = (unresolvedThreads || []).length > 0 || (bodyFindings || []).length > 0;
+  const hasActiveHumanChangesRequested = [...latestHumanDecisionByLogin.values()].some(
+    (entry) => entry.state === "CHANGES_REQUESTED"
+  );
+  const hasHumanOrBlockingFeedback =
+    reviewDecision === "CHANGES_REQUESTED" ||
+    hasActiveHumanChangesRequested ||
+    (unresolvedThreads || []).some((t) => {
+      const comments = Array.isArray(t?.comments) ? t.comments : [];
+      return comments.length === 0 || comments.some((c) => !isAutomatedReviewerLogin(c, knownBots));
+    }) ||
+    (bodyFindings || []).some(
+      (f) => !isAutomatedReviewerLogin(f?.author, knownBots) || f?.state === "CHANGES_REQUESTED"
+    );
+  const pauseBotFixLoopRecommended =
+    (humanApproved || reviewSnowballCapReached) && hasFeedback && !hasHumanOrBlockingFeedback;
+
+  return {
+    humanApproved,
+    activeHumanApprovals,
+    dismissedHumanApprovals,
+    automatedReviewFixRounds,
+    reviewSnowballCapReached,
+    pauseBotFixLoopRecommended,
+  };
+}
+
 function normalizeReviewerLogin(login) {
   const normalized = String(login || "").trim().toLowerCase();
   return isCopilotBotLogin(normalized) ? "copilot-pull-request-reviewer" : normalized;
@@ -1352,7 +1449,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
             state
             submittedAt
             commit { oid }
-            author { login }
+            author { __typename login }
             body
           }
         }
@@ -1367,7 +1464,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
             comments(first: 20) {
               nodes {
                 databaseId
-                author { login }
+                author { __typename login }
                 body
               }
             }
@@ -2421,6 +2518,23 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     pendingReviewers: combinedPendingReviewers,
     otherPendingReviewers: nonCopilotPendingReviewers,
   });
+  const threadBotLogins = new Set();
+  for (const t of pr.reviewThreads?.nodes || []) {
+    for (const c of t?.comments?.nodes || []) {
+      if (c?.author?.__typename === "Bot" && c.author?.login) {
+        threadBotLogins.add(String(c.author.login).trim().toLowerCase());
+      }
+    }
+  }
+  const reviewLoopGuards = computeReviewLoopGuards({
+    reviews: pr.reviews?.nodes || [],
+    headOid,
+    reviewDecision: pr.reviewDecision,
+    unresolvedThreads,
+    bodyFindings,
+    botLogins: threadBotLogins,
+  });
+
   const statusPayload = {
     timestamp: nowIso,
     headRefOid: headOid,
@@ -2439,6 +2553,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     validHeadCopilotReviewsCount: validHeadCopilotReviews.length,
     unresolvedThreadsCount: unresolvedThreads.length,
     bodyFindingsCount: bodyFindings.length,
+    ...reviewLoopGuards,
     ...(cancelledCopilotRunIds.length > 0 ? { cancelledCopilotRunIds } : {}),
   };
 
@@ -2453,6 +2568,25 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         : !copilotReviewComplete
           ? " Copilot review on the current head is still pending; relaunch watch and do not stop or pause for merge approval."
           : "";
+    let remediation =
+      `Address or disposition the reported feedback, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`;
+    if (reviewLoopGuards.humanApproved || reviewLoopGuards.reviewSnowballCapReached) {
+      const guardReasons = [];
+      if (reviewLoopGuards.humanApproved) {
+        guardReasons.push(
+          `Human approval is active (${reviewLoopGuards.activeHumanApprovals.join(", ")}); stop pushing non-blocking bot fixes to avoid dismissing human approvals.`
+        );
+      }
+      if (reviewLoopGuards.reviewSnowballCapReached) {
+        guardReasons.push(
+          `Automated review-fix cap reached (${reviewLoopGuards.automatedReviewFixRounds} rounds); stop stacking bot-driven fix commits and run gut-check on the cumulative PR diff.`
+        );
+      }
+      const actionInstruction = reviewLoopGuards.pauseBotFixLoopRecommended
+        ? `Inspect for any clear, high-severity blocking bug; otherwise disposition non-blocking automated feedback without pushing or escalate via ask_user before pushing another commit, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`
+        : `Address only blocking or human feedback (verify live human approvals before pushing), disposition non-blocking bot feedback without pushing or escalate via ask_user, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`;
+      remediation = `${guardReasons.join(" ")} ${actionInstruction}`;
+    }
     return {
       events: [
         {
@@ -2463,9 +2597,9 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           bodyFindings,
           pendingReviewers: combinedPendingReviewers,
           expectedReviewers: effectiveExpectedReviewers,
+          ...reviewLoopGuards,
           relaunchRequired: true,
-          remediation:
-            `Address or disposition the reported feedback, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`,
+          remediation,
         },
       ],
       status: {
@@ -2502,6 +2636,10 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           ...(cancelledCopilotRunIds.length > 0 ? { cancelledCopilotRunIds } : {}),
         },
       ],
+      status: {
+        ...statusPayload,
+        ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
+      },
     };
   }
 
