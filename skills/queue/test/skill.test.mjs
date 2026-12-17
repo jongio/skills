@@ -241,3 +241,21 @@ test("workflow enforces idempotent pre-spawn deduplication and immediate owner_s
     assert.ok(readme.includes(phrase), `README.md missing pre-spawn dedup note: ${phrase}`);
   }
 });
+
+test("coordinator pr-mode merge-lock instructions forbid --delete-branch", () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  for (const phrase of [
+    "in `pr` mode, coordinator merge-lock messages must run `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>` without `--delete-branch`",
+    "leaving guarded post-merge remote ref cleanup to `pr` stage 7 and worktree cleanup to `archive_session`",
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing pr-mode merge-lock --delete-branch guard: ${phrase}`,
+    );
+  }
+  assert.doesNotMatch(
+    normalized,
+    /gh pr merge [^\n`]*--delete-branch/,
+    "SKILL.md must not show gh pr merge with --delete-branch",
+  );
+});

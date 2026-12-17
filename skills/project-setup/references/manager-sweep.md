@@ -53,7 +53,11 @@ clean no-op sweeps when all four checks find nothing actionable.
     maintainer workflow approval or review with no new failures, review-body or
     conversation comments, unresolved threads, conflicts, or state changes.
 - Drain eligible `ready_to_merge` branches through the per-repo single-writer
-  merge lock, promote unblocked `blocked` rows to `queued` (preserving active
+  merge lock (in `pr` mode, coordinator merge-lock messages must run
+  `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>`
+  without `--delete-branch`, leaving guarded post-merge remote ref cleanup to
+  `pr` stage 7 and worktree cleanup to `archive_session`), promote unblocked
+  `blocked` rows to `queued` (preserving active
   release-hold `depends_on` edges), resume unblocked `owner_session_id`
   workers, and launch ready FIFO `queued` items up to `max_parallel_workers`.
   Before calling `create_session` for any ready `queued` row, verify the row is
