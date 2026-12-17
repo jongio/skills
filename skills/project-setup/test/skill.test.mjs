@@ -607,3 +607,43 @@ test("coordinator pr-mode merge-lock instructions forbid --delete-branch in SKIL
     );
   }
 });
+
+test("GitHub Merge Queue reconciliation and eviction recovery in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Merge Queue `mergeQueueEntry` and `isInMergeQueue`",
+    "GitHub Merge Queue reconciliation:",
+    "active `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`",
+    "treat it as enqueued and stay silent: do not emit duplicate `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete remote branches, or archive the session prematurely",
+    "allow multiple approved PRs to be enqueued in order",
+    "evicted from the Merge Queue (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after admission, or `DIRTY`/`CONFLICTING` / failed queue checks)",
+    "wake the worker via `send_session_message` to rebase or fix the failing checks",
+    "Reconcile `done`, atomic expected-OID remote branch cleanup (when not auto-deleted by GitHub), and the 3-part archive gate ONLY after `state: MERGED`",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing Merge Queue contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "`mergeQueueEntry`/`isInMergeQueue`",
+    "Merge Queue: stay silent while active/`OPEN` (no duplicate `ask_user`/re-enqueue/archive)",
+    "enqueue approved PRs in order",
+    "wake on eviction (`mergeQueueEntry: null` after admission or `DIRTY`/`CONFLICTING`/failed checks)",
+    "run `done` + atomic expected-OID cleanup + 3-part archive only on `state: MERGED`",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing Merge Queue contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes("Merge Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery"),
+    "README.md missing Merge Queue reconciliation note",
+  );
+});

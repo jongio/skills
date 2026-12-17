@@ -27,11 +27,25 @@ clean no-op sweeps when all four checks find nothing actionable.
   `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus
   paginated `gh api graphql` / `--paginate` reads for `reviews` (including
   review bodies and commit OIDs), PR conversation `comments`, and unresolved
-  `reviewThreads`:
+  `reviewThreads` (plus Merge Queue `mergeQueueEntry` and `isInMergeQueue`):
   - Wake the worker via `send_session_message` if CI is still running without
     an external gate, if CI failed, if new review comments, review-body
     findings, PR conversation comments, or unresolved `reviewThreads` appeared,
     or if merge conflicts arose (`mergeStateStatus` conflicting/dirty).
+  - **GitHub Merge Queue reconciliation:** When a PR has an active
+    `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`,
+    treat it as enqueued and stay silent: do not emit duplicate `ask_user`
+    merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete remote
+    branches, or archive the session prematurely. When GitHub Merge Queue
+    serializes merges on `<default>`, allow multiple approved PRs to be
+    enqueued in order instead of waiting for the prior enqueued PR to reach
+    `MERGED` before enqueueing the next approved PR. If an admitted PR is
+    evicted from the Merge Queue (`mergeQueueEntry: null` /
+    `isInMergeQueue: false` while still `OPEN` after admission, or
+    `DIRTY`/`CONFLICTING` / failed queue checks), wake the worker via
+    `send_session_message` to rebase or fix the failing checks. Reconcile
+    `done`, atomic expected-OID remote branch cleanup (when not auto-deleted by
+    GitHub), and the 3-part archive gate ONLY after `state: MERGED`.
   - Verify current-head completion for every expected reviewer (empty
     `reviewRequests` and matching submitted reviews on `headRefOid`, not
     aggregate `reviewDecision` alone), zero unresolved `reviewThreads` or

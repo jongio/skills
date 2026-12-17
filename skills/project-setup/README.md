@@ -29,7 +29,8 @@ and local multi-session workspaces.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups; opt-in 15-45m runs the canonical
   [manager-sweep.md](references/manager-sweep.md) checklist covering
-  overlap/velocity checks, live GitHub PR state reconciliation for idle
+  overlap/velocity checks, live GitHub PR state reconciliation (including Merge
+  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery) for idle
   PR-mode workers, `ready_to_merge` drain and release-hold verification
   with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
   cleanup while keeping research/review/doc-analysis/planning/audit sessions

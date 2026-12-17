@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
 ---
 
 # Project Setup
@@ -177,13 +177,17 @@ Configure Project settings, delivery mode, models, and repo standards.
   (`git -C <worktree> rev-list --count origin/<default>..HEAD`), delivery-mode drift, or errors; for idle
   `in_progress`/`ready_to_merge` PR-mode workers, check live PR state read-only (`gh pr view --json` for `state`,
   `isDraft`, `reviewDecision`, `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`, plus paginated
-  `gh api graphql` / `--paginate` reads for `reviews`, `comments`, and unresolved `reviewThreads`): wake via
+  `gh api graphql` / `--paginate` reads for `reviews`, `comments`, and unresolved `reviewThreads`,
+  `mergeQueueEntry`/`isInMergeQueue`): wake via
   `send_session_message` if CI runs without an external gate, CI failed, new review/conversation comments or threads
   arrived, or merge conflicts arose; advance non-draft, unheld PRs to the merge gate (`ask_user` under
   `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`) only once checks, approvals, current-head
   expected reviews (not `reviewDecision` alone), feedback disposition, and fresh readiness clear; on `MERGED`/`CLOSED`,
   verify clean `HEAD == headRefOid` before marking `done`/`cancelled` and archiving under the 3-part gate (else keep
-  non-terminal and confirm via `ask_user`); stay silent on clean external waits; (3) drain `ready_to_merge` (auto-drain
+  non-terminal and confirm via `ask_user`); stay silent on clean external waits; Merge Queue: stay silent while
+  active/`OPEN` (no duplicate `ask_user`/re-enqueue/archive), enqueue approved PRs in order, wake on eviction
+  (`mergeQueueEntry: null` after admission or `DIRTY`/`CONFLICTING`/failed checks), run `done` + atomic expected-OID
+  cleanup + 3-part archive only on `state: MERGED`; (3) drain `ready_to_merge` (auto-drain
   release-held once cuts finish and `active_release_scope` clears), report non-zero held/blocked counts; (4) resume
   unblocked `owner_session_id` workers, fill to `max_parallel_workers` (health-gated if `auto`) by priority then
   oldest-first (FIFO), pulling from structured repo backlogs when low; (5) reconcile unarchived `done`/`cancelled`

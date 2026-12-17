@@ -31,8 +31,9 @@ queue instead of spawning isolated, colliding sessions.
   stamping the Project-scoped `Q-ID` in discoverable child metadata at
   creation, and saving `owner_session_id` immediately after each spawn), forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
   child session, or falls back cleanly on plain CLI hosts, carrying
-  `post_rebase_checks`, live GitHub PR state reconciliation for idle PR-mode
-  workers, explicit release-hold linkage and auto-drain for deferred
+  `post_rebase_checks`, live GitHub PR state reconciliation (including Merge
+  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery) for idle
+  PR-mode workers, explicit release-hold linkage and auto-drain for deferred
   `ready_to_merge` branches, `done`/`cancelled` code/PR straggler archiving
   (keeping research/review/doc-analysis/planning/audit sessions open until the
   user asks), stale manual-only `queued` flagging, and velocity

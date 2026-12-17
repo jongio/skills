@@ -259,3 +259,28 @@ test("coordinator pr-mode merge-lock instructions forbid --delete-branch", () =>
     "SKILL.md must not show gh pr merge with --delete-branch",
   );
 });
+
+test("workflow reconciles GitHub Merge Queue state and eviction recovery", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`mergeQueueEntry`/`isInMergeQueue`",
+    "Merge Queue: treat active `mergeQueueEntry`/`isInMergeQueue` as enqueued and stay silent while `OPEN` (no duplicate `ask_user`/re-enqueue/archive)",
+    "enqueue approved PRs in order",
+    "wake via `send_session_message` on eviction (`mergeQueueEntry: null` while `OPEN` after admission or `DIRTY`/`CONFLICTING`/failed checks)",
+    "run `done` + atomic expected-OID remote cleanup (if not auto-deleted) + 3-part archive only after `state: MERGED`",
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing Merge Queue contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    readme.includes("Merge Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery"),
+    "README.md missing Merge Queue reconciliation note",
+  );
+});
