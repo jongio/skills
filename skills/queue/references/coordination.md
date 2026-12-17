@@ -2,7 +2,15 @@
 
 Self-contained operational checklists for coordinator wakeups, `manager_sweep`
 draining, PR and Merge Queue reconciliation, idempotent spawning, release holds,
-and child archiving.
+and child archiving. Scope `notify_on_idle: "always"` strictly to bounded
+one-shot workers; omit `notify_on_idle` on all scheduled/recurring child
+sessions (anything created with `schedule` or owning a
+`save_session_automation`, not just `architect` and `manager_sweep`) and
+require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly
+via `send_session_message`. Stay silent (emit no noisy acknowledgment turn such
+as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op
+`"finished processing"` / idle notifications whenever no queue transition,
+merge action, or user prompt is needed.
 
 ## 1. Live GitHub PR and Merge Queue Reconciliation (PR Mode)
 

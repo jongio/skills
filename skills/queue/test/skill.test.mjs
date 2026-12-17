@@ -440,3 +440,42 @@ test("workflow batches multiple ready_to_merge PRs into one ask_user merge card 
     "README.md missing batched ready-PR merge approval note",
   );
 });
+
+test("scopes notify_on_idle to one-shot workers, omits on all scheduled children, and stays silent on no-op notices", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const normalizedCoord = coordination.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    '`notify_on_idle: "always"` strictly on bounded one-shot workers (omit `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation`, not just `architect` and `manager_sweep`, and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`)',
+    "Silent no-op notifications:",
+    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing notify_on_idle / silent no-op contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    'Scope `notify_on_idle: "always"` strictly to bounded one-shot workers; omit `notify_on_idle` on all scheduled/recurring child sessions (anything created with `schedule` or owning a `save_session_automation`, not just `architect` and `manager_sweep`) and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.',
+    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+  ]) {
+    assert.ok(
+      normalizedCoord.includes(phrase),
+      `coordination.md missing notify_on_idle / silent no-op contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    'scoping `notify_on_idle: "always"` strictly to bounded one-shot workers while omitting `notify_on_idle` on all scheduled/recurring child sessions (which report actionable findings, `QUEUE-ADD:`, or errors via `send_session_message`)',
+    'keeping coordinators silent on `"was archived"` and no-op `"finished processing"` / idle notifications when no queue transition, merge action, or user prompt is needed',
+  ]) {
+    assert.ok(
+      readme.includes(phrase),
+      `README.md missing notify_on_idle / silent no-op note: ${phrase}`,
+    );
+  }
+});
