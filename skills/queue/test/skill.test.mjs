@@ -499,6 +499,7 @@ test("workflow surfaces batched once-per-(pr, headRefOid) approval-blocker ask_u
 
   for (const phrase of [
     "Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:",
+    "Across both idle and active `in_progress`/`ready_to_merge` PR-mode workers (read-only, without interrupting active watchers)",
     "CI green or `action_required` with completed clean Copilot review",
     "blocked ONLY on pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an external maintainer workflow gate (`action_required`)",
     "project_queue.approval_prompted_head_oid",

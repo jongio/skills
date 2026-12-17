@@ -59,7 +59,9 @@ merge action, or user prompt is needed.
   serializes merges), preserving exact-head pinning
   (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent
   branches when `<default>` (`main`) advances.
-- **Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:** When one
+- **Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:** Across
+  both idle and active `in_progress`/`ready_to_merge` PR-mode workers
+  (read-only, without interrupting active watchers), when one
   or more non-draft, non-queued `OPEN` PRs are otherwise merge-ready (CI green
   or `action_required` with completed clean Copilot review, expected bot/Copilot
   review completed on `headRefOid`, zero unresolved `reviewThreads` or
