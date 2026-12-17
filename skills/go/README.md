@@ -18,7 +18,10 @@ small reversible internal fixes). If `gut-check` or plan-time `rubber-duck`
 raises a material design concern (`ASK_USER` or `WAIT_OR_REDESIGN`), `go`
 stops and asks the user before running `test-doctor` or editing code.
 Once the design clears, `go` plans, runs targeted regression tests with Test
-Doctor before implementation, and implements. For other tasks, it calls [`ready`](../ready/SKILL.md) on the
+Doctor before implementation, then implements the change. The mandatory
+Simplest Version gate pairs new public surface with production callers, reports
+1-2 cuts or reasons to keep them, and answers "Is this PR the simplest version
+of this fix?" After review, `go` normally calls [`ready`](../ready/SKILL.md) on the
 whole proposed PR with the original goal, current evidence, and a request for a
 second look; only `READY` permits handoff. When the task introduces or materially
 updates `ready`, `go` does not invoke the new skill on itself; it uses focused

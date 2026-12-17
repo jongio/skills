@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.9.5"
+      "version": "2.9.6"
     },
     {
       "name": "statuslines",
@@ -96,7 +96,7 @@
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.4.3"
+      "version": "1.4.4"
     },
     {
       "name": "retro",
@@ -180,7 +180,7 @@
       "name": "ready",
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
-      "version": "1.1.1"
+      "version": "1.1.2"
     },
     {
       "name": "gut-check",

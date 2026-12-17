@@ -21,6 +21,8 @@ public-surface, UX, or deferred-slice changes, `go` also runs a bounded
 read-only `rubber-duck` plan review; small reversible internal fixes fast-path
 without extra friction. Material design concerns stop for user confirmation
 before tests or edits begin.
+After implementation, the mandatory Simplest Version gate checks production
+callers and 1-2 possible cuts, then answers "Is this PR the simplest version of this fix?"
 Before handing off to `pr`, `go` normally invokes `ready` on the whole proposed
 PR with the original goal, check results, and a request for a second look.
 When the task introduces or materially updates `ready`, `go` does not invoke
