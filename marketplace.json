@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.9.0"
+      "version": "2.9.1"
     },
     {
       "name": "statuslines",
@@ -90,7 +90,7 @@
       "name": "pr",
       "source": "./skills/pr",
       "description": "A concise checklist workflow for taking changes from local commit and preflight checks through PR submission, review resolution, CI monitoring, and merge.",
-      "version": "1.4.4"
+      "version": "1.4.5"
     },
     {
       "name": "go",
@@ -192,13 +192,13 @@
       "name": "project-setup",
       "source": "./skills/project-setup",
       "description": "Configure coordinated Project settings, delivery mode (pr vs. local-main), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview.",
-      "version": "1.4.9"
+      "version": "1.4.10"
     },
     {
       "name": "queue",
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
-      "version": "1.2.8"
+      "version": "1.2.9"
     },
     {
       "name": "interview",

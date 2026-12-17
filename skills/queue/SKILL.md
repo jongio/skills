@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.8"
+  version: "1.2.9"
 ---
 
 # Queue
@@ -96,9 +96,10 @@ Portable across Copilot App, CLI, and Codex.
 ### Coordinator session
 
 Save into canonical `project_queue` (session SQLite in Copilot; untracked `<git-common-dir>/project-state.json` without
-SQLite; do not duplicate into `todos`; before reading or writing `resource_locks` or `reasoning_effort` on an existing
-SQLite `project_queue`, check `PRAGMA table_info(project_queue)` and `ALTER TABLE project_queue ADD COLUMN` for missing
-columns, preserving existing rows). Open `session-progress` with `input: { scope: "fleet" }` only if configured. On
+SQLite; do not duplicate into `todos`; before reading or writing `resource_locks`, `reasoning_effort`, or
+`approval_prompted_head_oid` on an existing SQLite `project_queue`, check `PRAGMA table_info(project_queue)` and
+`ALTER TABLE project_queue ADD COLUMN` for missing columns, preserving existing rows). Open `session-progress` with
+`input: { scope: "fleet" }` only if configured. On
 every intake (including `QUEUE-ADD` batches), worker completion, error, or `manager_sweep`, assertively drive the
 backlog down to zero:
 
@@ -107,7 +108,10 @@ backlog down to zero:
 - Inspect idle non-archived `in_progress` worktrees for unhanded-off commits or delivery-mode drift, and for idle
   `in_progress`/`ready_to_merge` PR-mode workers reconcile live GitHub PR and Merge Queue state read-only (`gh pr view`
   + paginated GraphQL) before waking workers or advancing to merge per
-  [coordination reference](references/coordination.md).
+  [coordination reference](references/coordination.md), surfacing a single batched once-per-`(pr, headRefOid)`
+  `ask_user` approval-blocker card (persisted in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready
+  PRs blocked only on human reviewer or external maintainer workflow approval and staying silent on that same head once
+  acknowledged.
 - Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile unarchived `done`/`cancelled` children
   under the strict 3-part archive gate (`archive_session`) per [coordination reference](references/coordination.md),
   **never auto-archiving research, review, doc-analysis, planning, or audit sessions**.

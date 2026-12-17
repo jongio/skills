@@ -90,12 +90,35 @@ idle, or call `task_complete` while any required CI check on the current head is
 still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon.mjs watch`
 running until both CI checks and expected reviews finish on the current head,
 and yield to idle only when explicitly gated on external maintainer workflow
-approval or a user-confirmed draft hold. Before yielding to idle on
+approval, a user-confirmed draft hold, or an acknowledged standalone
+approval-only wait below. Before yielding to idle on
 `action_required` upstream workflows, wait for expected Copilot review on the
 current head and resolve or disposition any resulting Copilot feedback (until
 `pr-watch-daemon.mjs watch` emits `ACTION_REQUIRED` with completed clean
-Copilot review). For multi-PR watches, retain the cursor per PR. Do
-not use a recurring prompt schedule or tight polling.
+Copilot review). When running standalone (not coordinator-managed) and a
+non-draft PR reaches CI green (or `action_required` with completed clean
+Copilot review), expected bot/Copilot review complete on the current head, and
+zero unresolved threads or undispositioned feedback while blocked ONLY on
+pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending
+human `reviewRequests`) or an external maintainer workflow gate
+(`action_required`), surface one concise `ask_user` checkpoint per `headRefOid`
+naming the PR, short head SHA, CI/Copilot status, and exact pending human
+reviewer(s) or maintainer gate (offering `Keep waiting silently on this head
+until approved or changed`, `Re-request / ping reviewer(s)`, or `Handle
+manually`) instead of silently idling or looping. Once the user acknowledges
+`Keep waiting silently on this head until approved or changed`, pause visible
+60s polling updates and yield on that same `headRefOid` as an explicit exception
+to the pending-review continuous-wait and visible-update cadence above (without
+claiming completion or relaxing any merge gate), resuming
+`pr-watch-daemon.mjs watch` when the user asks to recheck or when approval
+arrives, new feedback/CI failure appears, or a new `headRefOid` is pushed. When
+coordinator-managed and reaching that same approval-only blocker state, send one
+concise once-per-`headRefOid` approval-blocker notice to the coordinator via
+`send_session_message` (`purpose: "needs_input"`) naming the PR, short head SHA,
+CI/Copilot status, and exact pending reviewer(s) or maintainer gate so the
+coordinator can surface its batched card even when `manager_sweep=off`. For multi-PR watches,
+retain the cursor per PR. Do not use a recurring prompt schedule or tight
+polling.
 
 During long work, report stage, elapsed time, last result, and next event at
 least every 60 seconds. Send a visible progress update and a timestamped PR
@@ -243,8 +266,9 @@ Likewise, never stop monitoring, send a pre-merge handoff, go idle, or call
 `task_complete` while any required CI check on the current head is still
 `IN_PROGRESS`, `QUEUED`, or `PENDING` (keep `pr-watch-daemon.mjs watch` running
 until both CI checks and expected reviews finish on the current head, yielding
-to idle only when explicitly gated on external maintainer workflow approval or a
-user-confirmed draft hold, and only after expected Copilot review completes on
+to idle only when explicitly gated on external maintainer workflow approval, a
+user-confirmed draft hold, or an acknowledged standalone approval-only wait
+above, and only after expected Copilot review completes on
 the current head with all resulting Copilot feedback resolved or dispositioned).
 GitHub also removes a requested reviewer from `reviewRequests` the moment they
 submit a `COMMENTED` or `CHANGES_REQUESTED` review, so always re-fetch live

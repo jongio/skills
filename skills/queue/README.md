@@ -39,7 +39,10 @@ queue instead of spawning isolated, colliding sessions.
   Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery) for idle
   PR-mode workers, batched ready-PR merge approval (one structured `ask_user`
   merge card per sweep under default `merge_policy=ask` with serial single-writer
-  execution or ordered Merge Queue admission), explicit release-hold linkage and
+  execution or ordered Merge Queue admission), batched once-per-`(pr, headRefOid)`
+  approval-blocker `ask_user` checkpoints (persisted in
+  `project_queue.approval_prompted_head_oid` so subsequent sweeps stay silent on
+  the same head once acknowledged), explicit release-hold linkage and
   auto-drain for deferred
   `ready_to_merge` branches, `done`/`cancelled` code/PR straggler archiving
   (keeping research/review/doc-analysis/planning/audit sessions open until the
