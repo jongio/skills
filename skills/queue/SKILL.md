@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.10"
+  version: "1.2.11"
 ---
 
 # Queue
@@ -145,9 +145,13 @@ backlog down to zero:
   `medium` run), and record the chosen `reasoning_effort` per queued task in `project_queue.reasoning_effort`. When the
   spawn schema omits `kickoff.agent`, start `kickoff.prompt` by instructing the worker to invoke the matching skill
   first (`go` with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
-- **Silent no-op notifications:** Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or
-  `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition,
-  merge action, or user prompt is needed.
+- **Silent no-op notifications:** Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`,
+  `"waiting"`, or `"awaiting your confirmation"`) on `"was archived"`, no-op `"finished processing"` / idle
+  notifications, and `"Child session needs your input."` notifications whenever no queue transition, merge action, or
+  user prompt is needed. On a `"Child session needs your input."` notification, inspect whether the child prompt is an
+  internal operational routing question the coordinator can resolve via `answer_session_input`; if it is a user-facing
+  `ask_user` prompt (which the child already displays directly in its own session), stay completely silent unless an
+  independent sweep action or queue transition is also occurring.
 - In Codex/other hosts without `create_session`: resolve each item's `target_repo` checkout from
   `project_config.repos_json` (or `code_root`), fetch `origin/<default>` when an `origin` remote exists, and create
   isolated `git worktree` checkouts from `origin/<default>` (or local `<default>`) under `worktree_root`; dispatch

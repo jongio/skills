@@ -19,7 +19,7 @@ alwaysApply: true
   `ask_user` to main; `merge-tree`, reuse workers for 1-branch merges, honor
   `merge_policy`; always use `ask_user` even in `autopilot` (field
   `title`+`description`, durable); flag stale manual-only `queued` items & held
-  counts; stay silent on no-op sweeps/archive/idle notices.
+  counts; stay silent on no-op sweeps/archive/idle/input notices.
 - **Verify rendered UI:** Inspect/note gaps.
 - **Auto-archive:** Reconcile unarchived `done`/`cancelled` non-scheduled
   code/PR stragglers on wakeups/sweeps; `archive_session` only `idle`,

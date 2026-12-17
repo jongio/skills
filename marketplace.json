@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.9.2"
+      "version": "2.9.3"
     },
     {
       "name": "statuslines",
@@ -192,13 +192,13 @@
       "name": "project-setup",
       "source": "./skills/project-setup",
       "description": "Configure coordinated Project settings, delivery mode (pr vs. local-main), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview.",
-      "version": "1.4.11"
+      "version": "1.4.12"
     },
     {
       "name": "queue",
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
-      "version": "1.2.10"
+      "version": "1.2.11"
     },
     {
       "name": "interview",

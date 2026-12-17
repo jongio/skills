@@ -8,9 +8,15 @@ sessions (anything created with `schedule` or owning a
 `save_session_automation`, not just `architect` and `manager_sweep`) and
 require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly
 via `send_session_message`. Stay silent (emit no noisy acknowledgment turn such
-as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op
-`"finished processing"` / idle notifications whenever no queue transition,
-merge action, or user prompt is needed.
+as `"Noted."`, `"archived"`, `"waiting"`, or `"awaiting your confirmation"`) on
+`"was archived"`, no-op `"finished processing"` / idle notifications, and
+`"Child session needs your input."` notifications whenever no queue transition,
+merge action, or user prompt is needed. On a `"Child session needs your input."`
+notification, inspect whether the child prompt is an internal operational
+routing question the coordinator can resolve via `answer_session_input`; if it
+is a user-facing `ask_user` prompt (which the child already displays directly
+in its own session), stay completely silent unless an independent sweep action
+or queue transition is also occurring.
 
 ## 1. Live GitHub PR and Merge Queue Reconciliation (PR Mode)
 

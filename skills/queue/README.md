@@ -50,9 +50,11 @@ queue instead of spawning isolated, colliding sessions.
   "always"` strictly to bounded one-shot workers while omitting `notify_on_idle`
   on all scheduled/recurring child sessions (which report actionable findings,
   `QUEUE-ADD:`, or errors via `send_session_message`), keeping coordinators
-  silent on `"was archived"` and no-op `"finished processing"` / idle
-  notifications when no queue transition, merge action, or user prompt is
-  needed, and velocity bottleneck flags to the coordinator.
+  silent on `"was archived"`, no-op `"finished processing"` / idle
+  notifications, and user-facing `"Child session needs your input."`
+  notifications when no internal `answer_session_input` routing, queue
+  transition, merge action, or independent sweep action is needed, and velocity
+  bottleneck flags to the coordinator.
 - Stays strictly intake-only: never edits application code or spawns
   uncoordinated worktrees.
 

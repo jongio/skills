@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.11"
+  version: "1.4.12"
 ---
 
 # Project Setup
@@ -184,9 +184,13 @@ Configure Project settings, delivery, models, and standards.
   oldest-first (FIFO), pulling from structured repo backlogs when low; (5) reconcile unarchived `done`/`cancelled`
   children under the strict 3-part archive gate (`archive_session` or `git worktree prune`), **never auto-archiving
   research, review, doc-analysis, planning, or audit sessions**, and flag stale manual-only `queued` items.
-  **Silent no-op notifications:** Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or
-  `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition,
-  merge action, or user prompt is needed.
+  **Silent no-op notifications:** Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`,
+  `"waiting"`, or `"awaiting your confirmation"`) on `"was archived"`, no-op `"finished processing"` / idle
+  notifications, and `"Child session needs your input."` notifications whenever no queue transition, merge action, or
+  user prompt is needed. On a `"Child session needs your input."` notification, inspect whether the child prompt is an
+  internal operational routing question the coordinator can resolve via `answer_session_input`; if it is a user-facing
+  `ask_user` prompt (which the child already displays directly in its own session), stay completely silent unless an
+  independent sweep action or queue transition is also occurring.
   **Legacy/pre-Project sessions:** When migrating or re-queuing unfinished work from non-child/pre-Project sessions,
   reuse a healthy live session via `send_session_message` if checkout, branch, and scope are safe; when spawning a fresh
   coordinated worktree instead, emit a concise manual-archive checklist of superseded legacy session names/links so the

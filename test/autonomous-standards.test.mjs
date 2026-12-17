@@ -28,7 +28,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /merge_policy/);
   assert.match(rule, /always use `ask_user` even in `autopilot`/);
   assert.match(rule, /field\s+`title`\+`description`/);
-  assert.match(rule, /stay silent on no-op sweeps\/archive\/idle notices/);
+  assert.match(rule, /stay silent on no-op sweeps\/archive\/idle\/input notices/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
   assert.match(rule, /only `idle`,\s+verified-merged/);
