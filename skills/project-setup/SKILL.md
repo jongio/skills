@@ -257,10 +257,11 @@ delivery mode, models, and repo standards. Portable and idempotent.
        or automations exist (when `archive_session` is unavailable and all 3 checks pass, remove verified merged
        worktrees, run `git worktree prune`, and delete merged branches). **Never auto-archive research, review,
        doc-analysis, planning, or audit sessions** (even after `ask_user`, filing a tracking issue, or zero Git edits) -
-       keep them open until the user explicitly asks. Keep an audit/planning row open (never mark `done`) while
-       actionable findings await `ask_user`; once dispositioned, mark `done` (or `cancelled`) while keeping the session
-       unarchived. Child sessions must never report "ready to archive" on research, review, doc-analysis, planning, or
-       audit handoffs. Stop worktree-local background build daemons before archiving.
+       keep them open until the user explicitly asks. Keep an audit/planning row non-terminal while actionable findings
+       await `ask_user` or same-worktree fixes remain unmerged; once dispositioned with no unmerged work, mark
+       `done`/`cancelled` and keep the session unarchived. Child sessions must never report "ready to archive" on
+       research, review, doc-analysis, planning, or audit handoffs. Stop worktree-local background build daemons before
+       archiving.
    - Reconcile automations via persisted IDs (`manager_automation_id`,
      `manager_session_id`, `architect_session_id`, `architect_automation_id`)
      with `save_session_automation` (`clear: true` if `off`; migrate legacy

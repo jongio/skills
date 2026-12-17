@@ -152,8 +152,8 @@ test("workflow covers done straggler archiving, research/audit retention, releas
     "unused zero-turn duplicate stub",
     "Never auto-archive research, review, doc-analysis, planning, or audit sessions",
     "even after `ask_user`, filing a tracking issue, or zero Git edits",
-    "Never mark an audit/planning row `done` while actionable findings await `ask_user`",
-    "once dispositioned, mark `done` (or `cancelled`) while keeping the session unarchived",
+    "Never mark an audit/planning row `done` while actionable findings await `ask_user` or same-worktree fixes remain unmerged",
+    "once dispositioned with no unmerged work, mark `done`/`cancelled` and keep the session unarchived",
     'Never report "ready to archive" on research, review, doc-analysis, planning, or audit handoffs',
     "flag stale `queued` items requiring manual/human action (such as physical-device checks) in `manager_sweep` so they do not sit silently unlaunched",
   ]) {

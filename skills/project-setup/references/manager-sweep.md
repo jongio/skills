@@ -71,8 +71,11 @@ clean no-op sweeps when all four checks find nothing actionable.
 
 - First inspect open audit/planning sessions whose actionable findings have all
   been dispositioned (follow-ups queued in `project_queue`, tracking issue
-  filed, implemented, or declined): once zero actionable findings await
-  `ask_user`, mark the `project_queue` row `done` (or `cancelled` if declined)
+  filed, implemented, or declined): if approved fixes are being implemented in
+  the same worktree, keep the row non-terminal (`in_progress`/`ready_to_merge`)
+  until normal delivery checks pass. Otherwise, once zero actionable findings
+  await `ask_user` and no same-worktree implementation commits/PR remain
+  unmerged, mark the `project_queue` row `done` (or `cancelled` if declined)
   while keeping the session open and unarchived until the user explicitly asks
   to archive it.
 - Inspect all unarchived coordinated children from `list_sessions_and_chats`
@@ -103,12 +106,14 @@ clean no-op sweeps when all four checks find nothing actionable.
   auto-archive research, review, doc-analysis, planning, or audit sessions
   automatically (even after the user responds to `ask_user`, files a tracking
   issue, or the worktree has zero Git edits) - keep them open until the user
-  explicitly asks to archive them. Keep an audit or planning row open (do not
-  mark it `done`) while any actionable finding still awaits user disposition
-  via `ask_user` (including partial dispositions). Once all actionable findings
-  are dispositioned, mark the row `done` (or `cancelled` if declined) and leave
-  the session unarchived. Child sessions must never report "ready to archive"
-  on research, review, doc-analysis, planning, or audit handoffs.
+  explicitly asks to archive them. Keep an audit or planning row non-terminal
+  (do not mark it `done`) while any actionable finding still awaits user
+  disposition via `ask_user` (including partial dispositions) or while approved
+  same-worktree fixes have an unmerged implementation PR or commits. Once all
+  actionable findings are dispositioned and no same-worktree implementation
+  work remains unmerged, mark the row `done` (or `cancelled` if declined) and
+  leave the session unarchived. Child sessions must never report "ready to
+  archive" on research, review, doc-analysis, planning, or audit handoffs.
 
 ## 4. Stale Manual-Only `queued` Items
 
