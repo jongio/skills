@@ -373,3 +373,33 @@ test("workflow reconciles GitHub Merge Queue state and eviction recovery", async
     "README.md missing Merge Queue reconciliation note",
   );
 });
+
+test("workflow reuses healthy legacy/pre-Project sessions or emits manual-archive checklist", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Legacy/pre-Project session migration:",
+    "Because `archive_session` can only archive coordinator-created children",
+    "when migrating or re-queuing unfinished work from non-child/pre-Project sessions",
+    "reuse an existing healthy live session in place via `send_session_message` when its checkout, branch, and scope are safe to continue",
+    "whenever a fresh coordinated worktree must be spawned instead, output a concise manual-archive checklist listing the superseded legacy session names/links so the user can archive them in one pass",
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing legacy session migration contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "migrating or re-queuing unfinished work from non-child/pre-Project sessions",
+    "reusing healthy live sessions in place via `send_session_message` when safe or emitting a concise manual-archive checklist of superseded legacy session names/links whenever a fresh coordinated worktree is spawned",
+  ]) {
+    assert.ok(
+      readme.includes(phrase),
+      `README.md missing legacy session migration note: ${phrase}`,
+    );
+  }
+});

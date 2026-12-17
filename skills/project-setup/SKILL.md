@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.5"
+  version: "1.4.6"
 ---
 
 # Project Setup
@@ -167,6 +167,10 @@ Configure Project settings, delivery, models, and standards.
   oldest-first (FIFO), pulling from structured repo backlogs when low; (5) reconcile unarchived `done`/`cancelled`
   children under the strict 3-part archive gate (`archive_session` or `git worktree prune`), **never auto-archiving
   research, review, doc-analysis, planning, or audit sessions**, and flag stale manual-only `queued` items.
+  **Legacy/pre-Project sessions:** When migrating or re-queuing unfinished work from non-child/pre-Project sessions,
+  reuse a healthy live session via `send_session_message` if checkout, branch, and scope are safe; when spawning a fresh
+  coordinated worktree instead, emit a concise manual-archive checklist of superseded legacy session names/links so the
+  user can archive them in one pass (`archive_session` only archives coordinator-created children).
 
 4. **Summary:** repos, `worktree_root`, modes, reviewers, automations, concurrency, standards.
 

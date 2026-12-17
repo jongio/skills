@@ -68,8 +68,12 @@ and local multi-session workspaces.
   allowing non-empty `issue_ref`/`request_token` fallback only for the same
   logical item while rejecting conflicting or terminal owners - to adopt
   `owner_session_id` instead of duplicating, stamp the Project-scoped `Q-ID` in
-  discoverable child metadata at creation, and persist `owner_session_id`
-  immediately after each spawn).
+  discoverable child metadata at creation, persist `owner_session_id`
+  immediately after each spawn, and when migrating or re-queuing unfinished work
+  from non-child/pre-Project sessions, reuse healthy live sessions in place via
+  `send_session_message` when safe or output a concise manual-archive checklist
+  of superseded legacy session names/links whenever a fresh coordinated worktree
+  is spawned).
 
 ## Use it
 
