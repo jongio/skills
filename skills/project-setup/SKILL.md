@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.7"
+  version: "1.4.8"
 ---
 
 # Project Setup
@@ -64,19 +64,22 @@ Configure Project settings, delivery, models, and standards.
    - **Host-unavailable UI platforms (no live runner):** Ask once to accept `Not verified` in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask`).
    - **Optional schedules & board** (`off` / `on-request` default):
-     - `manager_sweep`: default `off` (`notify_on_idle: "always"` wakeups; opt-in 15-45m runs [manager
-       sweep](references/manager-sweep.md), staying silent with zero noise on clean no-op sweeps). Never schedule
-       `manager_sweep` inline (`inline: true` or directly on the main coordinator): run via `execution:
+     - `manager_sweep`: default `off` (`notify_on_idle: "always"` wakeups on bounded one-shot workers; opt-in 15-45m
+       runs [manager sweep](references/manager-sweep.md), staying silent with zero noise on clean no-op sweeps). Never
+       schedule `manager_sweep` inline (`inline: true` or directly on the main coordinator): run via `execution:
        "coordinator_subagent"` (or a dedicated child without `notify_on_idle`), messaging the coordinator via
        `send_session_message` only on findings/actions.
      - `architect_automation`: prompt with explicit cadence choices `off` (default), `1h` (hourly, `every_minutes: 60`),
-       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`; recommend `context_tier:
-       "long_context"` when supported + targeted per-file diffs over full raw patches for long-lived multi-repo
-       sessions; pass coordinator ID + `issue_tracking`/`issue_tracking_repos_json` so it deduplicates and files GitHub
-       issues directly for concrete verified findings when `issue_tracking=auto` after checking visibility, and reports
-       `issue_ref` via `send_session_message` with `purpose: "handoff"` (findings/backlog) or `purpose: "error"`
-       (broken sweeps/blockers), silent when clean; follow the OID short-circuit, live CI completion tracking, and
-       ref-pinned read contract in [manager sweep](references/manager-sweep.md)).
+       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`; omit `notify_on_idle` on all
+       scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation` - not just
+       `architect` and `manager_sweep` - and require them to report actionable findings, `QUEUE-ADD:`, or errors
+       explicitly via `send_session_message`; recommend `context_tier: "long_context"` when supported + targeted
+       per-file diffs over full raw patches for long-lived multi-repo sessions; pass coordinator ID +
+       `issue_tracking`/`issue_tracking_repos_json` so it deduplicates and files GitHub issues directly for concrete
+       verified findings when `issue_tracking=auto` after checking visibility, and reports `issue_ref` via
+       `send_session_message` with `purpose: "handoff"` (findings/backlog) or `purpose: "error"` (broken
+       sweeps/blockers), silent when clean; follow the OID short-circuit, live CI completion tracking, and ref-pinned
+       read contract in [manager sweep](references/manager-sweep.md)).
      - `session_board`: `on-request` (default) or `auto`; open with `input: { scope: "fleet" }` reading `project_queue`.
 
 3. **Persist canonical 2-table state and coordination contract.**
@@ -123,16 +126,19 @@ Configure Project settings, delivery, models, and standards.
 - **Worktree spawning & idempotent pre-spawn dedup:** Never run `/queue` tasks inline on multi-session hosts; launch one
   worktree child per item (pass `workspace_type: "worktree"` explicitly, and when an `origin` remote exists fetch
   `origin/<default>` and fast-forward clean local `<default>` before spawning, else local `<default>`; pass
-  `worker_agent`, `worker_mode`, `notify_on_idle: "always"`, `model_routing_json` using `worker` `medium` default or
-  `worker_high`, recording `reasoning_effort` per queued task; without `create_session`, single-slot via `go`, subagents
-  for 2+ disjoint). Follow the idempotent pre-spawn dedup guard in [manager sweep](references/manager-sweep.md) (persist
-  `project_queue` rows before `create_session`, adopt any live child matching the Project-scoped `Q-ID`, stamp `Q-ID` in
-  child metadata, persist `owner_session_id` immediately). Pass `delivery_mode`, `merge_policy`, `local_push_policy`,
-  `issue_tracking`, `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks`,
-  `accepted_unverified_ui_platforms_json`, and no-grandchild-spawn/coordinator-gated handoff in **every kickoff -
-  including read-only research, audit, and triage sessions**. Keep merges coordinator-gated until `merge-tree`,
-  `architect`, and `merge_policy` clear. If `issue_tracking=auto`, dedupe/create issues (check visibility), save
-  `issue_ref`, reconcile (`Fixes #N`, SHA, or `--reason "not planned"`).
+  `worker_agent`, `worker_mode`, `notify_on_idle: "always"` strictly on bounded one-shot workers - omitting
+  `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a
+  `save_session_automation`, which must report actionable findings, `QUEUE-ADD:`, or errors explicitly via
+  `send_session_message` - and `model_routing_json` using `worker` `medium` default or `worker_high`, recording
+  `reasoning_effort` per queued task; without `create_session`, single-slot via `go`, subagents for 2+ disjoint). Follow
+  the idempotent pre-spawn dedup guard in [manager sweep](references/manager-sweep.md) (persist `project_queue` rows
+  before `create_session`, adopt any live child matching the Project-scoped `Q-ID`, stamp `Q-ID` in child metadata,
+  persist `owner_session_id` immediately). Pass `delivery_mode`, `merge_policy`, `local_push_policy`, `issue_tracking`,
+  `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks`, `accepted_unverified_ui_platforms_json`,
+  and no-grandchild-spawn/coordinator-gated handoff in **every kickoff - including read-only research, audit, and triage
+  sessions**. Keep merges coordinator-gated until `merge-tree`, `architect`, and `merge_policy` clear. If
+  `issue_tracking=auto`, dedupe/create issues (check visibility), save `issue_ref`, reconcile (`Fixes #N`, SHA, or
+  `--reason "not planned"`).
 - **Cross-repo delivery:** Keep isolated worktrees and approval limits; route missing upstream prerequisites to an
   existing owning-repo worker or one new worktree (avoiding duplicate launches; never ask the user just to route repos),
   record `depends_on`, and verify the integrated cross-repo outcome before marking downstream `done`.
@@ -172,6 +178,9 @@ Configure Project settings, delivery, models, and standards.
   oldest-first (FIFO), pulling from structured repo backlogs when low; (5) reconcile unarchived `done`/`cancelled`
   children under the strict 3-part archive gate (`archive_session` or `git worktree prune`), **never auto-archiving
   research, review, doc-analysis, planning, or audit sessions**, and flag stale manual-only `queued` items.
+  **Silent no-op notifications:** Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or
+  `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition,
+  merge action, or user prompt is needed.
   **Legacy/pre-Project sessions:** When migrating or re-queuing unfinished work from non-child/pre-Project sessions,
   reuse a healthy live session via `send_session_message` if checkout, branch, and scope are safe; when spawning a fresh
   coordinated worktree instead, emit a concise manual-archive checklist of superseded legacy session names/links so the

@@ -43,8 +43,13 @@ queue instead of spawning isolated, colliding sessions.
   auto-drain for deferred
   `ready_to_merge` branches, `done`/`cancelled` code/PR straggler archiving
   (keeping research/review/doc-analysis/planning/audit sessions open until the
-  user asks), stale manual-only `queued` flagging, and velocity
-  bottleneck flags to the coordinator.
+  user asks), stale manual-only `queued` flagging, scoping `notify_on_idle:
+  "always"` strictly to bounded one-shot workers while omitting `notify_on_idle`
+  on all scheduled/recurring child sessions (which report actionable findings,
+  `QUEUE-ADD:`, or errors via `send_session_message`), keeping coordinators
+  silent on `"was archived"` and no-op `"finished processing"` / idle
+  notifications when no queue transition, merge action, or user prompt is
+  needed, and velocity bottleneck flags to the coordinator.
 - Stays strictly intake-only: never edits application code or spawns
   uncoordinated worktrees.
 

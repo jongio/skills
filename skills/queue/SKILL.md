@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.7"
+  version: "1.2.8"
 ---
 
 # Queue
@@ -131,13 +131,19 @@ backlog down to zero:
   before `create_session`, adopt any live child matching the Project-scoped `Q-ID`, stamp `Q-ID` in child metadata,
   persist `owner_session_id` immediately). When spawning, call `create_session` with `workspace_type: "worktree"` (never
   `branch` for code/audit workers), `kickoff.agent` from `worker_agent` (`"jongio-skills:dev"` default) when declared,
-  `kickoff.mode` from `worker_mode` (`autopilot` default), `notify_on_idle: "always"`, and validated
-  `model_routing_json.worker` (`medium` `reasoning_effort` default when supported). Automatically escalate to
-  `model_routing_json.worker_high` (`high`, or `reasoning_effort: "high"` when supported if `worker_high` is unset) for
-  high-risk tasks (auth/security fixes, billing/entitlements, database/schema migrations, breaking cross-repo protocol
-  cutovers, or retries after a failed `medium` run), and record the chosen `reasoning_effort` per queued task in
-  `project_queue.reasoning_effort`. When the spawn schema omits `kickoff.agent`, start `kickoff.prompt` by instructing
-  the worker to invoke the matching skill first (`go` with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
+  `kickoff.mode` from `worker_mode` (`autopilot` default), `notify_on_idle: "always"` strictly on bounded one-shot
+  workers (omit `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a
+  `save_session_automation`, not just `architect` and `manager_sweep`, and require them to report actionable findings,
+  `QUEUE-ADD:`, or errors explicitly via `send_session_message`), and validated `model_routing_json.worker` (`medium`
+  `reasoning_effort` default when supported). Automatically escalate to `model_routing_json.worker_high` (`high`, or
+  `reasoning_effort: "high"` when supported if `worker_high` is unset) for high-risk tasks (auth/security fixes,
+  billing/entitlements, database/schema migrations, breaking cross-repo protocol cutovers, or retries after a failed
+  `medium` run), and record the chosen `reasoning_effort` per queued task in `project_queue.reasoning_effort`. When the
+  spawn schema omits `kickoff.agent`, start `kickoff.prompt` by instructing the worker to invoke the matching skill
+  first (`go` with confirmed `delivery_mode`, `test-doctor`, `secops-doctor`).
+- **Silent no-op notifications:** Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or
+  `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition,
+  merge action, or user prompt is needed.
 - In Codex/other hosts without `create_session`: resolve each item's `target_repo` checkout from
   `project_config.repos_json` (or `code_root`), fetch `origin/<default>` when an `origin` remote exists, and create
   isolated `git worktree` checkouts from `origin/<default>` (or local `<default>`) under `worktree_root`; dispatch

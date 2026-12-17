@@ -781,3 +781,41 @@ test("batched ready-PR merge approval under default merge_policy=ask in SKILL.md
     "README.md missing batched ready-PR merge approval note",
   );
 });
+
+test("scopes notify_on_idle to one-shot workers, omits on all scheduled children, and stays silent on no-op notices", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    'notify_on_idle: "always"` strictly on bounded one-shot workers',
+    "omit `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation` - not just `architect` and `manager_sweep` - and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`",
+    "Silent no-op notifications:",
+    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing notify_on_idle / silent no-op contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    'Scope `notify_on_idle: "always"` strictly to bounded one-shot workers; omit `notify_on_idle` on all scheduled/recurring child sessions (anything created with `schedule` or owning a `save_session_automation`, not just `architect` and `manager_sweep`) and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.',
+    'stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing notify_on_idle / silent no-op contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    '`notify_on_idle: "always"` event wakeups strictly on bounded one-shot workers while omitting `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation`, which report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`',
+    'keeping coordinators silent on `"was archived"` and no-op `"finished processing"` / idle notifications when no queue transition, merge action, or user prompt is needed',
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing notify_on_idle / silent no-op note: ${phrase}`,
+    );
+  }
+});
