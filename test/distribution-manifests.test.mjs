@@ -1341,3 +1341,39 @@ test("repository workflows stay portable and do not ship personal fleet schedule
     "skills/repo-maintain/SKILL.md must remain 100% portable with zero hardcoded personal account names",
   );
 });
+
+test("deploy workflow scopes main pushes to site and thumbnail inputs and keeps manual dispatch", () => {
+  const workflow = workflows["deploy.yml"];
+  assert.ok(workflow, "deploy.yml must exist");
+  const onMatch = workflow.match(/^on:\r?\n([\s\S]*?)^permissions:/m);
+  assert.ok(onMatch, "deploy.yml must declare triggers before permissions");
+  const onBlock = onMatch[1]
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "" && !/^[ \t]*#/.test(line))
+    .join("\n");
+  assert.equal(
+    hasWorkflowTrigger(workflow, "pull_request"),
+    false,
+    "deploy.yml must not run on pull_request",
+  );
+  assert.match(onBlock, /^  workflow_dispatch:\s*$/m, "deploy.yml must preserve workflow_dispatch");
+  const pushMatch = onBlock.match(/^  push:\n((?:    .*(?:\n|$))+)/m);
+  assert.ok(pushMatch, "deploy.yml must trigger on push");
+  const pushBlock = pushMatch[1];
+  assert.match(pushBlock, /^    branches:\s*\[main\]\s*$/m, "deploy.yml push must target main");
+  assert.doesNotMatch(pushBlock, /^    paths-ignore:/m, "deploy.yml must use an explicit paths allowlist");
+  const pathsMatch = pushBlock.match(/^    paths:\n((?:      .*(?:\n|$))+)/m);
+  assert.ok(pathsMatch, "deploy.yml push must declare a paths filter");
+  const pathLines = pathsMatch[1].trimEnd().split("\n");
+  for (const line of pathLines) {
+    assert.match(line, /^      -\s+/, `unexpected non-item line in deploy.yml push paths: ${line}`);
+  }
+  const paths = pathLines.map((line) =>
+    line.replace(/^\s*-\s*/, "").replace(/^["']|["']$/g, "").trim(),
+  );
+  assert.deepEqual(
+    paths,
+    ["site/**", "skills/*/thumbnail.png", ".github/workflows/deploy.yml"],
+    "deploy.yml push paths must stay scoped to site, thumbnail, and deploy workflow inputs",
+  );
+});
