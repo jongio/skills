@@ -210,3 +210,10 @@ test("go supports queue handoff on separable PRs, bounded /fleet subtasks, and e
   assert.match(workflow, /any confirmed `pr_copilot_review` \(`--no-copilot` when `off`\) and `pr_reviewers_json` reviewers/);
   assert.match(workflow, /any linked `issue_ref` \(`owner\/repo#N` so `pr` automatically links `Fixes #N` or `Relates to`/);
 });
+
+test("go includes pre-staging and pre-rebase CRLF hygiene guidance", () => {
+  const implement = skill.split("3. **Implement and verify.**")[1].split("4. **Review.**")[0]
+    .replace(/\s+/g, " ");
+  assert.match(implement, /Before staging, committing, or rebasing, run `git diff --ignore-cr-at-eol --stat`/);
+  assert.match(implement, /restore any untouched CRLF-only files/);
+});

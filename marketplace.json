@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.8.9"
+      "version": "2.8.10"
     },
     {
       "name": "statuslines",
@@ -54,7 +54,7 @@
       "name": "repo-ready",
       "source": "./skills/repo-ready",
       "description": "Scaffold and maintain standard community health files for any GitHub repository. Two modes: init (interview, detect stack, scaffold everything) and update (scan for gaps, suggest additions). Generates .gitignore, .gitattributes, LICENSE, README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, issue/PR templates, dependabot, CI workflows, CODEOWNERS, .editorconfig, and more.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "eli5",
@@ -96,7 +96,7 @@
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.4.2"
+      "version": "1.4.3"
     },
     {
       "name": "retro",

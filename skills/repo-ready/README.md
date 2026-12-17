@@ -102,7 +102,8 @@ that the user already specified. Typical flow:
 
 When running on an existing repo, the skill:
 
-1. Scans for every file in the catalog
+1. Scans for every file in the catalog and optionally checks `.gitattributes`
+   for cross-platform line-ending normalization (`* text=auto` and LF/CRLF rules)
 2. Audits repo metadata (description, topics, homepage)
 3. Reports a gap analysis table (present/missing/outdated)
 4. Groups suggestions by tier

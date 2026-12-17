@@ -14,7 +14,7 @@ description: >-
   setup (use create-gh-pages-site), or CI pipeline design beyond the starter
   workflow.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Repo Ready
@@ -363,7 +363,7 @@ contact.
 
 ### Update mode (`repo-ready update`)
 
-1. **Scan files & runtime parity**: Check every catalog file (`Present`, `Missing`, or `Outdated`, such as legacy Markdown issue templates or old CI action versions) and run the **Runtime Version Parity** check across `.nvmrc`, `.node-version`, `package.json#engines`, `go.mod`, `Dockerfile`, `.devcontainer/devcontainer.json`, and `.github/workflows/*.yml`, flagging drift against the canonical project runtime version.
+1. **Scan files & runtime parity**: Check every catalog file (`Present`, `Missing`, or `Outdated`, such as legacy Markdown issue templates or old CI action versions), run the optional **Line-Ending Normalization** check on `.gitattributes` (verify `* text=auto` and explicit LF/CRLF rules such as `*.sh text eol=lf` so cross-platform Windows/WSL repos catch CRLF churn early; recommend adding or appending them when absent), and run the **Runtime Version Parity** check across `.nvmrc`, `.node-version`, `package.json#engines`, `go.mod`, `Dockerfile`, `.devcontainer/devcontainer.json`, and `.github/workflows/*.yml`, flagging drift against the canonical project runtime version.
 2. **Audit metadata & security settings**: Check description, topics, and homepage (`gh repo view --json description,repositoryTopics,homepageUrl`) plus **GitHub Repo Security Settings** - Private Vulnerability Reporting (`repos/{owner}/{repo}/private-vulnerability-reporting`), Secret Scanning & Push Protection (`.security_and_analysis`), and Actions `read-only` default token permissions (`repos/{owner}/{repo}/actions/permissions/workflow`).
 3. **Report & interview gaps only**: Present a tier-grouped gap table for files and settings, interview only for missing/selected items, and leave existing complete files untouched.
 4. **Generate & apply deltas**: Create selected missing files, offer diff-previewed appends for incomplete files (such as missing stack `.gitignore` entries) rather than overwriting, apply approved `gh` metadata/security updates (`ask_user` per change), and offer to commit.

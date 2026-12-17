@@ -5,10 +5,16 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { FILE_CATALOG, checkFile, scanRepo, formatReport } from '../scripts/scan-repo.mjs';
+import {
+  FILE_CATALOG,
+  checkFile,
+  checkLineEndingNormalization,
+  scanRepo,
+  formatReport,
+} from '../scripts/scan-repo.mjs';
 
 let tmpDir;
 
@@ -167,6 +173,81 @@ function touch(name, content = '') {
     assert.strictEqual(entry.audience, 'all', `tier 1 entry ${entry.id} should have audience 'all'`);
   }
   console.log('PASS: all tier 1 entries have audience "all"');
+}
+
+// Test: checkLineEndingNormalization detects missing, incomplete, commented, and normalized .gitattributes
+{
+  setup();
+  const missing = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(missing.status, 'missing');
+  assert.strictEqual(missing.hasTextAuto, false);
+  assert(missing.recommendation && missing.recommendation.includes('* text=auto'));
+
+  touch('.gitattributes', '# * text=auto\n* -text\n* !text\n* text=false\n*.sh -eol=lf\n*.png binary\n');
+  const incomplete = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(incomplete.status, 'incomplete');
+  assert.strictEqual(incomplete.hasTextAuto, false);
+  assert.strictEqual(incomplete.hasShellLf, false);
+  assert(incomplete.recommendation && incomplete.recommendation.includes('* text=auto'));
+  const incompleteReport = formatReport(scanRepo(tmpDir));
+  assert(incompleteReport.includes('Line-ending normalization (optional):'));
+
+  touch('.gitattributes', '* text=auto\n* -text\n');
+  const overridden = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(overridden.status, 'incomplete');
+  assert.strictEqual(overridden.hasTextAuto, false);
+
+  touch('.gitattributes', '* -text eol=lf\n');
+  const disabledWithEol = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(disabledWithEol.status, 'incomplete');
+  assert.strictEqual(disabledWithEol.hasTextAuto, false);
+  assert.strictEqual(disabledWithEol.hasShellLf, false);
+
+  touch('.gitattributes', '* text=auto\n');
+  const textAutoOnly = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(textAutoOnly.status, 'incomplete');
+  assert.strictEqual(textAutoOnly.hasTextAuto, true);
+  assert.strictEqual(textAutoOnly.hasShellLf, false);
+  assert(textAutoOnly.recommendation && textAutoOnly.recommendation.includes('*.sh text eol=lf'));
+
+  touch('.gitattributes', '* text=auto eol=lf\n');
+  const globalLf = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(globalLf.status, 'ok');
+  assert.strictEqual(globalLf.hasTextAuto, true);
+  assert.strictEqual(globalLf.hasShellLf, true);
+  assert.strictEqual(globalLf.recommendation, null);
+
+  touch('.gitattributes', '*.sh text eol=lf\n* text=auto eol=crlf\n');
+  const laterGlobalCrlf = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(laterGlobalCrlf.status, 'incomplete');
+  assert.strictEqual(laterGlobalCrlf.hasTextAuto, true);
+  assert.strictEqual(laterGlobalCrlf.hasShellLf, false);
+
+  touch('.gitattributes', '* text=auto eol=lf\n*.sh !eol\n');
+  const resetShellEol = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(resetShellEol.status, 'incomplete');
+  assert.strictEqual(resetShellEol.hasTextAuto, true);
+  assert.strictEqual(resetShellEol.hasShellLf, false);
+
+  touch('.gitattributes', '* text=auto\n*.sh text eol=lf\n');
+  const ok = checkLineEndingNormalization(tmpDir);
+  assert.strictEqual(ok.status, 'ok');
+  assert.strictEqual(ok.hasTextAuto, true);
+  assert.strictEqual(ok.hasShellLf, true);
+  assert.strictEqual(ok.recommendation, null);
+  const okReport = formatReport(scanRepo(tmpDir));
+  assert(!okReport.includes('Line-ending normalization (optional):'));
+  teardown();
+  console.log('PASS: checkLineEndingNormalization detects missing, incomplete, and normalized .gitattributes');
+}
+
+// Test: SKILL.md documents optional .gitattributes line-ending normalization check
+{
+  const skillMd = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf-8');
+  assert(skillMd.includes('Line-Ending Normalization'));
+  assert(skillMd.includes('* text=auto'));
+  assert(skillMd.includes('CRLF churn'));
+  console.log('PASS: SKILL.md documents optional .gitattributes line-ending normalization check');
 }
 
 console.log('\nAll scan-repo tests passed.');

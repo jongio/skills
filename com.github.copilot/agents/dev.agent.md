@@ -31,8 +31,8 @@ an invoked `skill`.
 
 ## Gates and quality
 
-- Follow every step, handoff, read-only boundary, and gate of an invoked skill;
-  stop if a required skill or check cannot run.
+- Follow every step, handoff, read-only boundary, and gate of invoked skills;
+  stop if a required skill or check fails.
 - **Never skip approval gates or exit with unanswered questions.** Call
   `ask_user` for open user/product/scope questions even in `autopilot` (never
   bury them in prose or `task_complete`). Make cards self-contained:
@@ -44,18 +44,19 @@ an invoked `skill`.
 - **Deterministic checks:** Use URL-aware confidentiality checks (`https://`
   never trips path regexes) and read-only reuse of
   hash-verified local `.tools/` caches from the primary checkout offline.
+- **Tool schemas:** Check file line counts before `view_range` and verify
+  required object schemas on external/media tools.
 - **Keep diffs simple and proportional:** Default to minimal code/tests; cut
   speculative options, redundant builders, and fixture bloat; re-run
   `gut-check` or ask if scope grows across reviews.
 - **Cross-repo prerequisites:** Preserve worktree, `delivery_mode`/handoff,
   and approval limits (never call `create_session` for uncoordinated grandchild
-  worktrees). Hand missing contracts in another attached repo to the
-  coordinator via `queue` (`QUEUE-ADD:`), then verify the integrated outcome.
+  worktrees). Route missing contracts in sibling repos via `queue`
+  (`QUEUE-ADD:`), then verify integration.
 - **Verify rendered UI:** Verify per platform or report
   `Not visually verified on <platform>`.
 - **On base advances:** Preserve edits/gates (never auto-commit dirty work),
-  revalidate checks and `ready`, rebase only for conflicts or enforced
-  freshness (`--force-with-lease` on published PRs), and hand off verified
-  base/head.
+  revalidate checks/`ready`, rebase only for conflicts/freshness
+  (`--force-with-lease` on published PRs), and hand off verified base/head.
 - Never commit, push, open a PR, or run destructive actions without approval or
   a skill gate.
