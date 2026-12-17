@@ -30,30 +30,38 @@ clean no-op sweeps when all four checks find nothing actionable.
   `reviewThreads` (reading `state`, `headRefOid`, and Merge Queue
   `mergeQueueEntry` and `isInMergeQueue` in the same GraphQL response so a
   mid-sweep merge cannot be mistaken for an open eviction):
-  - Wake the worker via `send_session_message` if CI is still running without
-    an external gate, if CI failed, if new review comments, review-body
-    findings, PR conversation comments, or unresolved `reviewThreads` appeared,
-    or if merge conflicts arose (`mergeStateStatus` conflicting/dirty).
-  - **GitHub Merge Queue reconciliation:** Check live queue membership before
-    every PR drain (including intake) and skip active entries. When a PR has an
-    active `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains
-    `OPEN`, treat it as enqueued and stay silent: do not emit duplicate
+  - **GitHub Merge Queue reconciliation:** Evaluate live queue membership
+    before every PR drain (including intake) and before the generic wake and
+    merge rules below, skipping active entries. When a PR has an active
+    `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`,
+    treat it as enqueued and stay silent even if a check fails while GitHub is
+    still processing the entry: do not wake the worker, emit duplicate
     `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete
     remote branches, or archive the session prematurely. When `manager_sweep` is
     `off`, keep the worker or a quiet follow-up owner tracking admitted PRs
     until they reach `MERGED`, `CLOSED`, or removal so recovery and dependent
-    work do not stall. When GitHub Merge Queue serializes merges on `<default>`,
-    allow multiple approved PRs to be enqueued in order instead of waiting for
-    the prior enqueued PR to reach `MERGED` before enqueueing the next approved
-    PR. If an admitted PR is evicted from the Merge Queue (`mergeQueueEntry:
-    null` / `isInMergeQueue: false` while still `OPEN` after admission, or
-    `DIRTY`/`CONFLICTING` / failed queue checks), inspect the latest removal
-    event/reason: hold manually removed PRs until explicitly released, and on a
-    confirmed eviction wake the worker via `send_session_message` to rebase or
-    fix the failing checks and require fresh readiness before re-enqueueing.
-    Reconcile `done`, atomic expected-OID remote branch cleanup (delegated to
-    `pr` stage 7 to honor any keep-branch choice when not auto-deleted by
-    GitHub), and the 3-part archive gate ONLY after `state: MERGED`.
+    work do not stall. Before admitting a PR to a Merge Queue, verify the base
+    branch's configured queue merge method matches the authorized strategy and
+    hold the PR if it differs or cannot be verified. When GitHub Merge Queue
+    serializes merges on `<default>`, allow multiple approved PRs to be
+    enqueued in order after confirming the preceding PR has an active
+    `mergeQueueEntry` or has already reached `MERGED` (no need to wait for an
+    active entry to merge). Once an admitted PR is no longer queued
+    (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after
+    admission), inspect the latest removal event/reason (using
+    `DIRTY`/`CONFLICTING` or failed queue checks to diagnose the confirmed
+    removal, not as proof of eviction while still queued): hold manually
+    removed PRs until explicitly released, and on a confirmed eviction wake the
+    worker via `send_session_message` to rebase or fix the failing checks and
+    require fresh readiness before re-enqueueing. Reconcile `done`, atomic
+    expected-OID remote branch cleanup (delegated to `pr` stage 7 to honor any
+    keep-branch choice when not auto-deleted by GitHub), and the 3-part archive
+    gate ONLY after `state: MERGED`.
+  - For non-queued `OPEN` PRs: Wake the worker via `send_session_message` if CI
+    is still running without an external gate, if CI failed, if new review
+    comments, review-body findings, PR conversation comments, or unresolved
+    `reviewThreads` appeared, or if merge conflicts arose (`mergeStateStatus`
+    conflicting/dirty).
   - Verify current-head completion for every expected reviewer (empty
     `reviewRequests` and matching submitted reviews on `headRefOid`, not
     aggregate `reviewDecision` alone), zero unresolved `reviewThreads` or

@@ -616,12 +616,13 @@ test("GitHub Merge Queue reconciliation and eviction recovery in SKILL.md, manag
   for (const phrase of [
     "Merge Queue `mergeQueueEntry` and `isInMergeQueue` in the same GraphQL response",
     "GitHub Merge Queue reconciliation:",
-    "Check live queue membership before every PR drain (including intake) and skip active entries",
+    "Evaluate live queue membership before every PR drain (including intake) and before the generic wake and merge rules below, skipping active entries",
     "active `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`",
-    "treat it as enqueued and stay silent: do not emit duplicate `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete remote branches, or archive the session prematurely",
+    "treat it as enqueued and stay silent even if a check fails while GitHub is still processing the entry: do not wake the worker, emit duplicate `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete remote branches, or archive the session prematurely",
     "keep the worker or a quiet follow-up owner tracking admitted PRs until they reach `MERGED`, `CLOSED`, or removal",
-    "allow multiple approved PRs to be enqueued in order",
-    "evicted from the Merge Queue (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after admission, or `DIRTY`/`CONFLICTING` / failed queue checks)",
+    "verify the base branch's configured queue merge method matches the authorized strategy and hold the PR if it differs or cannot be verified",
+    "allow multiple approved PRs to be enqueued in order after confirming the preceding PR has an active `mergeQueueEntry` or has already reached `MERGED`",
+    "Once an admitted PR is no longer queued (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after admission), inspect the latest removal event/reason (using `DIRTY`/`CONFLICTING` or failed queue checks to diagnose the confirmed removal, not as proof of eviction while still queued)",
     "hold manually removed PRs until explicitly released",
     "wake the worker via `send_session_message` to rebase or fix the failing checks and require fresh readiness before re-enqueueing",
     "Reconcile `done`, atomic expected-OID remote branch cleanup (delegated to `pr` stage 7 to honor any keep-branch choice when not auto-deleted by GitHub), and the 3-part archive gate ONLY after `state: MERGED`",
@@ -634,10 +635,11 @@ test("GitHub Merge Queue reconciliation and eviction recovery in SKILL.md, manag
 
   for (const phrase of [
     "`mergeQueueEntry`/`isInMergeQueue`",
-    "Merge Queue: stay silent while active/`OPEN` (no duplicate `ask_user`/re-enqueue/archive)",
-    "enqueue approved PRs in order",
-    "wake on eviction (`mergeQueueEntry: null` after admission or `DIRTY`/`CONFLICTING`/failed checks)",
-    "run `done` + atomic expected-OID cleanup + 3-part archive only on `state: MERGED`",
+    "Merge Queue: check membership before wake/merge (silent while active/`OPEN`)",
+    "verify queue method matches strategy (hold if mismatch/unverified)",
+    "confirm prior admission/`MERGED` before next",
+    "wake on confirmed eviction (`mergeQueueEntry: null` after admission; diagnose via `DIRTY`/`CONFLICTING`/failed checks)",
+    "`done` + atomic expected-OID cleanup + 3-part archive only on `state: MERGED`",
   ]) {
     assert.ok(
       normalizedSkill.includes(phrase),

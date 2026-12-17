@@ -268,11 +268,12 @@ test("workflow reconciles GitHub Merge Queue state and eviction recovery", async
 
   for (const phrase of [
     "atomic `state`/`headRefOid`/`mergeQueueEntry`/`isInMergeQueue`",
-    "Merge Queue: check membership before every PR drain (incl. intake), stay silent while active/`OPEN` (no duplicate `ask_user`/re-enqueue/archive)",
-    "enqueue approved PRs in order",
+    "Merge Queue: check membership before wake/merge and every PR drain (incl. intake), silent while active/`OPEN` (no wake/prompt/re-enqueue/archive)",
+    "verify queue method matches strategy (hold if mismatch/unverified)",
+    "confirm prior admission/`MERGED` before next",
     "hold manual removals",
-    "wake via `send_session_message` on eviction (`mergeQueueEntry: null` after admission or `DIRTY`/`CONFLICTING`/failed checks)",
-    "run `done` + `pr` stage 7 expected-OID cleanup + 3-part archive only on `state: MERGED`",
+    "wake via `send_session_message` on confirmed eviction (`mergeQueueEntry: null` after admission; diagnose removal with `DIRTY`/`CONFLICTING`/failed checks)",
+    "`done` + `pr` stage 7 expected-OID cleanup + 3-part archive only on `state: MERGED`",
   ]) {
     assert.ok(
       normalized.includes(phrase),
