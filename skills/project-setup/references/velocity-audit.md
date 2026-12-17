@@ -4,6 +4,15 @@ Run this read-only audit during scheduled `manager_sweep` or `architect` sweeps
 and on-demand velocity checks ("why are workers slow", "run a velocity audit").
 Stay silent when active sessions are healthy and no material bottleneck exists.
 
+## Context at setup
+
+For new recurring non-code workers that can resume from durable SQLite or file
+checkpoints, recommend explicit `context_tier: "default"` when supported.
+Omitting `context_tier` can inherit the creator's tier. For coordinators and
+architects, even when scheduled, recommend `long_context` when supported.
+Honor explicit overrides and leave existing sessions, config, and schedules
+unchanged.
+
 ## Signals to Inspect
 
 Use existing host inspection tools (`get_sessions_status`, `session_store_sql`
@@ -21,9 +30,8 @@ brittle state machines:
    checkpoints, or degraded turn latency showing `default` vs. `long_context`
    sizing does not fit the active workload. Also audit long-lived non-code or
    scheduled sessions (especially on `long_context`) for pre-compaction bloat
-   even at 0 compactions: high accumulated input tokens (400K+) paired with
-   degraded prompt cache-hit ratio (<80%) and elevated or doubled per-turn
-   latency.
+   before the first compaction: look for growing input volume, a falling prompt
+   cache-hit ratio, and rising per-turn latency relative to the session's baseline.
 3. **Redundant post-rebase verification:** Rebased branches re-running slow
    full test/build suites when `<default>` advanced only on disjoint files.
    Fast touched-path verification (`post_rebase_checks: "touched-path"`)
@@ -60,8 +68,7 @@ and durable recommendation in `message`):
   `context_tier: "long_context"` (when supported) and targeted per-file diffs
   over dumping full raw patches for long-lived multi-repo `architect_automation`
   sessions. When a long-lived non-code or scheduled session shows pre-compaction
-  bloat (400K+ input tokens with 0 compactions, cache-hit ratio <80%, and
-  elevated/doubled turn latency), recommend rotating to a fresh session via
+  bloat with sustained slowdowns, recommend rotating to a fresh session via
   `ask_user` while preserving durable state (`project_config`, `project_queue`,
   Project Memory, and persisted automation IDs).
 - **Tune `post_rebase_checks`:** Use `touched-path` (default) over `full` for

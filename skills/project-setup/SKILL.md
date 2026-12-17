@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.15"
+  version: "1.4.16"
 ---
 
 # Project Setup
@@ -64,7 +64,9 @@ Configure Project settings, delivery, models, and standards.
      optional `worker_high` at `high` for high-risk tasks. Populate all 4 roles by default on initial setup and re-runs
      in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`,
      each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently). Advise pinning
-     the coordinator itself to one steady model.
+     the coordinator itself to one steady model. When supported, recommend explicit `context_tier: "default"` for new
+     recurring non-code workers resuming from SQLite or file checkpoints (omission can inherit the parent tier) and
+     `long_context` for coordinators and architects even when scheduled. Preserve overrides and existing sessions.
    - **Host-unavailable UI platforms (no live runner):** Ask once to accept `Not verified` in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask`).
    - **Optional schedules & board** (`off` / `on-request` default):

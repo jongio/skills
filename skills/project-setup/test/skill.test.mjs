@@ -167,6 +167,10 @@ test("step 2 explicitly prompts for 1h architect cadence and model reasoning_eff
   const modelMatch = step2.match(/\*\*`model_routing`\*\*[\s\S]*?(?=- \*\*Host-unavailable UI platforms)/);
   assert.ok(modelMatch, "missing model_routing guidance in Step 2");
   const modelSection = modelMatch[0];
+  assert.match(modelSection, /When supported, recommend explicit `context_tier: "default"` for new recurring non-code/);
+  assert.match(modelSection, /workers resuming from SQLite or file checkpoints \(omission can inherit/);
+  assert.match(modelSection, /`long_context` for coordinators and architects even when scheduled/);
+  assert.match(modelSection, /Preserve overrides and existing sessions/);
   for (const phrase of [
     "prompt explicitly for `model`",
     "`reasoning_effort` (filtered to the chosen model's supported levels from the live spawn schema)",
@@ -937,16 +941,24 @@ test("4-role model_routing_json defaults, architect_automation spawn wiring, and
   );
 });
 
+test("velocity audit distinguishes checkpoint-backed workers from scheduled leadership roles", () => {
+  const guidance = velocityAudit.split("## Signals to Inspect")[0].replace(/\s+/g, " ");
+  assert.match(guidance, /new recurring non-code workers .*resume from durable SQLite or file checkpoints/);
+  assert.match(guidance, /checkpoints, recommend explicit `context_tier: "default"` when supported/);
+  assert.match(guidance, /Omitting `context_tier` can inherit the creator's tier/);
+  assert.match(guidance, /coordinators and architects, even when scheduled, recommend `long_context` when supported/);
+  assert.match(guidance, /Honor explicit overrides and leave existing sessions, config, and schedules unchanged/);
+});
+
 test("pre-compaction context bloat and cache-hit decay audit in velocity-audit.md, manager-sweep.md, and README.md", () => {
   const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
   const normalizedSweep = managerSweep.replace(/\s+/g, " ");
   const normalizedReadme = readme.replace(/\s+/g, " ");
 
   for (const phrase of [
-    "pre-compaction bloat even at 0 compactions",
-    "400K+",
-    "cache-hit ratio (<80%)",
-    "elevated or doubled per-turn latency",
+    "pre-compaction bloat",
+    "falling prompt cache-hit ratio",
+    "rising per-turn latency relative to the session's baseline",
     "recommend rotating to a fresh session via `ask_user` while preserving durable state (`project_config`, `project_queue`, Project Memory, and persisted automation IDs)",
   ]) {
     assert.ok(
