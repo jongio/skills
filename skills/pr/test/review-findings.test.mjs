@@ -662,4 +662,17 @@ test("FEEDBACK_ACTION_NEEDED surfaces review-loop guard fields and tailors remed
   assert.equal(normalEvent.reviewSnowballCapReached, false);
   assert.equal(normalEvent.pauseBotFixLoopRecommended, false);
   assert.match(normalEvent.remediation, /^Address or disposition the reported feedback/);
+
+  // Case 4: Clean approved PR emits PR_READY_TO_MERGE with status containing human-approval guards
+  const readyTick = await runTick({
+    reviewDecision: "APPROVED",
+    reviews: [
+      review(100, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-3" } }),
+      review(101, "", { commit: { oid: "head-3" } }),
+    ],
+    threads: [],
+  });
+  assert.equal(readyTick.events[0]?.type, "PR_READY_TO_MERGE");
+  assert.equal(readyTick.status?.humanApproved, true);
+  assert.deepEqual(readyTick.status?.activeHumanApprovals, ["alice"]);
 });

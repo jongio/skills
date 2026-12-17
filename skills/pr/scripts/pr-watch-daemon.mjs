@@ -2580,7 +2580,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
         );
       }
       const actionInstruction = reviewLoopGuards.pauseBotFixLoopRecommended
-        ? `Disposition non-blocking automated feedback without pushing, or escalate via ask_user before pushing another commit; then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`
+        ? `Inspect for any clear, high-severity blocking bug; otherwise disposition non-blocking automated feedback without pushing or escalate via ask_user before pushing another commit, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`
         : `Address only blocking or human feedback (verify live human approvals before pushing), disposition non-blocking bot feedback without pushing or escalate via ask_user, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`;
       remediation = `${guardReasons.join(" ")} ${actionInstruction}`;
     }
@@ -2633,6 +2633,10 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           ...(cancelledCopilotRunIds.length > 0 ? { cancelledCopilotRunIds } : {}),
         },
       ],
+      status: {
+        ...statusPayload,
+        ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
+      },
     };
   }
 
