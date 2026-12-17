@@ -7,6 +7,10 @@ name: Deploy Astro site to GitHub Pages
 on:
   push:
     branches: [main]
+    paths:
+      - "site/**"
+      - "skills/*/thumbnail.png"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:
