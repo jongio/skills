@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.11"
+  version: "1.2.12"
 ---
 
 # Queue
@@ -51,11 +51,11 @@ Portable across Copilot App, CLI, and Codex.
      resumed checks, and never deadlock with release holds). Record `depends_on` only for genuine code/contract overlap
      or upstream prerequisites, and never add cyclic edges.
    - **Shared root-cause clustering & mid-flight overlap consolidation:** When a bug hits an active outage/RCA
-     subsystem, hold downstream symptom bugs behind the active root-cause owner (or read-only triage first). When
-     siblings report the same root cause/`QUEUE-ADD` or collide in live diffs, audit all related siblings immediately
-     without waiting for the user to prompt: assign one canonical owner per shared file or deploy fix, steer
-     overlapping siblings via `send_session_message` (avoid/revert collisions, narrow to local bugs, or stop), and
-     record `depends_on` in `project_queue`.
+     subsystem, hold downstream symptom bugs behind the active root-cause owner (or triage first in a writable
+     worktree without editing shared outage files). When siblings report the same root cause/`QUEUE-ADD` or collide in
+     live diffs, audit all related siblings immediately without waiting for the user to prompt: assign one canonical
+     owner per shared file or deploy fix, steer overlapping siblings via `send_session_message` (avoid/revert
+     collisions, narrow to local bugs, or stop), and record `depends_on` in `project_queue`.
    - **Cross-repo discovery & automatic routing:** Within approved scope, discover missing upstream prerequisites
      across attached repos at intake/mid-task. Keep isolated worktrees and approval limits; never ask the user merely
      to route repos when ownership is clear. Check active sessions/`project_queue` to reuse an owning-repo worker or
@@ -63,9 +63,11 @@ Portable across Copilot App, CLI, and Codex.
      outcome before marking `done`.
    - **Small-branch, goal-dedup & audit-reuse discipline:** Before spawning, check active sessions and `project_queue`
      by topic/goal to avoid duplicates. After a committed deliverable or >2 follow-ups, spawn a fresh child. For
-     same-topic read-only audits, reuse the active audit session instead of spawning a second one. **Launch repo-scoped
-     audits, investigations, and "audit X" tasks in an isolated `worktree` (`workspace_type: "worktree"`, never
-     `session_kind: "chat"`)** with a read-only-first gate; reserve `session_kind: "chat"` for non-code work. Mark
+     same-topic audits, reuse the active audit session instead of spawning a second one. **Always launch queued
+     repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated
+     `worktree` (`workspace_type: "worktree"`, never `session_kind: "chat"`, never read-only or no-edit kickoffs by
+     default)** so the session can confirm tradeoffs via `ask_user` and implement directly in the same worktree;
+     reserve read-only / no-edit restrictions strictly for explicit user read-only requests. Mark
      superseded release queue items `cancelled` once clean.
    - **Legacy/pre-Project session migration:** Because `archive_session` can only archive coordinator-created children,
      when migrating or re-queuing unfinished work from non-child/pre-Project sessions, reuse an existing healthy live
@@ -134,7 +136,8 @@ backlog down to zero:
   idempotent pre-spawn dedup guard in [coordination reference](references/coordination.md) (persist `project_queue` rows
   before `create_session`, adopt any live child matching the Project-scoped `Q-ID`, stamp `Q-ID` in child metadata,
   persist `owner_session_id` immediately). When spawning, call `create_session` with `workspace_type: "worktree"` (never
-  `branch` for code/audit workers), `kickoff.agent` from `worker_agent` (`"jongio-skills:dev"` default) when declared,
+  `branch` or `session_kind: "chat"`, and never mark the kickoff read-only or no-edit unless the user explicitly
+  requested read-only mode), `kickoff.agent` from `worker_agent` (`"jongio-skills:dev"` default) when declared,
   `kickoff.mode` from `worker_mode` (`autopilot` default), `notify_on_idle: "always"` strictly on bounded one-shot
   workers (omit `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a
   `save_session_automation`, not just `architect` and `manager_sweep`, and require them to report actionable findings,
@@ -163,15 +166,15 @@ backlog down to zero:
   on verified disjoint rebases, failing closed to full suites for overlapping files, schemas, manifests/lockfiles,
   shared contracts, or unverified disjointness; or `full`), `accepted_unverified_ui_platforms_json`, and the
   no-grandchild-spawn / coordinator-gated handoff rule from `project_config` in **every worker kickoff - including
-  read-only research, audit, and triage sessions**. When `issue_tracking` resolves to `auto` (checking `target_repo` in
-  `issue_tracking_repos_json` first, then falling back to global `issue_tracking`) on live intake (never scenario-only
-  previews), preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or `architect` sweep
-  message, or search open issues first to deduplicate and reuse any matching issue; otherwise create one structured
-  issue in `target_repo` (verify visibility first; follow `.github/ISSUE_TEMPLATE*` when present, else use `##`
-  headings - Bug: `Summary`, `Steps to Reproduce`, `Expected vs. Actual`, `Context / Evidence`, `Acceptance Criteria`;
-  Feature/Task: `Problem`, `Goal`, `Proposed Scope`, `Acceptance Criteria`; post via `create_issue` or `--body-file`),
-  persist `owner/repo#N` in `project_queue.issue_ref`, and reconcile (`Fixes #N`, pushed SHA, or
-  `--reason "not planned"`). Keep merge execution
+  research, architecture, audit, and triage sessions**. When `issue_tracking` resolves to `auto` (checking
+  `target_repo` in `issue_tracking_repos_json` first, then falling back to global `issue_tracking`) on live intake
+  (never scenario-only previews), preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or
+  `architect` sweep message, or search open issues first to deduplicate and reuse any matching issue; otherwise create
+  one structured issue in `target_repo` (verify visibility first; follow `.github/ISSUE_TEMPLATE*` when present, else
+  use `##` headings - Bug: `Summary`, `Steps to Reproduce`, `Expected vs. Actual`, `Context / Evidence`,
+  `Acceptance Criteria`; Feature/Task: `Problem`, `Goal`, `Proposed Scope`, `Acceptance Criteria`; post via
+  `create_issue` or `--body-file`), persist `owner/repo#N` in `project_queue.issue_ref`, and reconcile (`Fixes #N`,
+  pushed SHA, or `--reason "not planned"`). Keep merge execution
   coordinator-gated (never pass `--merge=auto`: reuse that same worker session under the per-repo single-writer lock
   once `merge-tree`, required `architect` review, and `merge_policy` clear; in `pr` mode follow the
   `--match-head-commit` merge-lock rule without `--delete-branch` in

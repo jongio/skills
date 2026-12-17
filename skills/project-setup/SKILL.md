@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.12"
+  version: "1.4.13"
 ---
 
 # Project Setup
@@ -127,8 +127,9 @@ Configure Project settings, delivery, models, and standards.
   tuning updates atomically with matching millisecond UTC `updated_at`/`changed_at` in `velocity_tuning_history_json`
   (`project_config`).
 - **Worktree spawning & idempotent pre-spawn dedup:** Never run `/queue` tasks inline on multi-session hosts; launch one
-  worktree child per item (pass `workspace_type: "worktree"` explicitly, and when an `origin` remote exists fetch
-  `origin/<default>` and fast-forward clean local `<default>` before spawning, else local `<default>`; pass
+  writable worktree child per item (pass `workspace_type: "worktree"` explicitly, never `session_kind: "chat"` and never
+  read-only or no-edit kickoffs unless the user explicitly requests read-only mode, and when an `origin` remote exists
+  fetch `origin/<default>` and fast-forward clean local `<default>` before spawning, else local `<default>`; pass
   `worker_agent`, `worker_mode`, `notify_on_idle: "always"` strictly on bounded one-shot workers - omitting
   `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a
   `save_session_automation`, which must report actionable findings, `QUEUE-ADD:`, or errors explicitly via
@@ -138,8 +139,8 @@ Configure Project settings, delivery, models, and standards.
   before `create_session`, adopt any live child matching the Project-scoped `Q-ID`, stamp `Q-ID` in child metadata,
   persist `owner_session_id` immediately). Pass `delivery_mode`, `merge_policy`, `local_push_policy`, `issue_tracking`,
   `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks`, `accepted_unverified_ui_platforms_json`,
-  and no-grandchild-spawn/coordinator-gated handoff in **every kickoff - including read-only research, audit, and triage
-  sessions**. Keep merges coordinator-gated until `merge-tree`, `architect`, and `merge_policy` clear. If
+  and no-grandchild-spawn/coordinator-gated handoff in **every kickoff - including research, architecture, audit, and
+  triage sessions**. Keep merges coordinator-gated until `merge-tree`, `architect`, and `merge_policy` clear. If
   `issue_tracking=auto`, dedupe/create structured issues (check visibility; follow `.github/ISSUE_TEMPLATE*` first,
   else use `##` Bug or Feature/Task headings with `## Acceptance Criteria`), save `issue_ref`, reconcile (`Fixes #N`,
   SHA, or `--reason "not planned"`).
@@ -147,11 +148,13 @@ Configure Project settings, delivery, models, and standards.
   existing owning-repo worker or one new worktree (avoiding duplicate launches; never ask the user just to route repos),
   record `depends_on`, and verify the integrated cross-repo outcome before marking downstream `done`.
 - **Small branches, audit worktrees & single-writer merges:** Keep branches small (fresh child after deliverable/>2
-  follow-ups). **Launch repo-scoped audits and investigations in an isolated `worktree` (`workspace_type: "worktree"`,
-  never `session_kind: "chat"`)** with a read-only-first gate; reserve `session_kind: "chat"` for non-code work; reuse
-  the existing audit session instead of spawning a second similarly named audit session. Pre-check merges with
-  `git merge-tree`. Enforce single-writer serialization by **reusing the existing worker session** for single-branch
-  merges (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
+  follow-ups). **Always launch queued repository tasks (including research, architecture, audits, investigations, and
+  triage) in a writable isolated `worktree` (`workspace_type: "worktree"`, never `session_kind: "chat"`, never
+  read-only or no-edit kickoffs by default)** so the session can confirm tradeoffs via `ask_user` and implement
+  directly in the same worktree; reserve read-only / no-edit restrictions strictly for explicit user read-only
+  requests; reuse the existing audit session instead of spawning a second similarly named audit session. Pre-check
+  merges with `git merge-tree`. Enforce single-writer serialization by **reusing the existing worker session** for
+  single-branch merges (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
   [manager sweep](references/manager-sweep.md); in `local-main` send merge lock + base OID to fetch `origin/<default>`,
   integrate and re-run required CI if `<default>` moved - forbid skipping required test, size, or provenance suites;
   honor `post_rebase_checks: "touched-path"` on disjoint rebases; skip if unchanged - push `HEAD:refs/heads/<default>`

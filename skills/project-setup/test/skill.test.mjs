@@ -118,11 +118,11 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     '--reason "not planned"',
     "spawned without `notify_on_idle`",
     "deduplicates and files GitHub issues directly for concrete verified findings when `issue_tracking=auto`",
-    "including read-only research, audit, and triage sessions",
+    "including research, architecture, audit, and triage sessions",
     "Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main coordinator",
     "each child asks the user directly in its own session so the main session never hangs waiting",
-    "Launch repo-scoped audits and investigations in an isolated `worktree`",
-    'pass `workspace_type: "worktree"` explicitly, and when an `origin` remote exists fetch `origin/<default>` and fast-forward clean local `<default>` before spawning',
+    "Always launch queued repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated `worktree`",
+    'pass `workspace_type: "worktree"` explicitly, never `session_kind: "chat"` and never read-only or no-edit kickoffs unless the user explicitly requests read-only mode, and when an `origin` remote exists fetch `origin/<default>` and fast-forward clean local `<default>` before spawning',
     "never halt worktree launches: keep launching non-overlapping queued items asynchronously in isolated `worktree` sessions",
     "prefix active-release session names within 40 chars",
     "rename_session(force: true)",
@@ -884,4 +884,20 @@ test("batched once-per-(pr, headRefOid) approval-blocker ask_user checkpoint in 
     ),
     "README.md missing approval-blocker checkpoint note",
   );
+});
+
+test("queued repository tasks default to writable isolated worktrees and forbid default read-only or chat-only spawns", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  for (const phrase of [
+    'launch one writable worktree child per item (pass `workspace_type: "worktree"` explicitly, never `session_kind: "chat"` and never read-only or no-edit kickoffs unless the user explicitly requests read-only mode',
+    'Always launch queued repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated `worktree` (`workspace_type: "worktree"`, never `session_kind: "chat"`, never read-only or no-edit kickoffs by default)',
+    "confirm tradeoffs via `ask_user` and implement directly in the same worktree",
+    "reserve read-only / no-edit restrictions strictly for explicit user read-only requests",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing writable-worktree default ratchet: ${phrase}`,
+    );
+  }
+  assert.doesNotMatch(skill, /read-only-first gate/i);
 });
