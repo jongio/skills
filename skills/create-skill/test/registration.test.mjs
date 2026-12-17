@@ -20,10 +20,35 @@ import {
   buildRegistrationUpdates,
   checkSkill,
   hashPlan,
+  upsertThumbnailProvenance,
 } from "../scripts/registration.mjs";
 import { defaultArtPrompt } from "../scripts/art.mjs";
+import { encodeDeterministicPlaceholderPng } from "../scripts/png.mjs";
 import { generatePlaceholder } from "../scripts/providers.mjs";
 import { createRepositoryFixture } from "./helpers.mjs";
+
+function distinctValidPng(seed = 1) {
+  const base = encodeDeterministicPlaceholderPng();
+  const data = Buffer.from([0, 0, 14, (196 + seed) & 0xff, 0, 0, 14, (196 + seed) & 0xff, 1]);
+  const type = Buffer.from("pHYs", "ascii");
+  const table = Array.from({ length: 256 }, (_, value) => {
+    let crc = value;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) === 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    }
+    return crc >>> 0;
+  });
+  let crc = 0xffffffff;
+  for (const byte of Buffer.concat([type, data])) {
+    crc = table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  type.copy(chunk, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + data.length);
+  return Buffer.concat([base.subarray(0, 33), chunk, base.subarray(33)]);
+}
 
 const manifest = createSkillManifest({
   name: "release-notes-helper",
@@ -196,7 +221,17 @@ test("approved apply is complete, source-authored, and checkable", () => {
       readFileSync(join(root, "skills", manifest.name, "README.md"), "utf8"),
       /npx skills add octocat\/skills/,
     );
-    assert.deepEqual(checkSkill(profile, manifest.name), { ok: true, failures: [] });
+    const checkedPlaceholder = checkSkill(profile, manifest.name);
+    assert.equal(checkedPlaceholder.ok, true);
+    assert.deepEqual(checkedPlaceholder.failures, []);
+    assert.equal(checkedPlaceholder.placeholder, true);
+    assert.equal(checkedPlaceholder.warnings.length, 1);
+    assert.match(checkedPlaceholder.warnings[0], /deterministic placeholder/);
+
+    const strictPlaceholder = checkSkill(profile, manifest.name, { requireArt: true });
+    assert.equal(strictPlaceholder.ok, false);
+    assert.equal(strictPlaceholder.placeholder, true);
+    assert.match(strictPlaceholder.failures[0], /deterministic placeholder/);
     const catalogEntry = join(
       root,
       "site",
@@ -222,6 +257,106 @@ test("approved apply is complete, source-authored, and checkable", () => {
     const artPlan = buildArtPlan(profile, manifest, placeholderArt());
     assert.equal(artPlan.mutations.length, 0);
     assert.equal(applyPlan(artPlan, { approval: artPlan.hash }).changes, 0);
+
+    const realArtPlan = buildArtPlan(profile, manifest, {
+      bytes: distinctValidPng(7),
+      prompt: "Flat vector release-notes diagnostic console",
+      provenance: {
+        provider: "copilot-image-generation",
+        model: "copilot-image-generation",
+        delivery: "Copilot image_generation tool",
+      },
+    });
+    assert.equal(applyPlan(realArtPlan, { approval: realArtPlan.hash }).applied, true);
+    const checkedReal = checkSkill(profile, manifest.name, { requireArt: true });
+    assert.deepEqual(checkedReal, {
+      ok: true,
+      failures: [],
+      warnings: [],
+      placeholder: false,
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("thumbnail provenance adds entries despite shared placeholder SHA-256 and replaces in place without duplicates", () => {
+  const root = mkdtempSync(join(tmpdir(), "create-skill-provenance-upsert-"));
+  try {
+    createRepositoryFixture(root);
+    const promptsPath = join(root, "docs", "thumbnail-prompts.md");
+    const placeholder = placeholderArt();
+    const placeholderDigest = createHash("sha256").update(placeholder.bytes).digest("hex");
+    writeFileSync(
+      promptsPath,
+      [
+        "# Skill thumbnail prompts",
+        "",
+        `## earlier-skill (${placeholderDigest.slice(0, 12)})`,
+        "",
+        `- SHA-256: ${placeholderDigest}`,
+        "",
+        "## release-notes-helper-extra (aaaaaaaaaaaa)",
+        "",
+        "SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "",
+      ].join("\n"),
+    );
+
+    const profile = discoverRepository(root);
+    const createPlan = buildCreatePlan(profile, manifest, { art: placeholder });
+    assert.equal(applyPlan(createPlan, { approval: createPlan.hash }).applied, true);
+
+    const afterCreate = readFileSync(promptsPath, "utf8");
+    assert.match(afterCreate, /^## earlier-skill \(/m);
+    assert.match(afterCreate, /^## release-notes-helper \(/m);
+    assert.match(afterCreate, /^## release-notes-helper-extra \(/m);
+
+    const realBytes = distinctValidPng(9);
+    const realDigest = createHash("sha256").update(realBytes).digest("hex");
+    const artPlan = buildArtPlan(profile, manifest, {
+      bytes: realBytes,
+      prompt: "Flat vector release-notes console on white",
+      provenance: {
+        provider: "copilot-image-generation",
+        model: "copilot-image-generation",
+        delivery: "Copilot image_generation tool",
+      },
+    });
+    assert.equal(applyPlan(artPlan, { approval: artPlan.hash }).applied, true);
+
+    const afterArt = readFileSync(promptsPath, "utf8");
+    const matchingHeadings = afterArt.match(/^## release-notes-helper \(/gm) ?? [];
+    assert.equal(matchingHeadings.length, 1);
+    assert.ok(afterArt.includes(`## release-notes-helper (${realDigest.slice(0, 12)})`));
+    assert.ok(afterArt.includes(`SHA-256: ${realDigest}`));
+    assert.match(afterArt, /^## earlier-skill \(/m);
+    assert.match(afterArt, /^## release-notes-helper-extra \(/m);
+
+    const deduped = upsertThumbnailProvenance(
+      [
+        "# Skill thumbnail prompts",
+        "",
+        "## release-notes-helper (111111111111)",
+        "",
+        "SHA-256: 1111111111111111111111111111111111111111111111111111111111111111",
+        "",
+        "## middle-skill (222222222222)",
+        "",
+        "SHA-256: 2222222222222222222222222222222222222222222222222222222222222222",
+        "",
+        "## release-notes-helper (333333333333)",
+        "",
+        "SHA-256: 3333333333333333333333333333333333333333333333333333333333333333",
+        "",
+      ].join("\n"),
+      manifest,
+      "Updated prompt",
+      { provider: "copilot-image-generation", model: "copilot-image-generation" },
+      realDigest,
+    );
+    assert.equal((deduped.match(/^## release-notes-helper \(/gm) ?? []).length, 1);
+    assert.match(deduped, /^## middle-skill \(222222222222\)$/m);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

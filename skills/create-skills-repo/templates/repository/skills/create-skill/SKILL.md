@@ -11,7 +11,7 @@ description: >-
   create-skills-repo), editing one existing skill instruction without registration work (use
   skill-authoring), creating an agent persona.
 metadata:
-  version: "1.2.1"
+  version: "1.3.0"
 ---
 
 > [!CAUTION]
@@ -27,10 +27,10 @@ plans first, fails closed on ambiguous conventions, and applies one approved cha
 
 | Command | Purpose |
 | --- | --- |
-| `create-skill <name>` | Create and register a new skill with deterministic placeholder art. |
+| `create-skill <name>` | Scaffold and register a new skill with an initial deterministic placeholder, then generate and ingest real thumbnail art by default via Copilot `image_generation` when available. |
 | `create-skill art <name>` | Preview and create or ingest thumbnail art for an existing skill. |
 | `create-skill register <name>` | Preview and register an existing complete skill without replacing its authored files. |
-| `create-skill check <name>` | Validate the skill shape and thumbnail parity without writing. |
+| `create-skill check <name> [--require-art]` | Validate the skill shape and thumbnail parity without writing; pass `--require-art` to reject an unreplaced placeholder thumbnail. |
 | `create-skill fixture --input <json> --repo-root <path>` | Deterministically create a validated fixture skill without interview prompts. |
 
 Every mutating command starts with `--dry-run`. Apply the unchanged plan only after the user
@@ -47,8 +47,10 @@ Collect only missing values:
 3. Specific `USE FOR` phrases that users will type.
 4. Specific `DO NOT USE FOR` boundaries and the sibling workflow that should win.
 5. Copyright holder, when repository conventions do not identify one.
-6. Art choice: Copilot image generation (`image_generation` tool, preferred when available), Azure
-   OpenAI GPT Image 2, OpenAI Images, custom workflow, or placeholder.
+6. Art choice: default to Copilot's native `image_generation` tool (`--provider copilot`) whenever
+   the host provides it. Use Azure OpenAI GPT Image 2, OpenAI Images, or a custom workflow when
+   chosen, and keep the deterministic placeholder only for `fixture` mode or when the user
+   explicitly opts out (`--provider placeholder`).
 
 Search installed and repository skills for overlapping triggers before creation. If another skill
 already owns the same job, stop and propose extending it.
@@ -96,14 +98,18 @@ Creation includes:
 - Marketplace, plugin, README, eval workflow, Dependabot, and catalog registration when present.
 - Prompt and non-secret provenance in `docs/thumbnail-prompts.md` when present.
 
-### 5. Choose art
+### 5. Generate and ingest thumbnail art
 
-The initial placeholder is deliberate and deterministic. Replace it only when requested.
+The scaffold starts with a deterministic placeholder PNG so creation stays offline and atomic.
+For real catalog skills, replace that placeholder immediately in this step whenever Copilot's
+native `image_generation` tool is available. Keep the deterministic placeholder only for `fixture`
+mode or when the user explicitly opts out (`--provider placeholder`).
 
-#### Copilot image generation (preferred when available)
+#### Copilot image generation (default when available)
 
-When the host provides Copilot's native `image_generation` tool and the user asks for thumbnail
-art, prefer it over separate Azure OpenAI or OpenAI API keys.
+Whenever the host provides Copilot's native `image_generation` tool, use it by default for new
+catalog skills and thumbnail updates instead of stopping at the placeholder or requiring separate
+Azure OpenAI or OpenAI API keys.
 
 1. Compose a 1024x1024 flat-vector prompt following the repository's thumbnail house style
    (`docs/thumbnail-prompts.md` when present, otherwise `defaultArtPrompt`).
@@ -124,8 +130,8 @@ node <skill-dir>/scripts/create-skill.mjs art <name> \
 ```
 
 Then repeat with `--approve <token>`. The `--provider copilot` path runs on bare Node with no
-external SDK install, enforces the same strict 1024x1024 PNG validation, and records prompt and
-provider provenance in `docs/thumbnail-prompts.md` when present.
+external SDK install, enforces the same strict 1024x1024 PNG validation, and replaces `<name>`'s
+section in `docs/thumbnail-prompts.md` in place when present (no duplicate placeholder headings).
 
 #### Built-in providers
 
@@ -199,14 +205,15 @@ See [art and provenance](references/art-and-provenance.md).
 Run:
 
 ```text
-node <skill-dir>/scripts/create-skill.mjs check <name>
+node <skill-dir>/scripts/create-skill.mjs check <name> --require-art
 npm test
 npm run eval:lint
 ```
 
-Run `vally lint <skill-dir>`, `skill-doctor`, and registration parity checks when available in
-the target repository. Do not run the full capability eval unless the user accepts
-its agent usage.
+Omit `--require-art` only for `fixture` mode or when the user explicitly chose
+`--provider placeholder`. Run `vally lint <skill-dir>`, `skill-doctor`, and registration parity
+checks when available in the target repository. Do not run the full capability eval unless the user
+accepts its agent usage.
 
 ### 7. Generate a deterministic fixture
 
@@ -251,7 +258,10 @@ authoring skill through the same atomic path without rewriting its skill files.
 
 - The skill has every required file and only portable SKILL.md frontmatter keys.
 - Every discovered or configured registration surface includes the skill.
-- The tracked skill thumbnail passes strict PNG validation; catalog builds generate the public copy.
-- Prompt and non-secret provenance are recorded when that repository surface exists.
+- The tracked skill thumbnail passes strict PNG validation; real catalog skills replace the
+  deterministic placeholder via Copilot `image_generation` (or another chosen provider) and pass
+  `check <name> --require-art` unless the user explicitly opted into placeholder art. Catalog
+  builds generate the public copy.
+- Prompt and non-secret provenance are recorded once per skill when that repository surface exists.
 - Deterministic tests and Vally lint pass.
 - The final report lists exact changed files, commands, results, and any blocked work.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { deflateSync, inflateSync } from "node:zlib";
 
 export const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
@@ -251,4 +252,21 @@ export function encodeDeterministicPlaceholderPng() {
   ]);
   validatePng(output);
   return output;
+}
+
+let cachedPlaceholderSha256 = null;
+
+export function deterministicPlaceholderSha256() {
+  if (!cachedPlaceholderSha256) {
+    cachedPlaceholderSha256 = createHash("sha256")
+      .update(encodeDeterministicPlaceholderPng())
+      .digest("hex");
+  }
+  return cachedPlaceholderSha256;
+}
+
+export function isDeterministicPlaceholderPng(input) {
+  const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input ?? []);
+  if (bytes.length === 0) return false;
+  return createHash("sha256").update(bytes).digest("hex") === deterministicPlaceholderSha256();
 }

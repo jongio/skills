@@ -56,11 +56,14 @@ const fixturePayload = {
   },
 };
 
-test("argument parser handles commands, values, dry-run, and errors", () => {
+test("argument parser handles commands, values, dry-run, require-art, and errors", () => {
   const parsed = parseArgs(["art", "x", "--provider", "placeholder", "--dry-run"]);
   assert.deepEqual(parsed.positionals, ["art", "x"]);
   assert.equal(parsed.provider, "placeholder");
   assert.equal(parsed.dryRun, true);
+  const checkParsed = parseArgs(["check", "x", "--require-art"]);
+  assert.deepEqual(checkParsed.positionals, ["check", "x"]);
+  assert.equal(checkParsed.requireArt, true);
   assert.throws(() => parseArgs(["x", "--unknown"]), /Unknown option/);
   assert.throws(() => parseArgs(["x", "--summary"]), /requires a value/);
 });
@@ -130,6 +133,17 @@ test("CLI previews, applies, checks, and previews art without network", async ()
       0,
     );
     assert.equal(checkOutput.json().ok, true);
+    assert.equal(checkOutput.json().placeholder, true);
+
+    const strictCheckBefore = capture();
+    assert.equal(
+      await run(
+        ["check", "release-notes-helper", "--require-art"],
+        { cwd: root, output: strictCheckBefore.output },
+      ),
+      2,
+    );
+    assert.equal(strictCheckBefore.json().ok, false);
 
     const artOutput = capture();
     assert.equal(
@@ -246,6 +260,18 @@ test("CLI previews, applies, checks, and previews art without network", async ()
       const promptsDoc = readFileSync(join(root, "docs", "thumbnail-prompts.md"), "utf8");
       assert.match(promptsDoc, /Provider: copilot-image-generation/);
       assert.match(promptsDoc, /delivery: Copilot image_generation tool/);
+      assert.equal((promptsDoc.match(/^## release-notes-helper \(/gm) ?? []).length, 1);
+
+      const strictCheckAfter = capture();
+      assert.equal(
+        await run(
+          ["check", "release-notes-helper", "--require-art"],
+          { cwd: root, output: strictCheckAfter.output },
+        ),
+        0,
+      );
+      assert.equal(strictCheckAfter.json().ok, true);
+      assert.equal(strictCheckAfter.json().placeholder, false);
 
       await assert.rejects(
         () =>
