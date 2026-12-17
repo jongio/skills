@@ -141,14 +141,18 @@ clean no-op sweeps when all four checks find nothing actionable.
   excluding scheduled automation sessions (such as `manager_sweep` or
   `architect_automation`) and excluding research, review, doc-analysis,
   planning, and audit sessions.
-- Keep the unhanded-off-commit check scoped to `in_progress` worktrees, and
-  run this separate straggler reconciliation pass so `done` and `cancelled`
-  code/PR rows are never excluded from archive cleanup.
+- Keep the unhanded-off-commit check (`git -C <worktree> rev-list --count
+  <base>..HEAD`) scoped to idle `in_progress` worktrees (excluding
+  `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches
+  a merged PR), and run this separate straggler reconciliation pass so `done`
+  and `cancelled` code/PR rows are never excluded from archive cleanup.
 - Before archiving each eligible straggler (even when already marked `done` or
   `cancelled`), let `<base>` be `origin/<default>` when an `origin` remote
-  exists (or local `<default>` in local-only repos) and verify the 3-part
-  archive gate:
-  1. `get_session` confirms `idle` (never archive a `busy` child).
+  exists (or local `<default>` in local-only repos), stop worktree-local
+  background build daemons before archiving, and verify the 3-part archive
+  gate:
+  1. `get_session` confirms `idle` (never archive a `busy` child on an interim
+     `handoff`).
   2. Clean `git status` plus one of: a verified-merged PR/code worktree
      (`git rev-list --count <base>..HEAD == 0` and
      `git merge-base --is-ancestor`, or a merged PR matching the child's exact
@@ -180,3 +184,28 @@ clean no-op sweeps when all four checks find nothing actionable.
   hardware-in-the-loop checks, external approvals, or manual account setup).
 - Flag stale manual-only `queued` items in the sweep update with their queue
   ID, required human action, and age so they never sit silently unlaunched.
+
+## 5. Architect Automation Sweep Contract
+
+- Compare the selected target ref's OID against the last successfully swept
+  target ref OID, refresh live `push` + failed `merge_group` CI runs, and
+  persist (`last_ci_run_id`, `last_ci_status`, `last_ci_conclusion`,
+  `last_ci_checked_oid`).
+- Short-circuit silently when unchanged unless a live velocity stall exists or
+  any applicable remote default-branch CI workflow is not `completed` + passing
+  or unaudited or unaudited failed `merge_group` runs exist, re-checking
+  `queued`/`in_progress` on unchanged OID, diagnosing failed logs with
+  `file:line`, and auditing newly completed runs' latency/flakes before
+  returning silently.
+- Without `git fetch` in read-only multi-repo sessions, check
+  `origin/<default>` via `gh api`/`git ls-remote`, compare
+  `git -C <local_path> rev-parse HEAD` to `audited_oid`, and read at
+  `audited_oid` (`gh api .../contents/<path>?ref=<oid>` or
+  `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are
+  clean; for failed `merge_group` runs, pin CI diagnostic source/diff reads to
+  the run's `head_sha`, keeping the default-branch checkpoint separate.
+- Recommend `context_tier: "long_context"` when supported and targeted per-file
+  diffs over full raw patches for long-lived multi-repo sessions. Report
+  `issue_ref` via `send_session_message` with `purpose: "handoff"`
+  (findings/backlog) or `purpose: "error"` (broken sweeps/blockers), staying
+  silent when clean.

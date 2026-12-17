@@ -1,0 +1,110 @@
+# Queue Coordination Reference
+
+Self-contained operational checklists for coordinator wakeups, `manager_sweep`
+draining, PR and Merge Queue reconciliation, idempotent spawning, release holds,
+and child archiving.
+
+## 1. Live GitHub PR and Merge Queue Reconciliation (PR Mode)
+
+- Inspect idle non-archived `in_progress` worktrees (excluding
+  `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches
+  a merged PR) for unhanded-off commits or delivery-mode drift (such as open
+  PRs in `local-main`) and recover errored/drifted workers.
+- For idle `in_progress` and `ready_to_merge` PR-mode workers on completion
+  wakeups and `manager_sweep`, inspect live GitHub PR state read-only via
+  `gh pr view --json` (`state`, `isDraft`, `reviewDecision`, `reviewRequests`,
+  `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus paginated
+  `gh api graphql` / `--paginate` reads for `reviews` (including bodies and
+  commit OIDs), PR conversation `comments`, and unresolved `reviewThreads`,
+  reading atomic `state`/`headRefOid`/`mergeQueueEntry`/`isInMergeQueue` in the
+  same GraphQL response.
+- **GitHub Merge Queue reconciliation:** Check membership before wake/merge and
+  every PR drain (including intake), staying silent while active/`OPEN` (no
+  wake/prompt/re-enqueue/archive, even if a check fails while GitHub is still
+  processing the entry). Verify the base branch's configured queue merge method
+  matches the authorized strategy (hold if mismatch or unverified). Confirm
+  prior admission (`mergeQueueEntry`) or `MERGED` before enqueueing the next
+  approved PR. Hold manual removals until explicitly released. Wake the worker
+  via `send_session_message` on confirmed eviction (`mergeQueueEntry: null`
+  after admission; diagnose removal with `DIRTY`/`CONFLICTING` or failed queue
+  checks) to rebase/fix and require fresh readiness before re-enqueueing.
+  Reconcile `done` + `pr` stage 7 expected-OID remote branch cleanup + 3-part
+  archive only on `state: MERGED`.
+- **Non-queued `OPEN` PRs:** Wake the worker via `send_session_message` if CI
+  is still running without an external gate, CI failed, new review/conversation
+  comments or threads appeared, or merge conflicts arose. Verify current-head
+  completion for every expected reviewer (empty `reviewRequests` and matching
+  submitted reviews on `headRefOid`, not `reviewDecision` alone), zero
+  unresolved threads or undispositioned feedback, and fresh readiness on
+  `headRefOid`. Only when all clear, `isDraft` is `false`, and no active
+  release-hold blocks it, advance to the merge gate (`ask_user` under
+  `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`).
+- **`pr`-mode merge-lock rule:** In `pr` mode, coordinator merge-lock messages
+  must run
+  `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>`
+  without `--delete-branch`, leaving guarded post-merge remote ref cleanup to
+  `pr` stage 7 and worktree cleanup to `archive_session`.
+- **`MERGED` / `CLOSED` reconciliation:** On `MERGED` or `CLOSED`, verify clean
+  `git status` and `HEAD == headRefOid` before reconciling `done` or
+  `cancelled` and archiving under the 3-part gate (if unpushed local commits
+  diverge, keep non-terminal and confirm via `ask_user`). Stay silent on clean
+  external waits.
+
+## 2. Idempotent Pre-Spawn Deduplication
+
+- **Idempotent pre-spawn dedup:** Persist `project_queue` rows before
+  `create_session`.
+- Immediately before each `create_session`, check live
+  `list_sessions_and_chats` / `get_sessions_status` for an active/idle child
+  matching this Project-scoped `Q-ID` (authoritative; allow non-empty
+  `issue_ref`/`request_token` fallback only after confirming the same logical
+  item and rejecting conflicting or terminal queue owners) and adopt its
+  `owner_session_id` instead of spawning a duplicate.
+- Stamp the Project-scoped `Q-ID` in discoverable child metadata at creation
+  (e.g., `create_session` `name`) and persist `owner_session_id` into
+  `project_queue` immediately after each spawn (reconciling orphaned zero-turn
+  duplicates on sweep).
+
+## 3. 3-Part Archive Gate, Straggler Cleanup, and Audit Retention
+
+- Outside `/queue` intake (on completion wakeups and `manager_sweep`),
+  reconcile all unarchived coordinated children (from
+  `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is
+  `done` or `cancelled` (excluding scheduled automation and
+  research/review/doc-analysis/planning/audit sessions) instead of excluding
+  `done` rows from sweep checks.
+- Verify the 3-part archive gate before calling `archive_session`:
+  1. `idle` (`get_session` confirms `idle`, never `busy`),
+  2. clean `git status` + verified-merged PR/code worktree
+     (`origin/<default>..HEAD == 0` or local `<default>..HEAD == 0` / merged
+     exact-HEAD PR), confirmed `cancelled` closed PR matching exact `HEAD` OID
+     with zero unpushed local commits, or unused zero-turn duplicate stub,
+  3. zero open work/findings and zero pending inputs/automations.
+- Call `archive_session` immediately once all three checks pass (or remove
+  verified merged worktrees, run `git worktree prune`, and delete merged local
+  branches when `archive_session` is unavailable).
+- **Never auto-archive research, review, doc-analysis, planning, or audit
+  sessions** (even after `ask_user`, filing a tracking issue, or zero Git
+  edits) - keep them open until the user explicitly asks. Never mark an
+  audit/planning row `done` while actionable findings await `ask_user` or
+  same-worktree fixes remain unmerged; once dispositioned with no unmerged
+  work, mark `done`/`cancelled` and keep the session unarchived. Child sessions
+  must never report "ready to archive" on research, review, doc-analysis,
+  planning, or audit handoffs.
+
+## 4. Release-Hold Linkage, Auto-Drain, and Stale Manual Items
+
+- **Explicit release-hold linkage & auto-drain:** When a `ready_to_merge`
+  branch is deferred past an active release scope (even when `release_freeze`
+  is `off`), require explicit release-hold linkage (or `depends_on` on the
+  release-cut item), preserve those hold edges during promotion, auto-drain it
+  once the linked release-cut item reaches terminal `done`/`cancelled` (and any
+  `active_release_scope` clears), and report held `ready_to_merge` items plus
+  blocked downstream counts in sweeps when non-zero.
+- When opt-in `release_orchestration=auto` is set, audit
+  merged-since-last-release and active/queued sessions, confirm risky scope via
+  `ask_user`, save `active_release_scope`, drain included sessions, and clear
+  `release_freeze` and `active_release_scope` on ship.
+- Flag stale `queued` items requiring manual/human action (such as
+  physical-device checks) in `manager_sweep` so they do not sit silently
+  unlaunched.
