@@ -821,7 +821,7 @@ export function parseGhPostArgs(argv, cwd = process.cwd()) {
     bodyStdin: false,
     dryRun: false,
     allowEscapedBackticks: false,
-    checkStructure: "",
+    verifySections: "",
   };
 
   const nextValue = (i, flag) => {
@@ -883,12 +883,12 @@ export function parseGhPostArgs(argv, cwd = process.cwd()) {
       args.dryRun = true;
     } else if (token === "--allow-escaped-backticks") {
       args.allowEscapedBackticks = true;
-    } else if (token === "--check-structure") {
+    } else if (token === "--verify-sections") {
       const value = nextValue(i, token).trim().toLowerCase();
       if (!VALID_STRUCTURE_KINDS.has(value)) {
-        throw new Error(`Invalid --check-structure "${value}". Expected "pr" or "issue".`);
+        throw new Error(`Invalid --verify-sections "${value}". Expected "pr" or "issue".`);
       }
-      args.checkStructure = value;
+      args.verifySections = value;
       i += 1;
     } else {
       throw new Error(`Unknown option "${token}".`);
@@ -952,8 +952,8 @@ export async function executeGhPost(args, bodyText, execFn) {
   if (hasBody || args.mode !== "issue-close") {
     const bodyResult = validateMarkdownBody(bodyText ?? "", validateOptions);
     if (!bodyResult.ok) errors.push(...bodyResult.errors);
-    if (args.checkStructure && bodyResult.ok) {
-      const structureResult = validateDescriptionStructure(bodyText ?? "", args.checkStructure);
+    if (args.verifySections && bodyResult.ok) {
+      const structureResult = validateDescriptionStructure(bodyText ?? "", args.verifySections);
       if (!structureResult.ok) errors.push(...structureResult.errors);
     }
   }
@@ -1265,7 +1265,7 @@ function usageText() {
     "  --repo, -R <owner/repo>    GitHub repository (defaults to git origin).",
     "  --dry-run                  Validate without calling GitHub.",
     "  --allow-escaped-backticks  Allow literal \\` outside fenced code blocks (control chars still blocked).",
-    "  --check-structure <kind>   Validate default PR or issue description structure (pr or issue).",
+    "  --verify-sections <kind>   Verify required default PR or issue sections are present and filled (pr or issue).",
   ].join("\n");
 }
 

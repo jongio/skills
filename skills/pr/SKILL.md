@@ -84,7 +84,7 @@ support never blocks delivery.
    `## Verification`, optional `## Reviewer Notes`, `## Related Issues`) from
    [PR and issue descriptions](references/pr-and-issue-descriptions.md). Push
    the intended branch and create or update the PR with concise scope and exact
-   validation results (optionally passing `--check-structure pr` to
+   validation results (optionally passing `--verify-sections pr` to
    `gh-post.mjs` for default-structure PRs). Prefer native GitHub tools
    when available; for CLI writes use `node <skill-dir>/scripts/gh-post.mjs`
    with UTF-8 `--body-file` or a single-quoted `@'...'@` here-string piped with

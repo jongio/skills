@@ -842,19 +842,19 @@ test("validateDescriptionStructure validates default PR and issue structures and
   assert.equal(headinglessIssue.ok, false);
   assert.ok(headinglessIssue.errors.some((e) => e.code === "missing_headings"));
 
-  // Rejects invalid --check-structure values
+  // Rejects invalid --verify-sections values
   assert.throws(
-    () => parseGhPostArgs(["validate", "--check-structure", "comment", "--body-stdin"]),
-    /Invalid --check-structure/,
+    () => parseGhPostArgs(["validate", "--verify-sections", "comment", "--body-stdin"]),
+    /Invalid --verify-sections/,
   );
 
-  // Opt-in flag enforces structure in executeGhPost while leaving custom-template PRs unblocked when omitted
+  // Opt-in flag verifies required sections in executeGhPost while leaving custom-template PRs unblocked when omitted
   const customRepoPr = "## Motivation\nCustom repo template.\n\n## Test Plan\n- Verified locally.";
   const withoutFlag = await executeGhPost(parseGhPostArgs(["validate", "--body-stdin"]), customRepoPr);
   assert.equal(withoutFlag.ok, true);
 
   const withFlag = await executeGhPost(
-    parseGhPostArgs(["validate", "--check-structure", "pr", "--body-stdin"]),
+    parseGhPostArgs(["validate", "--verify-sections", "pr", "--body-stdin"]),
     customRepoPr,
   );
   assert.equal(withFlag.ok, false);

@@ -103,7 +103,7 @@ template exists, it uses the reviewer-first default structures in
 [PR and issue descriptions](references/pr-and-issue-descriptions.md) (`Summary`,
 `Why & User Impact`, `Changes`, `Verification`, optional `Reviewer Notes`,
 `Related Issues` for PRs; Bug or Feature/Task headings with `Acceptance Criteria`
-for issues) and supports opt-in `gh-post.mjs validate --check-structure <pr|issue>`
+for issues) and supports opt-in `gh-post.mjs validate --verify-sections <pr|issue>`
 verification.
 
 ## Related issues after merge

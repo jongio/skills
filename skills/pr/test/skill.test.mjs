@@ -185,7 +185,7 @@ test("publish stage enforces a fail-closed confidentiality check before public p
   assert.match(normalizedSkill, /gh-post\.mjs/);
   assert.match(normalizedSkill, /never inline PowerShell double-quoted `--body "\.\.\."` or `--comment "\.\.\."`/);
   assert.match(normalizedSkill, /\[PR and issue descriptions\]\(references\/pr-and-issue-descriptions\.md\)/);
-  assert.match(normalizedSkill, /--check-structure pr/);
+  assert.match(normalizedSkill, /--verify-sections pr/);
   const descriptions = await readFile(
     new URL("../references/pr-and-issue-descriptions.md", import.meta.url),
     "utf8",

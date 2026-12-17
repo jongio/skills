@@ -127,9 +127,9 @@ template, or one matching the default headings), validate both Markdown safety
 and structure with `gh-post.mjs`:
 
 ```sh
-node <skill-dir>/scripts/gh-post.mjs validate --check-structure pr --body-file <path>
-node <skill-dir>/scripts/gh-post.mjs validate --check-structure issue --body-file <path>
+node <skill-dir>/scripts/gh-post.mjs validate --verify-sections pr --body-file <path>
+node <skill-dir>/scripts/gh-post.mjs validate --verify-sections issue --body-file <path>
 ```
 
-Omit `--check-structure` when filling a repository-specific template that uses
+Omit `--verify-sections` when filling a repository-specific template that uses
 different headings.
