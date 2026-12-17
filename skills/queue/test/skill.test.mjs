@@ -219,7 +219,9 @@ test("unavailable models gate worker retries without replaying completed operati
     "Drain independent work first, then batch unresolved decisions in one `ask_user`",
     "Exclude only that owner from pre-spawn adoption",
     "require fresh worker progress after the change; message acceptance alone does not prove recovery",
-    "recheck live PR and Merge Queue state, exact head, current approval and the per-repo single-writer lock",
+    "verify the exact head, current approval and per-repo single-writer lock",
+    "In `pr` mode recheck live PR and Merge Queue state",
+    "in `local-main` recheck the base OID, required checks and push policy",
   ]) {
     assert.ok(rules.includes(rule), `Missing worker recovery rule: ${rule}`);
   }

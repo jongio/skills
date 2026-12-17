@@ -400,6 +400,8 @@ test("manager_sweep isolates confirmed model failures and preserves a single wor
     "Preserve edits, durable state and schedules; transfer ownership only after the old writer is stopped",
     "pending messages and scheduled runs cannot create a second writer",
     "Exclude only that owner from pre-spawn adoption",
+    "In `pr` mode recheck live PR and Merge Queue state",
+    "in `local-main` recheck the base OID, required checks and push policy",
   ]) {
     assert.ok(rules.includes(rule), `Missing manager recovery rule: ${rule}`);
   }

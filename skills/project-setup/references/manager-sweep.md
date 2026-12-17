@@ -55,9 +55,10 @@ findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
   durable Project state. Exclude only that owner from pre-spawn adoption.
 - After a confirmed switch or replacement, request a read-only status update
   if needed. Before retrying, require fresh worker progress after the change;
-  message acceptance alone does not prove recovery. For a pending merge, recheck
-  live PR and Merge Queue state, exact head, current approval and the per-repo
-  single-writer lock before resending. Reapply normal gates on any change.
+  message acceptance alone does not prove recovery. Before resending a pending
+  merge, verify the exact head, current approval and per-repo single-writer lock.
+  In `pr` mode recheck live PR and Merge Queue state; in `local-main` recheck
+  the base OID, required checks and push policy. Reapply normal gates on any change.
 
 - **Live GitHub PR state reconciliation (PR mode):** For idle `in_progress` and
   `ready_to_merge` workers when `delivery_mode=pr`, inspect live PR state
