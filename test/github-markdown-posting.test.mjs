@@ -25,7 +25,14 @@ test("the plugin ships a default-on safe GitHub Markdown posting rule", () => {
 test("repository ships canonical PR and issue templates", () => {
   const prTemplate = read(".github/PULL_REQUEST_TEMPLATE.md");
   assert.doesNotMatch(prTemplate, /[\u2013\u2014]/, "PR template must use ASCII punctuation");
-  for (const heading of ["## Summary", "## Changes", "## Verification", "## Reviewer Notes", "## Related Issues"]) {
+  for (const heading of [
+    "## Summary",
+    "## Why & User Impact",
+    "## Changes",
+    "## Verification",
+    "## Reviewer Notes",
+    "## Related Issues",
+  ]) {
     assert.ok(prTemplate.includes(heading), `PR template missing ${heading}`);
   }
 

@@ -31,9 +31,11 @@ PR conversation comment, inline review reply, or issue body/comment.
 - **Structure PR and issue descriptions for reviewers:** Always follow the
   target repository's `.github/PULL_REQUEST_TEMPLATE*` or
   `.github/ISSUE_TEMPLATE*` first. When no template exists, use concise `##`
-  headings - PRs: `Summary` (1-3 sentences: what and why), `Changes` (themed
-  bullets), `Verification` (1-3 short bullets on what was tested), optional
-  `Reviewer Notes`, and `Related Issues`; Issues: Bug (`Summary`, `Steps to Reproduce`,
+  headings - PRs: `Summary` (1-2 sentences: what changed), `Why & User Impact`
+  (motivation + Before -> After user scenario/journey), `Changes` (3-5 short
+  one-line bullets, no file-path dumps), `Verification` (1-3 short bullets on
+  what was tested), optional `Reviewer Notes`, and `Related Issues`; Issues:
+  Bug (`Summary`, `Steps to Reproduce`,
   `Expected vs. Actual`, `Context / Evidence`, `Acceptance Criteria`) or
   Feature/Task (`Problem`, `Goal`, `Proposed Scope`, `Acceptance Criteria`).
   Keep prose direct and omit raw internal queue or session chatter.

@@ -517,6 +517,7 @@ export function validateMarkdownBody(text, options = {}) {
 
 const PR_CANONICAL_ORDER = [
   "summary",
+  "why & user impact",
   "changes",
   "verification",
   "reviewer notes",
@@ -697,6 +698,7 @@ export function validateDescriptionStructure(text, kind) {
 
     for (const [requiredKey, displayTitle] of [
       ["summary", "Summary"],
+      ["why & user impact", "Why & User Impact"],
       ["changes", "Changes"],
       ["verification", "Verification"],
       ["related issues", "Related Issues"],
@@ -724,7 +726,7 @@ export function validateDescriptionStructure(text, kind) {
           errors.push({
             code: "heading_order",
             line: section.line,
-            message: `PR section "## ${section.title}" is out of canonical order (Summary, Changes, Verification, Reviewer Notes, Related Issues).`,
+            message: `PR section "## ${section.title}" is out of canonical order (Summary, Why & User Impact, Changes, Verification, Reviewer Notes, Related Issues).`,
           });
         }
         lastOrderIndex = Math.max(lastOrderIndex, orderIndex);

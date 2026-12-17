@@ -1,8 +1,11 @@
 ## Summary
-<!-- 1-3 plain sentences explaining what changed and why. -->
+<!-- 1-2 plain sentences stating what this PR does. -->
+
+## Why & User Impact
+<!-- Why this change is coming in and the concrete end-user journey/scenario (Before -> After). For internal-only changes, state that end-user behavior is unchanged. -->
 
 ## Changes
-<!-- Concise bullets grouped by area or theme. Avoid file-by-file dumps. -->
+<!-- 3-5 short one-line bullets (~15-20 words each). Describe behavior changes; let Files Changed list individual paths. -->
 - 
 
 ## Verification

@@ -191,7 +191,14 @@ test("publish stage enforces a fail-closed confidentiality check before public p
     "utf8",
   );
   assert.doesNotMatch(descriptions, /[\u2013\u2014]/, "descriptions reference must use ASCII punctuation");
-  for (const heading of ["## Summary", "## Changes", "## Verification", "## Reviewer Notes", "## Related Issues"]) {
+  for (const heading of [
+    "## Summary",
+    "## Why & User Impact",
+    "## Changes",
+    "## Verification",
+    "## Reviewer Notes",
+    "## Related Issues",
+  ]) {
     assert.ok(descriptions.includes(heading), `missing default PR heading: ${heading}`);
   }
   assert.match(descriptions, /PULL_REQUEST_TEMPLATE/);

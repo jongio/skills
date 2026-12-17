@@ -101,9 +101,10 @@ When publishing a PR or creating an issue, `pr` preserves any target repository
 `.github/PULL_REQUEST_TEMPLATE*` or `.github/ISSUE_TEMPLATE*` first. When no
 template exists, it uses the reviewer-first default structures in
 [PR and issue descriptions](references/pr-and-issue-descriptions.md) (`Summary`,
-`Changes`, `Verification`, optional `Reviewer Notes`, `Related Issues` for PRs;
-Bug or Feature/Task headings with `Acceptance Criteria` for issues) and supports
-opt-in `gh-post.mjs validate --check-structure <pr|issue>` verification.
+`Why & User Impact`, `Changes`, `Verification`, optional `Reviewer Notes`,
+`Related Issues` for PRs; Bug or Feature/Task headings with `Acceptance Criteria`
+for issues) and supports opt-in `gh-post.mjs validate --check-structure <pr|issue>`
+verification.
 
 ## Related issues after merge
 

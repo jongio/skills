@@ -22,7 +22,12 @@ target repository, use the canonical default structures below.
 
 ```markdown
 ## Summary
-1-3 plain sentences explaining what changed and why (the problem or goal).
+1-2 plain sentences stating what this PR does.
+
+## Why & User Impact
+Explain why this change is needed now and walk through the concrete end-user
+journey or scenario (**Before -> After**). For purely internal changes, state
+explicitly that end-user behavior is unchanged.
 
 ## Changes
 - **<Area or component>:** Concise bullet describing the behavior change.
@@ -40,13 +45,19 @@ target repository, use the canonical default structures below.
 
 Rules for PR descriptions:
 
-- **Use exact `##` headings in order:** `## Summary`, `## Changes`,
-  `## Verification`, optional `## Reviewer Notes`, `## Related Issues`.
-- **Keep `## Summary` brief:** Lead with 1-3 direct sentences explaining what
-  changed and why. Move implementation details to `## Changes`.
-- **Group `## Changes` by theme:** Write short, scannable bullets grouped by
-  component or behavior. Avoid dumping every touched file or multi-sentence
-  wall-of-text bullets.
+- **Use exact `##` headings in order:** `## Summary`, `## Why & User Impact`,
+  `## Changes`, `## Verification`, optional `## Reviewer Notes`,
+  `## Related Issues`.
+- **Keep `## Summary` brief:** Lead with 1-2 direct sentences stating what this
+  PR does. Move motivation and user journeys into `## Why & User Impact` and
+  implementation details into `## Changes`.
+- **Make `## Why & User Impact` concrete:** Describe the real user scenario or
+  journey (**Before -> After**) so reviewers immediately understand why the
+  change is coming in and how it affects end users.
+- **Keep `## Changes` airy (1 line per bullet):** Write 3-5 short bullets
+  (roughly 15-20 words each) describing high-level behavior changes. Do not
+  list every touched file path inline; the Files Changed tab already shows
+  them.
 - **Keep `## Verification` short and scannable:** Use 1-3 plain bullets
   summarizing what was verified (tests, lints, manual/UI checks) and the
   outcome. Avoid long walls of raw shell commands inline; when exact commands

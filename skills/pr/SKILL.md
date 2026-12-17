@@ -80,8 +80,8 @@ support never blocks delivery.
    remove any private repo names, links, issue/PR refs, or personal home paths.
    Read the repository PR template. Preserve its headings, comments, checklist,
    and order; when no template exists, use the canonical reviewer-first
-   structure (`## Summary`, `## Changes`, `## Verification`, optional
-   `## Reviewer Notes`, `## Related Issues`) from
+   structure (`## Summary`, `## Why & User Impact`, `## Changes`,
+   `## Verification`, optional `## Reviewer Notes`, `## Related Issues`) from
    [PR and issue descriptions](references/pr-and-issue-descriptions.md). Push
    the intended branch and create or update the PR with concise scope and exact
    validation results (optionally passing `--check-structure pr` to
