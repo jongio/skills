@@ -53,10 +53,24 @@ clean no-op sweeps when all four checks find nothing actionable.
     removal, not as proof of eviction while still queued): hold manually
     removed PRs until explicitly released, and on a confirmed eviction wake the
     worker via `send_session_message` to rebase or fix the failing checks and
-    require fresh readiness before re-enqueueing. Reconcile `done`, atomic
+    require fresh readiness before re-enqueueing (except innocent PRs confirmed
+    unrelated to a `merge_group` flake/failure, handled below). Reconcile `done`, atomic
     expected-OID remote branch cleanup (delegated to `pr` stage 7 to honor any
     keep-branch choice when not auto-deleted by GitHub), and the 3-part archive
     gate ONLY after `state: MERGED`.
+  - **`merge_group` CI monitoring and fix-ownership deduplication:** Inspect
+    recent failed `merge_group` workflow runs alongside default-branch (`push`)
+    CI runs during scheduled sweeps, pinning CI diagnostic source/diff reads for
+    failed `merge_group` runs to the failed run's `head_sha` (keeping the
+    default-branch sweep checkpoint separate). Before queuing or launching any
+    CI/flake repair, skip historical failures already resolved by completed or
+    merged fixes or recorded resolutions, and check whether anyone is already
+    working on the failure across active `project_queue` items, open PRs with
+    actual non-empty diffs (ignoring 0-file draft placeholders), and assigned
+    open issues. If unowned, queue/launch a `ratchet=true` fix. Regardless of
+    ownership, re-enqueue innocent evicted PRs once confirmed unrelated to their
+    diff and safe to queue (immediately for transient flakes, or after the
+    blocking `<default>` fix merges for deterministic failures).
   - For non-queued `OPEN` PRs: Wake the worker via `send_session_message` if CI
     is still running without an external gate, if CI failed, if new review
     comments, review-body findings, PR conversation comments, or unresolved

@@ -652,3 +652,43 @@ test("GitHub Merge Queue reconciliation and eviction recovery in SKILL.md, manag
     "README.md missing Merge Queue reconciliation note",
   );
 });
+
+test("merge_group CI monitoring and fix-ownership deduplication in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`merge_group` CI monitoring and fix-ownership deduplication:",
+    "Inspect recent failed `merge_group` workflow runs alongside default-branch (`push`) CI runs during scheduled sweeps, pinning CI diagnostic source/diff reads for failed `merge_group` runs to the failed run's `head_sha` (keeping the default-branch sweep checkpoint separate)",
+    "Before queuing or launching any CI/flake repair, skip historical failures already resolved by completed or merged fixes or recorded resolutions, and check whether anyone is already working on the failure across active `project_queue` items, open PRs with actual non-empty diffs (ignoring 0-file draft placeholders), and assigned open issues",
+    "If unowned, queue/launch a `ratchet=true` fix. Regardless of ownership, re-enqueue innocent evicted PRs once confirmed unrelated to their diff and safe to queue (immediately for transient flakes, or after the blocking `<default>` fix merges for deterministic failures)",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing merge_group/ownership dedup contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "refreshes live `push` + failed `merge_group` CI runs",
+    "or unaudited failed `merge_group` runs exist",
+    "for failed `merge_group` runs, pin CI diagnostic source/diff reads to the run's `head_sha`, keeping the default-branch checkpoint separate",
+    "inspect recent failed `merge_group` runs alongside default-branch (`push`) CI runs (pinning failed `merge_group` diagnostic reads to the run's `head_sha`), skip failures already resolved by completed/merged fixes or recorded resolutions, dedupe fix ownership across active `project_queue` items, open PRs with non-empty diffs (ignoring 0-file draft placeholders), and assigned open issues before queuing/launching a `ratchet=true` fix, and re-enqueue innocent evicted PRs once confirmed unrelated and safe (immediately for flakes, after blocking `<default>` fixes merge)",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing merge_group/ownership dedup contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "failed `merge_group` CI monitoring alongside default-branch `push` runs",
+    "fix-ownership deduplication across active `project_queue` items, non-empty open PRs ignoring 0-file draft placeholders, and assigned open issues before queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing merge_group/ownership dedup note: ${phrase}`,
+    );
+  }
+});
