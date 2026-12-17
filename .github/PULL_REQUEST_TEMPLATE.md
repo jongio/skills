@@ -6,7 +6,7 @@
 - 
 
 ## Verification
-<!-- Exact commands run and concise outcomes (for example, `node --test`: 42/42 passed). -->
+<!-- 1-3 short bullets summarizing what was tested or verified (avoid long walls of raw CLI commands; use <details> if listing exact commands). -->
 - 
 
 ## Reviewer Notes

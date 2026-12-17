@@ -28,7 +28,8 @@ target repository, use the canonical default structures below.
 - **<Area or component>:** Concise bullet describing the behavior change.
 
 ## Verification
-- `<command>` - concise outcome (for example, `42/42 passed`).
+- Unit tests and linters passed (for example, `42/42` tests, strict lints clean).
+- Optional manual or UI check summary (or tuck raw commands in `<details>`).
 
 ## Reviewer Notes
 - Start in `<file>` for the core logic; call out key tradeoffs or risks.
@@ -46,9 +47,11 @@ Rules for PR descriptions:
 - **Group `## Changes` by theme:** Write short, scannable bullets grouped by
   component or behavior. Avoid dumping every touched file or multi-sentence
   wall-of-text bullets.
-- **Keep `## Verification` concrete:** List the exact commands executed and
-  concise outcomes. Use portable repo-relative commands and omit local machine
-  paths.
+- **Keep `## Verification` short and scannable:** Use 1-3 plain bullets
+  summarizing what was verified (tests, lints, manual/UI checks) and the
+  outcome. Avoid long walls of raw shell commands inline; when exact commands
+  are helpful, place them in a collapsible `<details>` block and omit local
+  machine paths.
 - **Omit `## Reviewer Notes` on trivial PRs:** Include it when the diff is
   large or has subtle tradeoffs, migration notes, or a non-obvious starting
   point.
