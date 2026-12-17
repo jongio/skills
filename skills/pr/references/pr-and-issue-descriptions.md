@@ -5,13 +5,25 @@ consistent, scannable, and proportional to the change.
 
 ## 0. Titles
 
-Write a concise, standalone title (aim for <= 72 chars) using imperative mood
-for PRs (`feat(auth): add ...`, `fix(pr): handle ...`) and a specific symptom
-or outcome for issues. Never use vague titles like `Fix bug` or `Updates`.
+Write a concise, standalone title (<= 72 chars) using imperative mood for PRs
+(`feat(auth): add ...`, `fix(pr): handle ...`) and a specific symptom or
+outcome for issues. Never use vague titles like `Fix bug` or `Updates`.
+
+- Use ASCII punctuation (`-`, not Unicode en-dash or em-dash).
+- Match any `title:` prefix declared in the target repository's
+  `.github/ISSUE_TEMPLATE/*.yml` without duplicating it (for example, do not
+  write `[Feature]: [Feature Request] ...`).
+- Use native GitHub tools or single-quoted shell arguments for literal titles.
+  For example, pass `'Preserve schema=$schema'` so the shell cannot expand
+  `$schema`. Compare the final title with the intended text before posting.
 
 ## 1. Repository template precedence
 
-Always inspect the target repository for existing templates before drafting:
+Always inspect the target repository for existing templates before drafting,
+even when it differs from the current checkout. Stop on lookup failure;
+only a successful lookup can establish that no matching template exists.
+For example, check the target branch's file listing before treating a missing
+path as evidence of absence. Report access errors without posting.
 
 - **PR templates:** `.github/PULL_REQUEST_TEMPLATE.md`,
   `.github/PULL_REQUEST_TEMPLATE/*.md`, `PULL_REQUEST_TEMPLATE.md`, or
@@ -21,8 +33,24 @@ Always inspect the target repository for existing templates before drafting:
 
 When a template exists, follow it: preserve its headings, section order,
 HTML comments, and checklists. For YAML issue forms, render each field as a
-`### <Label>` heading followed by its answer. When no template exists in the
-target repository, use the canonical default structures below.
+`### <Label>` heading followed by its answer. Apply any `title:` prefix once.
+Use the default structures below only when no matching template exists.
+
+For both PRs and issues, use the existing fields to explain who is affected,
+what they do today, and why that matters. Include only verified history from
+the request, a reproduction, or a public source. If the origin is unknown,
+explain the current problem. Omit private details.
+
+Show a short Before -> After example when the workflow changes. Label proposals
+as proposed and describe only shipped or implemented behavior as available.
+For internal work, explain the maintenance cost or risk instead.
+
+**Illustrative issue:** To share three rows, a user exports the entire table
+and manually removes unrelated rows. **Proposed:** Select those three rows
+and export just the selection.
+
+**Illustrative PR:** Export now respects the row selection, so the user can
+share those three rows without editing the downloaded file.
 
 ## 2. Default PR description structure
 
@@ -88,13 +116,14 @@ Rules for PR descriptions:
 ## 3. Default Issue description structures
 
 Pick the shape that matches the issue kind. Always include verifiable
-`## Acceptance Criteria` checkboxes.
+`## Acceptance Criteria` checkboxes. For bugs, reproduction steps and expected
+vs. actual results can serve as the example.
 
 ### Bug report
 
 ```markdown
 ## Summary
-1-2 sentences describing the defect and its impact.
+1-2 sentences describing the defect, where it surfaced (origin/trigger), and its impact.
 
 ## Steps to Reproduce
 1. <Step one>
@@ -115,10 +144,10 @@ Pick the shape that matches the issue kind. Always include verifiable
 
 ```markdown
 ## Problem
-1-3 sentences explaining the gap, pain point, or motivation.
+1-3 sentences explaining who encounters the problem and why it matters.
 
 ## Goal
-1-2 sentences stating the desired outcome.
+Describe the proposed outcome and what the user could do differently.
 
 ## Proposed Scope
 - <Concrete deliverable or boundary>
@@ -133,12 +162,12 @@ scope drift.
 ## 4. Optional deterministic validation
 
 When drafting a default-structure PR or issue body (in a repo without a custom
-template, or one matching the default headings), validate both Markdown safety
-and structure with `gh-post.mjs`:
+template, or one matching the default headings), validate title hygiene,
+Markdown safety, and structure with `gh-post.mjs`:
 
 ```sh
-node <skill-dir>/scripts/gh-post.mjs validate --verify-sections pr --body-file <path>
-node <skill-dir>/scripts/gh-post.mjs validate --verify-sections issue --body-file <path>
+node <skill-dir>/scripts/gh-post.mjs validate --title '<title>' --verify-sections pr --body-file <path>
+node <skill-dir>/scripts/gh-post.mjs validate --title '<title>' --verify-sections issue --body-file <path>
 ```
 
 Omit `--verify-sections` when filling a repository-specific template that uses

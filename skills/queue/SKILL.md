@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.12"
+  version: "1.2.13"
 ---
 
 # Queue
@@ -170,9 +170,11 @@ backlog down to zero:
   `target_repo` in `issue_tracking_repos_json` first, then falling back to global `issue_tracking`) on live intake
   (never scenario-only previews), preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or
   `architect` sweep message, or search open issues first to deduplicate and reuse any matching issue; otherwise create
-  one structured issue in `target_repo` (verify visibility first; follow `.github/ISSUE_TEMPLATE*` when present, else
+  one structured issue in `target_repo` (verify visibility first; follow `.github/ISSUE_TEMPLATE*` when present,
+  matching YAML form `### <Label>` headings and any `title:` prefix once; stop on lookup failure; only if absent
   use `##` headings - Bug: `Summary`, `Steps to Reproduce`, `Expected vs. Actual`, `Context / Evidence`,
-  `Acceptance Criteria`; Feature/Task: `Problem`, `Goal`, `Proposed Scope`, `Acceptance Criteria`; post via
+  `Acceptance Criteria`; Feature/Task: `Problem`, `Goal`, `Proposed Scope`, `Acceptance Criteria`; include
+  only verified, shareable context for why it matters and show current vs. proposed steps for workflow changes; post via
   `create_issue` or `--body-file`), persist `owner/repo#N` in `project_queue.issue_ref`, and reconcile (`Fixes #N`,
   pushed SHA, or `--reason "not planned"`). Keep merge execution
   coordinator-gated (never pass `--merge=auto`: reuse that same worker session under the per-repo single-writer lock

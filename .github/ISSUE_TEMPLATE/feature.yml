@@ -6,14 +6,14 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: 1-3 sentences explaining who is affected, the pain point, and why it matters now.
+      description: Who runs into this problem, what do they do today, and why is that difficult?
     validations:
       required: true
   - type: textarea
     id: goal
     attributes:
       label: Goal
-      description: 1-2 sentences stating the desired user outcome.
+      description: Give a short example of what someone could do differently with the proposed feature.
     validations:
       required: true
   - type: textarea

@@ -297,6 +297,27 @@ test("validateTitle rejects multiline, empty, and mangled titles", () => {
   assert.equal(validateTitle("fix \x07title").ok, false);
 });
 
+test("title checks count code points and block invalid PR updates before posting", async () => {
+  const title = "a".repeat(71) + "\u{1F680}";
+  assert.ok(validateTitle(title).ok);
+  assert.ok(validateTitle("Keep $schema in C:\\app\\.config\\").ok);
+  assert.ok(validateTitle("Open path=\\\\server\\share and C:\\").ok);
+  assert.throws(() => parseGhPostArgs(["validate", "--title", "", "--body-stdin"]), /Missing value/);
+  for (const [value, code] of [
+    [title + "b", "title_too_long"],
+    ["fix \u2013 export", "unicode_dash"],
+    ["fix \u2014 export", "unicode_dash"],
+    ["Preserve schema=\\", "mangled_backslash"],
+    ["Restore schema \\ in plugin.json", "mangled_backslash"],
+    ["Restore schema \\", "mangled_backslash"],
+  ]) {
+    const args = parseGhPostArgs(["pr-body", "--repo", "example-org/sample-repo", "--pr", "1", "--title", value, "--body-stdin"]);
+    const result = await executeGhPost(args, "Export selected rows.", () => assert.fail("unexpected post"));
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((error) => error.code === code));
+  }
+});
+
 test("parseGhPostArgs rejects inline --body/--comment flags, dot-segment repos, and invalid options", () => {
   for (const flag of ["--body", "-b", "--comment", "-c", "--body=hello", "--comment=hi"]) {
     assert.throws(
