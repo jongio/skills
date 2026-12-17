@@ -248,16 +248,16 @@ test("cleanOnly mode removes conflicting raw skills without running plugin comma
   withTempHome((home) => {
     const agentsPr = path.join(home, ".agents", "skills", "pr");
     const foreignGo = path.join(home, ".agents", "skills", "go");
-    const privateRepoRetro = path.join(home, ".agents", "skills", "retro");
+    const prefixCollidingRetro = path.join(home, ".agents", "skills", "retro");
     mkdirSync(agentsPr, { recursive: true });
     mkdirSync(foreignGo, { recursive: true });
-    mkdirSync(privateRepoRetro, { recursive: true });
+    mkdirSync(prefixCollidingRetro, { recursive: true });
     writeFileSync(path.join(agentsPr, "SKILL.md"), "---\nname: pr\n---\n");
     writeFileSync(
       path.join(foreignGo, "SKILL.md"),
       readFileSync(path.join(REPO_ROOT, "skills", "go", "SKILL.md"), "utf8"),
     );
-    writeFileSync(path.join(privateRepoRetro, "SKILL.md"), "---\nname: retro\n---\n");
+    writeFileSync(path.join(prefixCollidingRetro, "SKILL.md"), "---\nname: retro\n---\n");
     writeFileSync(
       path.join(home, ".agents", ".skill-lock.json"),
       JSON.stringify({
@@ -265,7 +265,7 @@ test("cleanOnly mode removes conflicting raw skills without running plugin comma
         skills: {
           pr: { source: "jongio/skills", sourceUrl: "https://github.com/jongio/skills.git" },
           go: { source: "other-owner/other-repo", sourceType: "github" },
-          retro: { source: "jongio/skills-private", sourceUrl: "https://github.com/jongio/skills-private.git" },
+          retro: { source: "jongio/skills-extra", sourceUrl: "https://github.com/jongio/skills-extra.git" },
         },
       }),
     );
@@ -284,7 +284,7 @@ test("cleanOnly mode removes conflicting raw skills without running plugin comma
 
     assert.equal(existsSync(agentsPr), false, "jongio/skills pr must be removed");
     assert.equal(existsSync(foreignGo), true, "foreign-owned go skill must be preserved");
-    assert.equal(existsSync(privateRepoRetro), true, "prefix-colliding jongio/skills-private skill must be preserved");
+    assert.equal(existsSync(prefixCollidingRetro), true, "prefix-colliding jongio/skills-extra skill must be preserved");
     assert.equal(calls.length, 0, "cleanOnly must not invoke plugin CLIs");
     assert.equal(result.pluginActions.length, 0);
   });
