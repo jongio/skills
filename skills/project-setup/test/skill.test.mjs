@@ -539,3 +539,46 @@ test("architect CI completion tracking, CI latency/flakes, ref-pinned reads, lon
     "eval.yaml missing architect-ci-tracking-ref-pin-and-prompt-refresh stimulus",
   );
 });
+
+test("idempotent pre-spawn dedup guard and owner_session_id persistence in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Idempotent pre-spawn dedup:",
+    "persist `project_queue` rows before `create_session`",
+    "immediately before each `create_session`, check live `list_sessions_and_chats` / `get_sessions_status` for an active/idle child matching this Project-scoped `Q-ID` (authoritative; allow non-empty `issue_ref`/`request_token` fallback only after confirming the same logical item and rejecting conflicting or terminal queue owners) and adopt its `owner_session_id` instead of spawning a duplicate",
+    "stamp the Project-scoped `Q-ID` in discoverable child metadata at creation (e.g., `create_session` `name`) and persist `owner_session_id` into `project_queue` immediately after each spawn (reconciling orphaned zero-turn duplicates on sweep)",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing pre-spawn dedup contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "verify the row is persisted in `project_queue`",
+    "check live `list_sessions_and_chats` / `get_sessions_status` for an active/idle child matching this Project-scoped `Q-ID` (authoritative; allow non-empty `issue_ref`/`request_token` fallback only after confirming the same logical item and rejecting conflicting or terminal queue owners) and adopt its `owner_session_id` instead of spawning a duplicate",
+    "stamp the Project-scoped `Q-ID` in discoverable child metadata at creation (e.g., `create_session` `name`)",
+    "persist `owner_session_id` into `project_queue` immediately after each spawn (reconciling orphaned zero-turn duplicates under the 3-part archive gate below)",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing pre-spawn dedup contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "idempotent pre-spawn deduplication",
+    "persist `project_queue` rows before `create_session`",
+    "authoritative Project-scoped `Q-ID` match - allowing non-empty `issue_ref`/`request_token` fallback only for the same logical item while rejecting conflicting or terminal owners - to adopt `owner_session_id` instead of duplicating",
+    "stamp the Project-scoped `Q-ID` in discoverable child metadata at creation",
+    "persist `owner_session_id` immediately after each spawn",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing pre-spawn dedup note: ${phrase}`,
+    );
+  }
+});

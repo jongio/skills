@@ -56,7 +56,15 @@ and local multi-session workspaces.
   `project_config.updated_at` for measurable before/after comparison.
 - Initializes session SQLite `project_config` and `project_queue` tables (or
   untracked `<git-common-dir>/project-state.json` on hosts without SQLite)
-  without modifying tracked repository files unless explicitly approved.
+  without modifying tracked repository files unless explicitly approved, and
+  enforces idempotent pre-spawn deduplication (persist `project_queue` rows
+  before `create_session`, check live `list_sessions_and_chats` /
+  `get_sessions_status` for an authoritative Project-scoped `Q-ID` match -
+  allowing non-empty `issue_ref`/`request_token` fallback only for the same
+  logical item while rejecting conflicting or terminal owners - to adopt
+  `owner_session_id` instead of duplicating, stamp the Project-scoped `Q-ID` in
+  discoverable child metadata at creation, and persist `owner_session_id`
+  immediately after each spawn).
 
 ## Use it
 

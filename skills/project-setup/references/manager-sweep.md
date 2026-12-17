@@ -56,6 +56,16 @@ clean no-op sweeps when all four checks find nothing actionable.
   merge lock, promote unblocked `blocked` rows to `queued` (preserving active
   release-hold `depends_on` edges), resume unblocked `owner_session_id`
   workers, and launch ready FIFO `queued` items up to `max_parallel_workers`.
+  Before calling `create_session` for any ready `queued` row, verify the row is
+  persisted in `project_queue`, check live `list_sessions_and_chats` /
+  `get_sessions_status` for an active/idle child matching this Project-scoped
+  `Q-ID` (authoritative; allow non-empty `issue_ref`/`request_token` fallback
+  only after confirming the same logical item and rejecting conflicting or
+  terminal queue owners) and adopt its `owner_session_id` instead of spawning a
+  duplicate, stamp the Project-scoped `Q-ID` in discoverable child metadata at
+  creation (e.g., `create_session` `name`), and persist `owner_session_id` into
+  `project_queue` immediately after each spawn (reconciling orphaned zero-turn
+  duplicates under the 3-part archive gate below).
 - When a `ready_to_merge` branch is deferred past an active release scope
   (even when `release_freeze` is `off` or `release_orchestration` is `manual`),
   require explicit release-hold linkage (a recorded release-hold marker or
