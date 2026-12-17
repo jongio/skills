@@ -803,6 +803,9 @@ test("validateDescriptionStructure validates default PR and issue structures and
     "### Goal",
     "Ship repository issue forms and default templates.",
     "",
+    "### Proposed Scope",
+    "- Add `.github/ISSUE_TEMPLATE/` YAML forms.",
+    "",
     "### Acceptance Criteria",
     "- [ ] Issue forms exist under `.github/ISSUE_TEMPLATE/`.",
   ].join("\n");
@@ -854,14 +857,14 @@ test("validateDescriptionStructure validates default PR and issue structures and
   assert.equal(withFlag.ok, false);
   assert.ok(withFlag.errors.some((e) => e.code === "missing_section"));
 
-  // Multiline HTML comments, list-contained fences, nested ### subsections, and HTML <area> tags do not cause false positives
+  // Multiline HTML comments, inline `<!--` code spans, list-contained fences, nested ### subsections, and HTML <area> tags do not cause false positives
   const nuancedPr = [
     "<!--",
     "# Ignored H1 in comment",
     "Fixes <number>",
     "-->",
     "## Summary",
-    "Fixes HTML <area> coordinate handling.",
+    "Fixes HTML <area> coordinate handling and ignores `<!--` inside inline code.",
     "",
     "## Changes",
     "### Parser",
@@ -871,10 +874,31 @@ test("validateDescriptionStructure validates default PR and issue structures and
     "",
     "## Verification",
     "- `node --test`: passed",
+    "",
+    "## Related Issues",
+    "- None",
   ].join("\n");
   assert.equal(validateDescriptionStructure(nuancedPr, "pr").ok, true);
 
-  // Bug without Acceptance Criteria or with empty checkbox/code fence fails
+  // Placeholder-only inline code spans like `<command>` are rejected
+  const codePlaceholderPr = [
+    "## Summary",
+    "Adds validator.",
+    "",
+    "## Changes",
+    "- Updated parser.",
+    "",
+    "## Verification",
+    "- `<command>` - passed",
+    "",
+    "## Related Issues",
+    "- None",
+  ].join("\n");
+  assert.ok(
+    validateDescriptionStructure(codePlaceholderPr, "pr").errors.some((e) => e.code === "unfilled_placeholder"),
+  );
+
+  // Bug without Expected vs. Actual or with empty checkbox fails
   const incompleteBug = [
     "## Summary",
     "Crash on startup.",
@@ -888,6 +912,7 @@ test("validateDescriptionStructure validates default PR and issue structures and
   const bugRes = validateDescriptionStructure(incompleteBug, "issue");
   assert.equal(bugRes.ok, false);
   assert.ok(bugRes.errors.some((e) => e.code === "empty_section"));
+  assert.ok(bugRes.errors.some((e) => e.code === "missing_section"));
 });
 
 test("real bundled github-client socket drop reports outcome unknown without erasing prior posted comment", async (t) => {

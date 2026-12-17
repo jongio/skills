@@ -612,6 +612,7 @@ export function validateDescriptionStructure(text, kind) {
 
     let visibleLine = "";
     let pos = 0;
+    let inlineTicks = 0;
     while (pos < line.length) {
       if (inHtmlComment) {
         const closeIdx = line.indexOf("-->", pos);
@@ -621,16 +622,29 @@ export function validateDescriptionStructure(text, kind) {
           inHtmlComment = false;
           pos = closeIdx + 3;
         }
-      } else {
-        const openIdx = line.indexOf("<!--", pos);
-        if (openIdx === -1) {
-          visibleLine += line.slice(pos);
-          pos = line.length;
+      } else if (inlineTicks > 0) {
+        if (line[pos] === "`") {
+          let run = 1;
+          while (line[pos + run] === "`") run += 1;
+          visibleLine += line.slice(pos, pos + run);
+          if (run === inlineTicks) inlineTicks = 0;
+          pos += run;
         } else {
-          visibleLine += line.slice(pos, openIdx);
-          inHtmlComment = true;
-          pos = openIdx + 4;
+          visibleLine += line[pos];
+          pos += 1;
         }
+      } else if (line[pos] === "`") {
+        let run = 1;
+        while (line[pos + run] === "`") run += 1;
+        inlineTicks = run;
+        visibleLine += line.slice(pos, pos + run);
+        pos += run;
+      } else if (line.startsWith("<!--", pos)) {
+        inHtmlComment = true;
+        pos += 4;
+      } else {
+        visibleLine += line[pos];
+        pos += 1;
       }
     }
     if (visibleLine.trim().length === 0) continue;
@@ -657,8 +671,10 @@ export function validateDescriptionStructure(text, kind) {
       continue;
     }
 
-    const proseWithoutInlineCode = visibleLine.replace(/`[^`]*`/g, " ");
-    const placeholderMatch = UNFILLED_PLACEHOLDER_RE.exec(proseWithoutInlineCode);
+    const proseToCheck = visibleLine.replace(/`([^`]*)`/g, (_match, inner) =>
+      UNFILLED_PLACEHOLDER_RE.test(inner.trim()) && /^<[^>\n]+>$/.test(inner.trim()) ? inner.trim() : " ",
+    );
+    const placeholderMatch = UNFILLED_PLACEHOLDER_RE.exec(proseToCheck);
     if (placeholderMatch) {
       errors.push({
         code: "unfilled_placeholder",
@@ -679,12 +695,17 @@ export function validateDescriptionStructure(text, kind) {
       if (!byKey.has(section.key)) byKey.set(section.key, section);
     }
 
-    for (const required of ["summary", "changes", "verification"]) {
-      const found = byKey.get(required);
+    for (const [requiredKey, displayTitle] of [
+      ["summary", "Summary"],
+      ["changes", "Changes"],
+      ["verification", "Verification"],
+      ["related issues", "Related Issues"],
+    ]) {
+      const found = byKey.get(requiredKey);
       if (!found) {
         errors.push({
           code: "missing_section",
-          message: `PR description is missing required "## ${required[0].toUpperCase()}${required.slice(1)}" section.`,
+          message: `PR description is missing required "## ${displayTitle}" section.`,
         });
       } else if (!hasSubstantiveSectionContent(found.lines)) {
         errors.push({
@@ -731,16 +752,19 @@ export function validateDescriptionStructure(text, kind) {
       }
       const isBugShape =
         nonEmptyKeys.has("summary") &&
-        (nonEmptyKeys.has("steps to reproduce") || nonEmptyKeys.has("expected vs. actual")) &&
+        nonEmptyKeys.has("steps to reproduce") &&
+        nonEmptyKeys.has("expected vs. actual") &&
         nonEmptyKeys.has("acceptance criteria");
       const isFeatureOrTaskShape =
-        (nonEmptyKeys.has("problem") || nonEmptyKeys.has("goal")) &&
+        nonEmptyKeys.has("problem") &&
+        nonEmptyKeys.has("goal") &&
+        nonEmptyKeys.has("proposed scope") &&
         nonEmptyKeys.has("acceptance criteria");
       if (!isBugShape && !isFeatureOrTaskShape) {
         errors.push({
           code: "missing_section",
           message:
-            "Issue description must match Bug (Summary + Steps to Reproduce/Expected vs. Actual + Acceptance Criteria) or Feature/Task (Problem or Goal + Acceptance Criteria) structure.",
+            "Issue description must match Bug (Summary, Steps to Reproduce, Expected vs. Actual, Acceptance Criteria) or Feature/Task (Problem, Goal, Proposed Scope, Acceptance Criteria) structure.",
         });
       }
     }
