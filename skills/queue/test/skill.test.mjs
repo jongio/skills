@@ -161,9 +161,9 @@ test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeu
     "idle `in_progress` and `ready_to_merge` PR-mode workers on completion wakeups and `manager_sweep`",
     "inspect live GitHub PR state read-only via `gh pr view --json` (`state`, `isDraft`, `reviewDecision`, `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus paginated `gh api graphql` / `--paginate` reads for `reviews` (including bodies and commit OIDs), PR conversation `comments`, and unresolved `reviewThreads`",
     "wake the worker via `send_session_message` if CI is still running without an external gate, CI failed, new review/conversation comments or threads appeared, or merge conflicts arose",
-    "verify current-head completion for every expected reviewer (empty `reviewRequests` and matching submitted reviews on `headRefOid`, not `reviewDecision` alone)",
-    "when checks, expected current-head reviews, and approvals are green, `isDraft` is `false`, and no active release-hold blocks it, advance to the merge gate (`ask_user` under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`)",
-    "reconcile `done` on `MERGED` or `cancelled` on `CLOSED` and archive under the 3-part gate when clean `HEAD` matches `headRefOid` (confirming via `ask_user` if unpushed local commits diverge)",
+    "verify current-head completion for every expected reviewer (empty `reviewRequests` and matching submitted reviews on `headRefOid`, not `reviewDecision` alone), zero unresolved threads or undispositioned feedback, and fresh readiness on `headRefOid`",
+    "only when all clear, `isDraft` is `false`, and no active release-hold blocks it, advance to the merge gate (`ask_user` under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`)",
+    "on `MERGED` or `CLOSED`, verify clean `git status` and `HEAD == headRefOid` before reconciling `done` or `cancelled` and archiving under the 3-part gate (if unpushed local commits diverge, keep non-terminal and confirm via `ask_user`)",
     "confirmed `cancelled` closed PR matching exact `HEAD` OID with zero unpushed local commits",
     "stay silent on clean external waits",
   ]) {

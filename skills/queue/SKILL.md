@@ -168,14 +168,15 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        review/conversation comments or threads appeared, or merge conflicts
        arose; verify current-head completion for every expected reviewer (empty
        `reviewRequests` and matching submitted reviews on `headRefOid`, not
-       `reviewDecision` alone), and when checks, expected current-head reviews,
-       and approvals are green, `isDraft` is `false`, and no active
-       release-hold blocks it, advance to the merge gate (`ask_user` under
-       `merge_policy=ask` or single-writer merge lock under
-       `merge_policy=auto`); reconcile `done` on `MERGED` or `cancelled` on
-       `CLOSED` and archive under the 3-part gate when clean `HEAD` matches
-       `headRefOid` (confirming via `ask_user` if unpushed local commits
-       diverge); stay silent on clean external waits.
+       `reviewDecision` alone), zero unresolved threads or undispositioned
+       feedback, and fresh readiness on `headRefOid` - only when all clear,
+       `isDraft` is `false`, and no active release-hold blocks it, advance to
+       the merge gate (`ask_user` under `merge_policy=ask` or single-writer
+       merge lock under `merge_policy=auto`); on `MERGED` or `CLOSED`, verify
+       clean `git status` and `HEAD == headRefOid` before reconciling `done` or
+       `cancelled` and archiving under the 3-part gate (if unpushed local
+       commits diverge, keep non-terminal and confirm via `ask_user`); stay
+       silent on clean external waits.
      - Outside `/queue` intake (on completion wakeups and `manager_sweep`),
        reconcile all unarchived coordinated children (from
        `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue`

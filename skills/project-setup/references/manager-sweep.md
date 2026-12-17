@@ -34,17 +34,21 @@ clean no-op sweeps when all four checks find nothing actionable.
     or if merge conflicts arose (`mergeStateStatus` conflicting/dirty).
   - Verify current-head completion for every expected reviewer (empty
     `reviewRequests` and matching submitted reviews on `headRefOid`, not
-    aggregate `reviewDecision` alone). When checks, expected current-head
-    reviews, and approvals are green, `isDraft` is `false`, and no active
-    release-hold linkage blocks it, advance to the merge gate (`ask_user` under
-    `merge_policy=ask` or per-repo single-writer merge lock under
-    `merge_policy=auto`).
-  - When `state` is `MERGED`, reconcile the `project_queue` row to `done` and
-    run the 3-part archive gate below to call `archive_session`. When `state`
-    is `CLOSED`, reconcile to `cancelled` and archive under the 3-part gate
-    when `git status` is clean and `HEAD` matches the closed PR's `headRefOid`
-    (zero unpushed local commits); if unpushed local commits diverge from
-    `headRefOid`, confirm via `ask_user` before archiving.
+    aggregate `reviewDecision` alone), zero unresolved `reviewThreads` or
+    undispositioned review/conversation feedback, and a fresh readiness check
+    on `headRefOid`. Only when checks, expected current-head reviews,
+    approvals, feedback disposition, and fresh readiness are clear, `isDraft`
+    is `false`, and no active release-hold linkage blocks it, advance to the
+    merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer
+    merge lock under `merge_policy=auto`).
+  - When `state` is `MERGED` or `CLOSED`, check `git status` and compare local
+    `HEAD` against the PR's `headRefOid` before marking the row terminal: only
+    when `git status` is clean and `HEAD` matches `headRefOid` (zero unpushed
+    local commits), reconcile `project_queue` to `done` (`MERGED`) or
+    `cancelled` (`CLOSED`) and run the 3-part archive gate below to call
+    `archive_session`; if unpushed local commits diverge from `headRefOid`,
+    keep the row non-terminal and confirm via `ask_user` before marking
+    terminal or archiving.
   - Stay silent when an idle PR worker is legitimately waiting on an external
     maintainer workflow approval or review with no new failures, review-body or
     conversation comments, unresolved threads, conflicts, or state changes.

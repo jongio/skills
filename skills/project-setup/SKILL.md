@@ -211,20 +211,15 @@ delivery mode, models, and repo standards. Portable and idempotent.
        revision pass on original findings; skip extra coordinator `architect`
        review for docs-only or small (<50-line) localized fixes when CI and
        `ready` pass.
-     - Always call `ask_user` (never plain text) for coordinator decisions
-       (`ask`-mode merges, release scope, open handoffs) even in `autopilot`,
-       recommending the durable fix. **Raise the `ask_user` bar:** check
-       `project_config`, Project Memory, `session_store_sql`, and repo
-       standards first. **Make every `ask_user` card self-contained in the
-       field itself:** put `<repo/task/session>: <decision>` in `title` and
-       impact in `description`; never set a passive `default`. Resolve internal routing
-       prompts via `answer_session_input`. Since `ask_user` blocks
-       sweeps/merges, **first drain every independent autonomous action that
-       does not depend on the user's answer** (merges, launches, unblocks),
-       check `get_sessions_status`, and batch coordinator decisions. **Never call `relay_session_input` or bubble a
-       child session's `ask_user` prompt up to the main coordinator:** each
-       child asks the user directly in its own session so the main session
-       never hangs waiting.
+     - Always call `ask_user` (never plain text) for coordinator decisions (`ask`-mode merges, release scope, open
+       handoffs) even in `autopilot`, recommending the durable fix. **Raise the `ask_user` bar:** check
+       `project_config`, Project Memory, `session_store_sql`, and repo standards first. **Make every `ask_user` card
+       self-contained in the field itself:** put `<repo/task/session>: <decision>` in `title` and impact in
+       `description`; never set a passive `default`. Resolve internal routing prompts via `answer_session_input`. Since
+       `ask_user` blocks sweeps/merges, **first drain every independent autonomous action that does not depend on the
+       user's answer** (merges, launches, unblocks), check `get_sessions_status`, and batch coordinator decisions.
+       **Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main coordinator:**
+       each child asks the user directly in its own session so the main session never hangs waiting.
      - **Assertive backlog & continuous queue draining:** On every completion, merge, error, cancellation, `QUEUE-ADD`,
        or `manager_sweep` before idle (see [manager sweep](references/manager-sweep.md)):
        (1) promote `blocked` items whose `depends_on` are `done`/`cancelled` to `queued`, dropping speculative
@@ -238,10 +233,10 @@ delivery mode, models, and repo standards. Portable and idempotent.
        paginated `gh api graphql` / `--paginate` reads for `reviews`, `comments`, and unresolved `reviewThreads`): wake
        via `send_session_message` if CI runs without an external gate, CI failed, new review/conversation comments or
        threads arrived, or merge conflicts arose; advance non-draft, unheld PRs to the merge gate (`ask_user` under
-       `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`) once checks, approvals, and
-       current-head expected reviews clear (not `reviewDecision` alone); reconcile `done` on `MERGED` or `cancelled` on
-       `CLOSED` (archiving under the 3-part gate when clean `HEAD` matches `headRefOid`, else confirming via
-       `ask_user`); stay silent on clean external waits;
+       `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`) only once checks, approvals,
+       current-head expected reviews (not `reviewDecision` alone), feedback disposition, and fresh readiness clear; on
+       `MERGED`/`CLOSED`, verify clean `HEAD == headRefOid` before marking `done`/`cancelled` and archiving under the
+       3-part gate (else keep non-terminal and confirm via `ask_user`); stay silent on clean external waits;
        (3) drain `ready_to_merge` branches (auto-draining release-held ones
        once linked cuts finish and `active_release_scope` clears), reporting
        non-zero held/blocked counts;
