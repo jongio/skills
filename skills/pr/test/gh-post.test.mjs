@@ -308,6 +308,8 @@ test("title checks count code points and block invalid PR updates before posting
     ["fix \u2013 export", "unicode_dash"],
     ["fix \u2014 export", "unicode_dash"],
     ["Preserve schema=\\", "mangled_backslash"],
+    ["Restore schema \\ in plugin.json", "mangled_backslash"],
+    ["Restore schema \\", "mangled_backslash"],
   ]) {
     const args = parseGhPostArgs(["pr-body", "--repo", "example-org/sample-repo", "--pr", "1", "--title", value, "--body-stdin"]);
     const result = await executeGhPost(args, "Export selected rows.", () => assert.fail("unexpected post"));

@@ -793,8 +793,11 @@ export function validateTitle(title, options = {}) {
   if (/[\u2013\u2014]/.test(title)) {
     errors.push({ code: "unicode_dash", message: 'Use ASCII "-" instead of an en or em dash in the title.' });
   }
-  if (/=\\(?:\s|$)/.test(title)) {
-    errors.push({ code: "mangled_backslash", message: "Check the lone backslash after '=' for a missing shell variable." });
+  if (/(?:^|[\s=])\\(?:\s|$)/.test(title)) {
+    errors.push({
+      code: "mangled_backslash",
+      message: "A lone backslash in the title may indicate a missing shell variable. Check the literal title.",
+    });
   }
   const bodyCheck = validateMarkdownBody(title, options);
   for (const err of bodyCheck.errors) {
