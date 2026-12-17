@@ -6,21 +6,21 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: 1-3 sentences explaining the gap, pain point, or motivation.
+      description: 1-3 sentences explaining who is affected, the pain point, and why it matters now.
     validations:
       required: true
   - type: textarea
     id: goal
     attributes:
       label: Goal
-      description: 1-2 sentences stating the desired outcome.
+      description: 1-2 sentences stating the desired user outcome.
     validations:
       required: true
   - type: textarea
     id: scope
     attributes:
       label: Proposed Scope
-      description: Concise deliverables and boundaries (include Out of Scope if helpful).
+      description: Desired outcomes, constraints, non-goals, or open questions (avoid prescribing implementation unless required).
       placeholder: |
         - ...
     validations:

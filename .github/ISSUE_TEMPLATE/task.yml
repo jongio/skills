@@ -19,7 +19,7 @@ body:
     id: scope
     attributes:
       label: Proposed Scope
-      description: Concrete deliverables and boundaries.
+      description: Desired outcomes, constraints, and boundaries (note non-goals or open questions if helpful).
       placeholder: |
         - ...
     validations:

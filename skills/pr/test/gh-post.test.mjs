@@ -794,6 +794,8 @@ test("validateDescriptionStructure validates default PR and issue structures and
     "- **Expected:** Keep polling Copilot review.",
     "- **Actual:** Exited immediately with CI_FAILED.",
     "",
+    "## Context / Evidence",
+    "",
     "## Acceptance Criteria",
     "- [ ] Polling continues until Copilot review finishes.",
   ].join("\n");

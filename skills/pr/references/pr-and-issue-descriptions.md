@@ -3,6 +3,12 @@
 Write reviewer-first GitHub pull request and issue descriptions that are
 consistent, scannable, and proportional to the change.
 
+## 0. Titles
+
+Write a concise, standalone title (aim for <= 72 chars) using imperative mood
+for PRs (`feat(auth): add ...`, `fix(pr): handle ...`) and a specific symptom
+or outcome for issues. Never use vague titles like `Fix bug` or `Updates`.
+
 ## 1. Repository template precedence
 
 Always inspect the target repository for existing templates before drafting:
@@ -54,19 +60,23 @@ Rules for PR descriptions:
 - **Make `## Why & User Impact` concrete:** Describe the real user scenario or
   journey (**Before -> After**) so reviewers immediately understand why the
   change is coming in and how it affects end users.
-- **Keep `## Changes` airy (1 line per bullet):** Write 3-5 short bullets
-  (roughly 15-20 words each) describing high-level behavior changes. Do not
-  list every touched file path inline; the Files Changed tab already shows
-  them.
-- **Keep `## Verification` short and scannable:** Use 1-3 plain bullets
-  summarizing what was verified (tests, lints, manual/UI checks) and the
-  outcome. Avoid long walls of raw shell commands inline; when exact commands
-  are helpful, place them in a collapsible `<details>` block and omit local
-  machine paths.
+- **Keep `## Changes` airy (1 line per bullet):** Write up to 5 short bullets
+  (1-2 for small fixes, ~15-20 words each) describing high-level behavior
+  changes. Do not list every touched file path inline; the Files Changed tab
+  already shows them.
+- **Keep `## Verification` short and honest:** Use 1-3 plain bullets
+  summarizing checks actually run, any unverified gaps, and Before/After
+  screenshots or recordings for UI changes. Avoid long walls of raw shell
+  commands inline; when exact commands are helpful, place them in a collapsible
+  `<details>` block and omit local machine paths.
 - **Omit `## Reviewer Notes` on trivial PRs:** Include it when the diff is
-  large or has subtle tradeoffs, migration notes, or a non-obvious starting
+  large or has subtle tradeoffs, breaking changes, migrations, rollback plans,
+  rejected alternatives, specific feedback requests, or a non-obvious starting
   point. Every bullet must state why it is being called out and the concrete
   impact or tradeoff for the reviewer to check.
+- **No cross-section repetition:** Each section must add new information; never
+  restate `## Summary` inside `## Why & User Impact` or repeat `## Changes`
+  inside `## Reviewer Notes`.
 - **Keep `## Related Issues` accurate:** Use `Fixes #<number>` only when all
   acceptance criteria are met; otherwise use `Relates to #<number>` or `None`
   (see [issue reconciliation](issue-reconciliation.md)).

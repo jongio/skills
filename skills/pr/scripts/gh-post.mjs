@@ -733,6 +733,7 @@ export function validateDescriptionStructure(text, kind) {
       }
     }
   } else {
+    const OPTIONAL_ISSUE_SECTIONS = new Set(["context / evidence", "out of scope"]);
     const structuredSections = sections.filter((s) => s.level === 2 || s.level === 3);
     if (structuredSections.length < 2) {
       errors.push({
@@ -744,7 +745,7 @@ export function validateDescriptionStructure(text, kind) {
       for (const section of structuredSections) {
         if (hasSubstantiveSectionContent(section.lines)) {
           nonEmptyKeys.add(section.key);
-        } else {
+        } else if (!OPTIONAL_ISSUE_SECTIONS.has(section.key)) {
           errors.push({
             code: "empty_section",
             line: section.line,
