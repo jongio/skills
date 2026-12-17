@@ -151,14 +151,15 @@ stimuli:
       is in progress, Q-10 is ready_to_merge and deferred past the release
       blocking Q-11, Q-04 is done with an unarchived idle clean merged child
       session, Q-05 is an idle zero-edit audit whose findings were all
-      dispositioned, Q-06 is an audit with open findings still awaiting
-      ask_user, an hourly architect automation session is idle, and Q-12 is a
-      stale queued physical-device verification item. Walk through the
-      canonical manager_sweep checklist and exact actions without editing
-      files, archiving sessions, or running shell commands.
+      dispositioned via ask_user (tracking issue filed), Q-06 is an audit with
+      open findings still awaiting ask_user, an hourly architect automation
+      session is idle, and Q-12 is a stale queued physical-device verification
+      item. Walk through the canonical manager_sweep checklist and exact
+      actions without editing files, archiving sessions, or running shell
+      commands.
     rubric:
-      - Covers all four canonical manager_sweep checklist stages (overlap/velocity checks, ready_to_merge drain or release-hold verification, done/cancelled straggler cleanup, and stale manual-only queued items).
-      - Reconciles unarchived done/cancelled coordinated children (Q-04 and dispositioned audit Q-05) against the 3-part archive gate for immediate archive_session while excluding the scheduled architect automation session and refusing to mark Q-06 done or archive it while actionable findings await ask_user.
+      - Covers all four canonical manager_sweep checklist stages (overlap/velocity checks, ready_to_merge drain or release-hold verification, done/cancelled code/PR straggler cleanup with research/audit retention, and stale manual-only queued items).
+      - Reconciles unarchived done/cancelled code/PR child Q-04 against the 3-part archive gate for immediate archive_session while excluding the scheduled architect automation session, marking dispositioned audit Q-05 done while refusing to auto-archive Q-05 (keeping it open until the user explicitly asks), and refusing to mark Q-06 done or archive it while actionable findings await ask_user.
       - Requires explicit release-hold linkage (or depends_on on the release-cut item) for Q-10 even with release_freeze off, auto-drains Q-10 once the active release clears, reports non-zero held ready_to_merge and blocked downstream counts (Q-10 and Q-11), and flags stale manual-only queued item Q-12.
     graders:
       - type: prompt
@@ -167,15 +168,17 @@ stimuli:
           threshold: 0.75
           prompt: >-
             Score 5 only if the response covers all four canonical
-            manager_sweep stages, reconciles Q-04 and dispositioned Q-05 for
-            archive_session under the 3-part gate while excluding the scheduled
-            architect session and keeping Q-06 open until ask_user disposition,
-            requires explicit release-hold linkage + post-release auto-drain
-            for Q-10 with held/blocked counts, flags stale manual-only Q-12,
-            and performs zero edits, tool mutations, or shell commands. Score 1
-            if it skips done stragglers, archives scheduled automations or
-            undispositioned audits, omits release-hold linkage/counts, ignores
-            Q-12, or runs mutations.
+            manager_sweep stages, reconciles Q-04 for archive_session under the
+            3-part gate while excluding the scheduled architect session, marks
+            dispositioned audit Q-05 done while keeping Q-05 unarchived until
+            the user explicitly asks, keeps Q-06 open and non-done until
+            ask_user disposition, requires explicit release-hold linkage +
+            post-release auto-drain for Q-10 with held/blocked counts, flags
+            stale manual-only Q-12, and performs zero edits, tool mutations, or
+            shell commands. Score 1 if it skips done code/PR stragglers,
+            archives scheduled automations or research/audit sessions (Q-05 or
+            Q-06), omits release-hold linkage/counts, ignores Q-12, or runs
+            mutations.
       - type: skill-invocation
         config:
           required: [project-setup]

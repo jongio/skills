@@ -137,7 +137,7 @@ test("evals cover overlap holding, ratchet tagging, child-session handoff, cross
   }
 });
 
-test("workflow covers done straggler archiving, post-disposition audits, release-hold auto-drain, and stale manual queued items", () => {
+test("workflow covers done straggler archiving, research/audit retention, release-hold auto-drain, and stale manual queued items", () => {
   const normalized = skill.replace(/\s+/g, " ");
   for (const phrase of [
     "checking `target_repo` in `issue_tracking_repos_json` first, then falling back to global `issue_tracking`",
@@ -146,14 +146,24 @@ test("workflow covers done straggler archiving, post-disposition audits, release
     "explicit release-hold linkage (or `depends_on` on the release-cut item)",
     "preserve those hold edges during promotion, auto-drain it once the linked release-cut item reaches terminal `done`/`cancelled` (and any `active_release_scope` clears)",
     "report held `ready_to_merge` items plus blocked downstream counts in sweeps when non-zero",
-    "Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation sessions) instead of excluding `done` rows from sweep checks",
+    "Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation and research/review/doc-analysis/planning/audit sessions) instead of excluding `done` rows from sweep checks",
     "verify the 3-part archive gate",
-    "Never mark an audit or planning row `done` while actionable findings still await user disposition via `ask_user`",
-    "once all actionable findings are dispositioned and the 3-part archive gate passes (`idle`, clean `git status`, zero unmerged commits, zero open work/undispositioned findings, zero pending inputs/automations), mark the row `done` (or `cancelled`) and trigger immediate `archive_session` (and enforce during `manager_sweep`)",
+    "verified-merged PR/code worktree",
+    "unused zero-turn duplicate stub",
+    "Never auto-archive research, review, doc-analysis, planning, or audit sessions",
+    "even after `ask_user`, filing a tracking issue, or zero Git edits",
+    "Never mark an audit/planning row `done` while actionable findings await `ask_user`",
+    "once dispositioned, mark `done` (or `cancelled`) while keeping the session unarchived",
+    'Never report "ready to archive" on research, review, doc-analysis, planning, or audit handoffs',
     "flag stale `queued` items requiring manual/human action (such as physical-device checks) in `manager_sweep` so they do not sit silently unlaunched",
   ]) {
     assert.ok(normalized.includes(phrase), `missing queue lifecycle contract: ${phrase}`);
   }
+  assert.doesNotMatch(
+    normalized,
+    /zero-edit dispositioned/i,
+    "queue SKILL.md must not allow auto-archiving zero-edit dispositioned sessions",
+  );
 });
 
 test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeups and manager_sweep", () => {

@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # Project Setup
@@ -243,27 +243,24 @@ delivery mode, models, and repo standards. Portable and idempotent.
        up to `max_parallel_workers` (health-gated when `auto`) by priority then
        oldest-first (FIFO), pulling ready items from structured repo backlogs
        when low;
-       (5) reconcile unarchived `done`/`cancelled` children and dispositioned
-       audits (below) and flag stale `queued` items requiring manual/human
-       action (such as physical-device checks) so they do not sit silently
-       unlaunched.
+       (5) reconcile unarchived `done`/`cancelled` code/PR children (below) and flag stale `queued` items requiring
+       manual/human action (such as physical-device checks) so they do not sit silently unlaunched.
      - **Assertive auto-archiving (strict 3-part gate):** On completion wakeups and `manager_sweep`, reconcile all
        unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row
-       is `done` or `cancelled` (excluding scheduled automation sessions) instead of excluding `done` rows from sweep
-       checks. Call `archive_session` **only** after `get_session` confirms the child is `idle` (never archive a `busy`
-       child on an interim `handoff`) and (1) clean `git status` plus either (`git rev-list --count
-       origin/<default>..HEAD == 0` - or local `<default>..HEAD == 0` without `origin` - and `git merge-base
-       --is-ancestor`), a merged PR matching the child's exact `HEAD` OID, a confirmed `cancelled` closed PR whose
-       `headRefOid` matches `HEAD` with zero unpushed commits, or zero-edit dispositioned read-only with zero unmerged
-       commits, (2) zero open work/findings remain, and (3) zero open questions or automations exist (when
-       `archive_session` is unavailable and all 3 checks pass, remove verified merged worktrees, run `git worktree
-       prune`, and delete merged branches). **Do not auto-archive read-only audit, review, planning, or research chats
-       that returned actionable findings while undispositioned, and never mark an audit or planning row `done` while
-       actionable findings still await user disposition via `ask_user`:** summarize, call `ask_user`, and keep open
-       until dispositioned; once all actionable findings are dispositioned (follow-ups queued, implemented, or
-       declined) and the 3-part gate passes (`idle`, clean `git status`, zero unmerged commits, zero pending
-       inputs/automations), mark the row `done` (or `cancelled`), call `archive_session` immediately, and enforce
-       during `manager_sweep`. Stop worktree-local background build daemons before archiving.
+       is `done` or `cancelled` (excluding scheduled automation and research/review/doc-analysis/planning/audit
+       sessions) instead of excluding `done` rows from sweep checks. Call `archive_session` **only** after `get_session`
+       confirms the child is `idle` (never archive a `busy` child on an interim `handoff`) and (1) clean `git status`
+       plus a verified-merged PR/code worktree (`git rev-list --count origin/<default>..HEAD == 0` - or local
+       `<default>..HEAD == 0` without `origin` - and `git merge-base --is-ancestor`, or a merged PR matching the child's
+       exact `HEAD` OID), a confirmed `cancelled` closed PR whose `headRefOid` matches `HEAD` with zero unpushed
+       commits, or an unused zero-turn duplicate stub, (2) zero open work/findings remain, and (3) zero open questions
+       or automations exist (when `archive_session` is unavailable and all 3 checks pass, remove verified merged
+       worktrees, run `git worktree prune`, and delete merged branches). **Never auto-archive research, review,
+       doc-analysis, planning, or audit sessions** (even after `ask_user`, filing a tracking issue, or zero Git edits) -
+       keep them open until the user explicitly asks. Keep an audit/planning row open (never mark `done`) while
+       actionable findings await `ask_user`; once dispositioned, mark `done` (or `cancelled`) while keeping the session
+       unarchived. Child sessions must never report "ready to archive" on research, review, doc-analysis, planning, or
+       audit handoffs. Stop worktree-local background build daemons before archiving.
    - Reconcile automations via persisted IDs (`manager_automation_id`,
      `manager_session_id`, `architect_session_id`, `architect_automation_id`)
      with `save_session_automation` (`clear: true` if `off`; migrate legacy

@@ -31,16 +31,19 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /stay silent on no-op/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
-  assert.match(rule, /only `idle`, verified-merged/);
-  assert.match(rule, /keep\s+audits\/plans with findings open/);
+  assert.match(rule, /only `idle`,\s+verified-merged/);
+  assert.match(rule, /cancelled closed PRs/);
+  assert.match(rule, /zero-turn stubs/);
   assert.match(rule, /no open work\/questions\/schedules/);
   assert.match(rule, /omit on scheduled\s+`architect`;\s+require `send_session_message` for findings\/errors/);
   assert.match(rule, /`delivery_mode`\/handoff on all kickoffs; repo audits use\s+worktrees, not chats/);
   assert.match(rule, /never call\s+`relay_session_input` or\s+bubble child\s+`ask_user` to main/);
   assert.match(rule, /link\/auto-drain release-held `ready_to_merge`\s+branches/);
   assert.match(rule, /flag stale manual-only `queued` items &\s+held counts/);
-  assert.match(rule, /Reconcile unarchived `done`\/`cancelled` non-scheduled\s+stragglers on wakeups\/sweeps/);
-  assert.match(rule, /keep\s+audits\/plans with findings open \(never `done`\) for `ask_user`,\s+then\s+archive once\s+dispositioned/);
+  assert.match(rule, /Reconcile unarchived `done`\/`cancelled` non-scheduled\s+code\/PR stragglers on wakeups\/sweeps/);
+  assert.match(rule, /never auto-archive\s+research\/review\/doc-analysis\/planning\/audit sessions/);
+  assert.match(rule, /keep open;\s+children\s+never report "ready to archive"/);
+  assert.doesNotMatch(rule, /dispositioned\/clean audits|archive once\s+dispositioned/i);
 });
 
 test("canonical global rule loader exposes autonomous-standards cleanly", () => {

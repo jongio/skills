@@ -1,12 +1,12 @@
 ---
-description: Repo standards, spawns, coordination, UI, archiving
+description: Repo standards, spawns, coordination, archive
 alwaysApply: true
 ---
 
 # Autonomous engineering standards
 
-- **Repo standards:** `AGENTS.md`, `CLAUDE.md`, ADRs, preflight.
-- **Simple:** Simplest fix; cut wrappers; keep checks.
+- **Standards:** `AGENTS.md`, `CLAUDE.md`, ADRs, preflight.
+- **Simple:** Simplest fix; keep checks.
 - **Spawn:** `kickoff.agent: "jongio-skills:dev"` (else `go`/skill),
   `kickoff.mode` (`autopilot`), `notify_on_idle: "always"` (omit on scheduled
   `architect`; require `send_session_message` for findings/errors),
@@ -15,15 +15,16 @@ alwaysApply: true
 - **Coordinate:** Use dedicated child session per queued task;
   audit active child diffs/root causes and consolidate overlaps proactively;
   drain ready merges, link/auto-drain release-held `ready_to_merge` branches,
-  unblock deps, launch FIFO queue before `ask_user`; never call
+  unblock deps, launch FIFO before `ask_user`; never call
   `relay_session_input` or bubble child `ask_user` to main; `merge-tree`, reuse
   workers for 1-branch merges, honor `merge_policy`;
   always use `ask_user` even in `autopilot` (field `title`+`description`,
   durable fixes); flag stale manual-only `queued` items & held counts;
   stay silent on no-op sweeps.
-- **Verify rendered UI:** Design/copy checks; inspect UI or note gaps.
+- **Verify rendered UI:** Inspect UI or note gaps.
 - **Auto-archive:** Reconcile unarchived `done`/`cancelled` non-scheduled
-  stragglers on wakeups/sweeps; `archive_session` only `idle`, verified-merged
-  worktrees and dispositioned/clean audits (no open work/questions/schedules);
-  keep audits/plans with findings open (never `done`) for `ask_user`, then
-  archive once dispositioned.
+  code/PR stragglers on wakeups/sweeps; `archive_session` only `idle`,
+  verified-merged worktrees, cancelled closed PRs (matching head, 0 unpushed),
+  or zero-turn stubs (no open work/questions/schedules); never auto-archive
+  research/review/doc-analysis/planning/audit sessions (keep open; children
+  never report "ready to archive").

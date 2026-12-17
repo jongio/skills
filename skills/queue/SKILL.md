@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Queue
@@ -164,23 +164,18 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `cancelled` and archiving under the 3-part gate (if unpushed local
        commits diverge, keep non-terminal and confirm via `ask_user`); stay
        silent on clean external waits.
-     - Outside `/queue` intake (on completion wakeups and `manager_sweep`),
-       reconcile all unarchived coordinated children (from
-       `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue`
-       row is `done` or `cancelled` (excluding scheduled automation sessions)
-       instead of excluding `done` rows from sweep checks, verify the 3-part
-       archive gate (`idle`, clean `git status` + `origin/<default>..HEAD == 0`
-       or local `<default>..HEAD == 0` / merged exact-HEAD PR / confirmed
-       `cancelled` closed PR matching exact `HEAD` OID with zero unpushed local
-       commits / zero-edit dispositioned audit with zero unmerged commits, zero
-       open work or undispositioned findings, zero pending inputs/automations),
-       and call `archive_session` immediately. Never mark an audit or planning row
-       `done` while actionable findings still await user disposition via
-       `ask_user`; once all actionable findings are dispositioned and the
-       3-part archive gate passes (`idle`, clean `git status`, zero unmerged
-       commits, zero open work/undispositioned findings, zero pending
-       inputs/automations), mark the row `done` (or `cancelled`) and trigger
-       immediate `archive_session` (and enforce during `manager_sweep`).
+     - Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile all unarchived coordinated
+       children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or
+       `cancelled` (excluding scheduled automation and research/review/doc-analysis/planning/audit sessions) instead of
+       excluding `done` rows from sweep checks, verify the 3-part archive gate (`idle`, clean `git status` +
+       verified-merged PR/code worktree via `origin/<default>..HEAD == 0` or local `<default>..HEAD == 0` / merged
+       exact-HEAD PR, confirmed `cancelled` closed PR matching exact `HEAD` OID with zero unpushed local commits, or
+       unused zero-turn duplicate stub; zero open work/findings; zero pending inputs/automations), and call
+       `archive_session` immediately. **Never auto-archive research, review, doc-analysis, planning, or audit sessions**
+       (even after `ask_user`, filing a tracking issue, or zero Git edits) - keep them open until the user explicitly
+       asks. Never mark an audit/planning row `done` while actionable findings await `ask_user` or same-worktree fixes
+       remain unmerged; once dispositioned with no unmerged work, mark `done`/`cancelled` and keep the session
+       unarchived.
      - Keep the single-writer merge pipeline moving across `ready_to_merge`
        branches (auto-draining release-held branches once the linked
        release-cut item reaches terminal `done`/`cancelled` and any
@@ -261,12 +256,14 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        never hangs waiting).
    - **Child session:** Never call `create_session` to spawn an uncoordinated
      grandchild worktree or violate explicit do-not-edit/approval boundaries.
-     If the user approves implementation directly inside a coordinated
-     research, audit, or triage session, preserve the Project's confirmed
-     `delivery_mode` and coordinator-gated pre-merge handoff instead of
-     opening standalone PRs or merging directly. For missing prerequisites in
-     another attached Project repo within approved scope, never ask the user to
-     route repos: send `QUEUE-ADD:` via `send_session_message` to the
+     Never report "ready to archive" on research, review, doc-analysis,
+     planning, or audit handoffs - keep those sessions open until the user
+     explicitly asks. If the user approves implementation directly inside a
+     coordinated research, audit, or triage session, preserve the Project's
+     confirmed `delivery_mode` and coordinator-gated pre-merge handoff instead
+     of opening standalone PRs or merging directly. For missing prerequisites
+     in another attached Project repo within approved scope, never ask the user
+     to route repos: send `QUEUE-ADD:` via `send_session_message` to the
      coordinator with `request_token`, upstream `target_repo`, required
      contract, and blocked consumer ID so it reuses/launches one worker, sets
      `depends_on`, and resumes you for integrated verification.
