@@ -23,7 +23,13 @@ queue instead of spawning isolated, colliding sessions.
   `reasoning_effort` per queued task and checking WSL `/tmp` + VM memory
   headroom under `max_parallel_workers: auto`.
 - Persists directly into Project SQLite `project_queue` from a coordinator
-  session, forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
+  session (persisting rows before `create_session`, checking live
+  `list_sessions_and_chats`/`get_sessions_status` for an authoritative
+  Project-scoped `Q-ID` match - allowing non-empty `issue_ref`/`request_token`
+  fallback only for the same logical item while rejecting conflicting or
+  terminal owners - to adopt `owner_session_id` instead of spawning duplicates,
+  stamping the Project-scoped `Q-ID` in discoverable child metadata at
+  creation, and saving `owner_session_id` immediately after each spawn), forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
   child session, or falls back cleanly on plain CLI hosts, carrying
   `post_rebase_checks`, live GitHub PR state reconciliation for idle PR-mode
   workers, explicit release-hold linkage and auto-drain for deferred

@@ -216,3 +216,28 @@ test("tiered effort escalation, branch-size splitting, shared-resource locks, to
     assert.ok(readme.includes(phrase), `README.md missing tiered-effort/split/lock note: ${phrase}`);
   }
 });
+
+test("workflow enforces idempotent pre-spawn deduplication and immediate owner_session_id persistence", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Idempotent pre-spawn dedup:",
+    "persist `project_queue` rows before `create_session`",
+    "immediately before each `create_session`, check live `list_sessions_and_chats` / `get_sessions_status` for an active/idle child matching this Project-scoped `Q-ID` (authoritative; allow non-empty `issue_ref`/`request_token` fallback only after confirming the same logical item and rejecting conflicting or terminal queue owners) and adopt its `owner_session_id` instead of spawning a duplicate",
+    "stamp the Project-scoped `Q-ID` in discoverable child metadata at creation (e.g., `create_session` `name`) and persist `owner_session_id` into `project_queue` immediately after each spawn (reconciling orphaned zero-turn duplicates on sweep)",
+  ]) {
+    assert.ok(normalized.includes(phrase), `SKILL.md missing pre-spawn dedup contract: ${phrase}`);
+  }
+
+  for (const phrase of [
+    "persisting rows before `create_session`",
+    "authoritative Project-scoped `Q-ID` match - allowing non-empty `issue_ref`/`request_token` fallback only for the same logical item while rejecting conflicting or terminal owners - to adopt `owner_session_id` instead of spawning duplicates",
+    "stamping the Project-scoped `Q-ID` in discoverable child metadata at creation",
+    "saving `owner_session_id` immediately after each spawn",
+  ]) {
+    assert.ok(readme.includes(phrase), `README.md missing pre-spawn dedup note: ${phrase}`);
+  }
+});
