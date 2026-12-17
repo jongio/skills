@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.9"
+  version: "1.4.10"
 ---
 
 # Project Setup
@@ -95,12 +95,13 @@ Configure Project settings, delivery, models, and standards.
      predicted_surfaces TEXT DEFAULT '[]', resource_locks TEXT DEFAULT '[]', reasoning_effort TEXT DEFAULT '',
      ratchet INTEGER DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', depends_on TEXT DEFAULT '[]',
      owner_session_id TEXT DEFAULT '', local_commit TEXT DEFAULT '', issue_ref TEXT DEFAULT '',
-     updated_at TEXT NOT NULL);
+     approval_prompted_head_oid TEXT DEFAULT '', updated_at TEXT NOT NULL);
      ```
      Statuses: `queued`, `in_progress`, `ready_to_merge`, `blocked`, `done`, `cancelled`. **Auto-migrate legacy schemas
      on re-run:** Check `PRAGMA table_info(<table>)`; `ALTER TABLE project_queue ADD COLUMN` for missing
      (`description`, `resource_locks`, `reasoning_effort`, `owner_session_id`, `local_commit`, `issue_ref`,
-     `updated_at`), normalize wide-column `project_config` without dropping rows. No ad-hoc side tables; serialize
+     `approval_prompted_head_oid`, `updated_at`), normalize wide-column `project_config` without dropping rows. No
+     ad-hoc side tables; serialize
      shared devices/heavy WSL builds via `project_queue.resource_locks` (release at `ready_to_merge`, reacquire before
      resumed checks, never deadlock).
    - **Sync Project Memory:** `update_project_memory` saves `AGENTS.md`/`CLAUDE.md`/ADR digest, `project_config`,
@@ -174,7 +175,9 @@ Configure Project settings, delivery, models, and standards.
   `in_progress` worktrees for unhanded-off commits, delivery-mode drift, or errors, and reconcile live GitHub PR,
   Merge Queue, and failed `merge_group` CI state read-only (`gh pr view` + paginated GraphQL, deduplicating fix
   ownership before queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) before waking workers or
-  advancing to merge; (3) drain
+  advancing to merge, surfacing a single batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card (persisted
+  in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready PRs blocked only on human reviewer or
+  external maintainer workflow approval and staying silent on that same head once acknowledged; (3) drain
   eligible `ready_to_merge` branches (including release-hold auto-drain and non-zero held/blocked reporting); (4) resume
   unblocked `owner_session_id` workers, fill to `max_parallel_workers` (health-gated if `auto`) by priority then
   oldest-first (FIFO), pulling from structured repo backlogs when low; (5) reconcile unarchived `done`/`cancelled`

@@ -45,7 +45,11 @@ and local multi-session workspaces.
   PR-mode workers, `ready_to_merge` drain (batching multiple merge-ready PRs
   into one structured `ask_user` merge card per sweep under default
   `merge_policy=ask` and executing approved merges serially under the per-repo
-  single-writer merge lock or in order under GitHub Merge Queue) and
+  single-writer merge lock or in order under GitHub Merge Queue, plus surfacing
+  a batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card
+  persisted in `project_queue.approval_prompted_head_oid` for otherwise
+  merge-ready PRs blocked only on human reviewer or external maintainer workflow
+  approval while staying silent on that same head once acknowledged) and
   release-hold verification
   with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
   cleanup while keeping research/review/doc-analysis/planning/audit sessions

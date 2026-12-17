@@ -838,3 +838,47 @@ test("ratchet: SKILL.md retains local-main framing, Completion Challenge quality
     );
   }
 });
+
+test("batched once-per-(pr, headRefOid) approval-blocker ask_user checkpoint in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "approval_prompted_head_oid TEXT DEFAULT ''",
+    "`approval_prompted_head_oid`",
+    "surfacing a single batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card (persisted in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready PRs blocked only on human reviewer or external maintainer workflow approval and staying silent on that same head once acknowledged",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing approval-blocker checkpoint contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:",
+    "CI green or `action_required` with completed clean Copilot review",
+    "blocked ONLY on pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an external maintainer workflow gate (`action_required`)",
+    "project_queue.approval_prompted_head_oid",
+    "PRAGMA table_info(project_queue)",
+    "ALTER TABLE project_queue ADD COLUMN",
+    "preserving the canonical 2-table schema",
+    "surface a single batched `ask_user` card listing each item's `Q-ID`, PR link, short head SHA, CI/Copilot status, and exact missing approval",
+    "`Keep waiting silently on this head until approved or changed`",
+    "`Re-request / ping reviewer(s)`",
+    "`Handle manually`",
+    "Persist `<pr_number>:<headRefOid>` in `project_queue.approval_prompted_head_oid` once prompted/acknowledged so subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval arrives (triggering merge / Merge Queue), new feedback or CI failure appears, or a new `headRefOid` is pushed",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing approval-blocker checkpoint contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes(
+      "batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card persisted in `project_queue.approval_prompted_head_oid`",
+    ),
+    "README.md missing approval-blocker checkpoint note",
+  );
+});

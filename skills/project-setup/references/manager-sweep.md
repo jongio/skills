@@ -105,6 +105,28 @@ findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
     Merge Queue serializes merges), preserving exact-head pinning
     (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing
     subsequent branches when `<default>` (`main`) advances.
+  - **Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:** When
+    one or more non-draft, non-queued `OPEN` PRs are otherwise merge-ready (CI
+    green or `action_required` with completed clean Copilot review, expected
+    bot/Copilot review completed on `headRefOid`, zero unresolved
+    `reviewThreads` or undispositioned feedback, and no merge conflicts) and are
+    blocked ONLY on pending human reviewer approval
+    (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an
+    external maintainer workflow gate (`action_required`), check
+    `project_queue.approval_prompted_head_oid` (auto-migrating via
+    `PRAGMA table_info(project_queue)` + `ALTER TABLE project_queue ADD COLUMN`
+    if missing, preserving the canonical 2-table schema). For all newly blocked
+    PRs whose `<pr_number>:<headRefOid>` does not match
+    `approval_prompted_head_oid`, surface a single batched `ask_user` card
+    listing each item's `Q-ID`, PR link, short head SHA, CI/Copilot status, and
+    exact missing approval (pending human reviewer logins or maintainer workflow
+    gate), with clear choices (`Keep waiting silently on this head until
+    approved or changed`, `Re-request / ping reviewer(s)`, `Handle manually`).
+    Persist `<pr_number>:<headRefOid>` in
+    `project_queue.approval_prompted_head_oid` once prompted/acknowledged so
+    subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval
+    arrives (triggering merge / Merge Queue), new feedback or CI failure
+    appears, or a new `headRefOid` is pushed.
   - When `state` is `MERGED` or `CLOSED`, check `git status` and compare local
     `HEAD` against the PR's `headRefOid` before marking the row terminal: only
     when `git status` is clean and `HEAD` matches `headRefOid` (zero unpushed
@@ -115,7 +137,9 @@ findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
     terminal or archiving.
   - Stay silent when an idle PR worker is legitimately waiting on an external
     maintainer workflow approval or review with no new failures, review-body or
-    conversation comments, unresolved threads, conflicts, or state changes.
+    conversation comments, unresolved threads, conflicts, or state changes once
+    that `(pr, headRefOid)` has been prompted/acknowledged in
+    `approval_prompted_head_oid`.
 - Drain eligible `ready_to_merge` branches through the per-repo single-writer
   merge lock (in `pr` mode, coordinator merge-lock messages must run
   `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>`

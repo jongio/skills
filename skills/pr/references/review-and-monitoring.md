@@ -94,8 +94,21 @@ approval or a user-confirmed draft hold. Before yielding to idle on
 `action_required` upstream workflows, wait for expected Copilot review on the
 current head and resolve or disposition any resulting Copilot feedback (until
 `pr-watch-daemon.mjs watch` emits `ACTION_REQUIRED` with completed clean
-Copilot review). For multi-PR watches, retain the cursor per PR. Do
-not use a recurring prompt schedule or tight polling.
+Copilot review). When running standalone (not coordinator-managed) and a
+non-draft PR reaches CI green (or `action_required` with completed clean
+Copilot review), expected bot/Copilot review complete on the current head, and
+zero unresolved threads or undispositioned feedback while blocked ONLY on
+pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending
+human `reviewRequests`) or an external maintainer workflow gate
+(`action_required`), surface one concise `ask_user` checkpoint per `headRefOid`
+naming the PR, short head SHA, CI/Copilot status, and exact pending human
+reviewer(s) or maintainer gate (offering `Keep waiting silently on this head
+until approved or changed`, `Re-request / ping reviewer(s)`, or `Handle
+manually`) instead of silently idling or looping, then stay silent/yield on
+that same `headRefOid` once acknowledged until approval arrives, new
+feedback/CI failure appears, or a new head is pushed. For multi-PR watches,
+retain the cursor per PR. Do not use a recurring prompt schedule or tight
+polling.
 
 During long work, report stage, elapsed time, last result, and next event at
 least every 60 seconds. Send a visible progress update and a timestamped PR

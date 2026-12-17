@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.4"
+  version: "1.4.5"
 ---
 
 # PR Workflow
@@ -131,7 +131,20 @@ support never blocks delivery.
    hold. Before yielding to idle on `action_required` upstream workflows, wait
    for expected Copilot review on the current head and resolve or disposition
    any resulting Copilot feedback (until `pr-watch-daemon.mjs watch` emits
-   `ACTION_REQUIRED` with completed clean Copilot review).
+   `ACTION_REQUIRED` with completed clean Copilot review). When running
+   standalone (not coordinator-managed) and a non-draft PR reaches CI green (or
+   `action_required` with completed clean Copilot review), expected bot/Copilot
+   review complete on the current head, and zero unresolved threads or
+   undispositioned feedback while blocked ONLY on pending human reviewer
+   approval (`reviewDecision: REVIEW_REQUIRED` or pending human
+   `reviewRequests`) or an external maintainer workflow gate
+   (`action_required`), surface one concise `ask_user` checkpoint per
+   `headRefOid` naming the PR, short head SHA, CI/Copilot status, and exact
+   pending human reviewer(s) or maintainer gate (with choices such as `Keep
+   waiting silently on this head until approved or changed`, `Re-request / ping
+   reviewer(s)`, or `Handle manually`) instead of silently idling or looping,
+   then stay silent/yield on that same `headRefOid` once acknowledged until
+   approval arrives, new feedback/CI failure appears, or a new head is pushed.
    After every `FEEDBACK_ACTION_NEEDED`
    disposition (including comment-only or thread-resolution rounds), relaunch
    `pr-watch-daemon.mjs watch` until all checks pass and every requested
