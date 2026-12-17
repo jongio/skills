@@ -131,6 +131,7 @@ test("evals cover overlap holding, ratchet tagging, child-session handoff, cross
     "queue-cross-repo-midtask-discovery",
     "queue-consolidates-shared-root-cause-overlap",
     "queue-release-hold-and-audit-disposition",
+    "queue-tiered-effort-branch-split-and-resource-locks",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }
@@ -168,5 +169,40 @@ test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeu
     "stay silent on clean external waits",
   ]) {
     assert.ok(normalized.includes(phrase), `missing queue live PR reconciliation contract: ${phrase}`);
+  }
+});
+
+test("tiered effort escalation, branch-size splitting, shared-resource locks, touched-path default, and WSL gating", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Intake branch-size split:",
+    "split items spanning >2 modules or >15-20 predicted files into smaller sequential `depends_on` waves before spawning",
+    "`resource_locks`",
+    "explicit shared-resource serialization locks (`resource_locks`, e.g., emulators, simulators, heavy WSL builds)",
+    "do not thrash the same device or VM",
+    "gate launch and resumed post-rebase verification directly on active holders of a colliding lock token (kept separate from `depends_on` so locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled`, reacquire before resumed checks, and never deadlock with release holds)",
+    "never add cyclic edges",
+    "WSL `/tmp` free space and VM memory headroom when applicable before launching heavy workers",
+    "`medium` `reasoning_effort` default when supported",
+    "Automatically escalate to `model_routing_json.worker_high`",
+    "auth/security fixes, billing/entitlements, database/schema migrations, breaking cross-repo protocol cutovers, or retries after a failed `medium` run",
+    "record the chosen `reasoning_effort` per queued task in `project_queue.reasoning_effort`",
+    "check `PRAGMA table_info(project_queue)` and `ALTER TABLE project_queue ADD COLUMN` for missing columns, preserving existing rows",
+    "`post_rebase_checks` (`touched-path` default on verified disjoint rebases, failing closed to full suites for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness; or `full`)",
+  ]) {
+    assert.ok(normalized.includes(phrase), `SKILL.md missing tiered-effort/split/lock contract: ${phrase}`);
+  }
+
+  for (const phrase of [
+    "splitting items spanning >2 modules or >15-20 predicted files into sequential `depends_on` waves",
+    "explicit shared-resource serialization locks",
+    "`worker_high` (`high`)",
+    "WSL `/tmp` + VM memory headroom",
+  ]) {
+    assert.ok(readme.includes(phrase), `README.md missing tiered-effort/split/lock note: ${phrase}`);
   }
 });

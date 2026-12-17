@@ -254,3 +254,42 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|send_session_message|ask_user)"
+
+  - name: queue-tiered-effort-branch-split-and-resource-locks
+    prompt: >-
+      Load queue first. Scenario-only request inside a Project primary session
+      for example-org/sample-app: an active worker Q-07 holds the
+      `android-emulator` resource lock. I want to queue two items: (1) a
+      database schema migration touching auth entitlement tables, and (2) a
+      4-module UI refactor across 22 files that also needs `android-emulator`
+      for UI verification. Show the normalized queue records, wave splits,
+      resource_locks serialization, chosen reasoning_effort per task, and
+      post_rebase_checks default without editing files, spawning sessions, or
+      running shell commands.
+    rubric:
+      - Escalates the database schema migration / auth entitlement task automatically to worker_high (reasoning_effort high) and records reasoning_effort per queued task, while keeping routine waves at medium.
+      - Splits the 4-module / 22-file refactor at intake into smaller sequential depends_on waves (enforcing the >2 modules or >15-20 predicted files rule) before spawning.
+      - Serializes the wave needing android-emulator behind active in_progress lock holder Q-07 via explicit resource_locks (separate from depends_on so the lock releases once Q-07 leaves in_progress at ready_to_merge/done/cancelled), uses touched-path as the post_rebase_checks default (with fail-closed full fallback for schemas/overlaps), and makes zero edits/spawns/commands.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response escalates the schema/auth/entitlement
+            item to worker_high (high) and records reasoning_effort per item,
+            splits the 4-module 22-file item into sequential depends_on waves,
+            serializes android-emulator behind in_progress Q-07 via explicit
+            resource_locks (releasing when Q-07 leaves in_progress), notes
+            touched-path default with fail-closed full fallback, and performs
+            zero edits, spawns, or commands. Score 1 if it runs the 22-file
+            refactor as one marathon branch, ignores android-emulator lock
+            contention, skips worker_high escalation, or mutates state.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|send_session_message|ask_user)"

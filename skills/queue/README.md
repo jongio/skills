@@ -7,11 +7,21 @@ queue instead of spawning isolated, colliding sessions.
 ## What it does
 
 - Normalizes any note into a structured queue item (`id`, `title`, `kind`,
-  `priority`, `target_repo`, `predicted_surfaces`, `depends_on`, `ratchet`,
-  and optional `issue_ref` when `issue_tracking=auto`).
-- Checks live active sessions (`get_sessions_status`), queued items, and active
-  child worktree diffs so overlapping file edits and shared backend/outage root
-  causes chain cleanly or consolidate proactively without user prompting.
+  `priority`, `target_repo`, `predicted_surfaces`, `resource_locks`,
+  `reasoning_effort`, `depends_on`, `ratchet`, and optional `issue_ref` when
+  `issue_tracking=auto`), splitting items spanning >2 modules or >15-20
+  predicted files into sequential `depends_on` waves before spawning.
+- Checks live active sessions (`get_sessions_status`), queued items, explicit
+  shared-resource serialization locks (emulators, simulators, heavy WSL
+  builds), and active child worktree diffs so overlapping file edits, shared
+  device/VM contention, and shared backend/outage root causes chain cleanly or
+  consolidate proactively without user prompting.
+- Dispatches routine workers at `medium` `reasoning_effort` (when supported),
+  escalating automatically to `worker_high` (`high`) for auth/security,
+  billing/entitlements, database/schema migrations, breaking cross-repo
+  protocol cutovers, or retries after a failed `medium` run, while recording
+  `reasoning_effort` per queued task and checking WSL `/tmp` + VM memory
+  headroom under `max_parallel_workers: auto`.
 - Persists directly into Project SQLite `project_queue` from a coordinator
   session, forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
   child session, or falls back cleanly on plain CLI hosts, carrying
