@@ -479,3 +479,49 @@ test("scopes notify_on_idle to one-shot workers, omits on all scheduled children
     );
   }
 });
+
+test("workflow surfaces batched once-per-(pr, headRefOid) approval-blocker ask_user checkpoints and stays silent once acknowledged", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const normalizedCoord = coordination.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`approval_prompted_head_oid`",
+    "surfacing a single batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card (persisted in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready PRs blocked only on human reviewer or external maintainer workflow approval and staying silent on that same head once acknowledged",
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing approval-blocker checkpoint contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:",
+    "Across both idle and active `in_progress`/`ready_to_merge` PR-mode workers (read-only, without interrupting active watchers)",
+    "CI green or `action_required` with completed clean Copilot review",
+    "blocked ONLY on pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an external maintainer workflow gate (`action_required`)",
+    "project_queue.approval_prompted_head_oid",
+    "PRAGMA table_info(project_queue)",
+    "ALTER TABLE project_queue ADD COLUMN",
+    "preserving the canonical 2-table schema",
+    "surface a single batched `ask_user` card listing each item's `Q-ID`, PR link, short head SHA, CI/Copilot status, and exact missing approval",
+    "`Keep waiting silently on this head until approved or changed`",
+    "`Re-request / ping reviewer(s)`",
+    "`Handle manually`",
+    "Persist `<pr_number>:<headRefOid>` in `project_queue.approval_prompted_head_oid` once prompted/acknowledged so subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval arrives (triggering merge / Merge Queue), new feedback or CI failure appears, or a new `headRefOid` is pushed",
+  ]) {
+    assert.ok(
+      normalizedCoord.includes(phrase),
+      `coordination.md missing approval-blocker checkpoint contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    readme.includes(
+      "batched once-per-`(pr, headRefOid)` approval-blocker `ask_user` checkpoints (persisted in `project_queue.approval_prompted_head_oid` so subsequent sweeps stay silent on the same head once acknowledged)",
+    ),
+    "README.md missing approval-blocker checkpoint note",
+  );
+});

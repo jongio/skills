@@ -59,6 +59,29 @@ merge action, or user prompt is needed.
   serializes merges), preserving exact-head pinning
   (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent
   branches when `<default>` (`main`) advances.
+- **Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:** Across
+  both idle and active `in_progress`/`ready_to_merge` PR-mode workers
+  (read-only, without interrupting active watchers), when one
+  or more non-draft, non-queued `OPEN` PRs are otherwise merge-ready (CI green
+  or `action_required` with completed clean Copilot review, expected bot/Copilot
+  review completed on `headRefOid`, zero unresolved `reviewThreads` or
+  undispositioned feedback, and no merge conflicts) and are blocked ONLY on
+  pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending
+  human `reviewRequests`) or an external maintainer workflow gate
+  (`action_required`), check `project_queue.approval_prompted_head_oid`
+  (auto-migrating via `PRAGMA table_info(project_queue)` +
+  `ALTER TABLE project_queue ADD COLUMN` if missing, preserving the canonical
+  2-table schema). For all newly blocked PRs whose `<pr_number>:<headRefOid>`
+  does not match `approval_prompted_head_oid`, surface a single batched
+  `ask_user` card listing each item's `Q-ID`, PR link, short head SHA,
+  CI/Copilot status, and exact missing approval (pending human reviewer logins
+  or maintainer workflow gate), with clear choices (`Keep waiting silently on
+  this head until approved or changed`, `Re-request / ping reviewer(s)`,
+  `Handle manually`). Persist `<pr_number>:<headRefOid>` in
+  `project_queue.approval_prompted_head_oid` once prompted/acknowledged so
+  subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval
+  arrives (triggering merge / Merge Queue), new feedback or CI failure appears,
+  or a new `headRefOid` is pushed.
 - **`pr`-mode merge-lock rule:** In `pr` mode, coordinator merge-lock messages
   must run
   `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>`
@@ -68,7 +91,8 @@ merge action, or user prompt is needed.
   `git status` and `HEAD == headRefOid` before reconciling `done` or
   `cancelled` and archiving under the 3-part gate (if unpushed local commits
   diverge, keep non-terminal and confirm via `ask_user`). Stay silent on clean
-  external waits.
+  external waits once that `(pr, headRefOid)` has been prompted/acknowledged in
+  `approval_prompted_head_oid`.
 
 ## 2. Idempotent Pre-Spawn Deduplication
 

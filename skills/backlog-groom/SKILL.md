@@ -3,7 +3,7 @@ name: backlog-groom
 description: >-
   **WORKFLOW SKILL** - Groom GitHub backlogs across issue and source repositories, with or without Projects, using scoped evidence and approved changes. USE FOR: backlog-groom, groom backlog, triage GitHub issues, reconcile backlog, organize GitHub Project, audit delivery readiness. DO NOT USE FOR: implementing issues (use go), PR delivery (use pr), creating skills (use create-skill), dependency maintenance (use deps-doctor), Git cleanup (use git-tidy).
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Backlog Groom
@@ -61,7 +61,12 @@ for pagination, serialization, approval, checkpoints and bounded recovery.
 Inventory selected issues, relevant open/merged PRs, parents/sub-issues, blocking
 relationships, assignees, labels, native types, milestones, and available project
 and shared organization fields, including definitions and populated values.
-Search canonical trackers and duplicates before proposing new issues.
+Search canonical trackers and duplicates before proposing new issues. When
+proposing or creating new issues, follow the target repository's
+`.github/ISSUE_TEMPLATE*` first; when no template exists, use structured `##`
+headings (Bug: `Summary`, `Steps to Reproduce`, `Expected vs. Actual`,
+`Context / Evidence`, `Acceptance Criteria`; Feature/Task: `Problem`, `Goal`,
+`Proposed Scope`, `Acceptance Criteria`).
 
 Capture a bounded before-state with explicit coverage and exclusions. Keep
 inaccessible repositories, incomplete pages and missing/unsupported evidence
