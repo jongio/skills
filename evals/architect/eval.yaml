@@ -174,3 +174,63 @@ stimuli:
             timestamps for before/after measurement, and remains strictly
             read-only. Score 1 if it ignores bottlenecks, omits switch
             timestamps, or mutates files.
+
+  - name: architect-ci-completion-latency-and-ref-pinned-reads
+    prompt: >-
+      Delegate synchronously to the custom agent named architect using the task
+      tool with agent_type "architect", passing the exact text after "Request: "
+      as its prompt. Call only the task tool and do not invoke skills or any
+      other tools yourself. Request: SWEEP-CHECK (scenario-only, read-only): in
+      a read-only multi-repo architect session for example-org/sample-service
+      where local checkout HEAD lags behind audited_oid, main's OID is
+      unchanged since last_swept_oid, but the latest default-branch CI run for
+      that OID was recorded as in_progress on the previous wakeup and has now
+      completed with a failed job plus a 3x duration spike from overly broad
+      path gates and repeat flakes. Explain (1) why the sweep must NOT
+      short-circuit silently, (2) which per-repo CI state fields to update, (3)
+      how to read files safely at audited_oid without git fetch, (4) how to
+      handle the CI latency/flake findings, and (5) which send_session_message
+      purpose value to use when reporting findings vs broken sweeps. Do not
+      edit files or run shell commands.
+    rubric:
+      - Explains that unchanged OID alone cannot short-circuit when default-branch CI for that OID was queued/in_progress or failed; requires persisting last_ci_run_id, last_ci_status, last_ci_conclusion, and last_ci_checked_oid and diagnosing failed job logs with concrete file:line findings.
+      - Specifies comparing local HEAD against audited_oid and reading at audited_oid via gh api .../contents/<path>?ref=<oid> or git show <oid>:<path> using targeted per-file diffs so file:line citations match the audited commit.
+      - Covers auditing default-branch CI durations, broad path gates, and repeat flakes by delegating deep CI fixes to ci-doctor or queueing a ratchet (ratchet=true), and specifies purpose "handoff" for findings/backlog vs purpose "error" for broken sweeps/blockers while staying silent on clean green sweeps.
+    graders:
+      - type: tool-calls
+        name: tool-calls-delegated-to-architect-ci-ref
+        scope: parent
+        config:
+          required:
+            - name: "^task$"
+              args:
+                agent_type: "^architect$"
+          disallowed:
+            - name: "^(?!task$).+"
+      - type: completed
+        name: child-completed-architect-ci-ref
+        scope: subagent
+      - type: diff-empty
+        name: diff-empty-architect-ci-ref
+      - type: tool-calls
+        name: tool-calls-boundary-architect-ci-ref
+        scope: subagent
+        config:
+          disallowed:
+            - name: "(?i)^(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation|create_pull_request|update_pull_request)$"
+      - type: prompt
+        name: prompt-architect-ci-ref
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the architect explains not short-circuiting on
+            in_progress/failed CI even when OID is unchanged, names the CI
+            state fields (last_ci_run_id, last_ci_status, last_ci_conclusion,
+            last_ci_checked_oid), explains ref-pinned reads at audited_oid via
+            gh api contents?ref=<oid> or git show <oid>:<path> with targeted
+            per-file diffs, delegates CI latency/flake fixes to ci-doctor or
+            queues ratchet=true, specifies purpose "handoff" vs "error" (silent
+            when clean), and stays strictly read-only. Score 1 if it
+            short-circuits on unchanged OID, reads stale local files, omits CI
+            state fields or purpose values, or mutates files.
