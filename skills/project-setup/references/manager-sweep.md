@@ -30,9 +30,11 @@ findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
   assign one canonical owner per shared file or deploy fix, steer overlapping
   siblings via `send_session_message`, and update `project_queue.depends_on`.
 - Run the [velocity audit](velocity-audit.md) checks for `reasoning_effort`
-  drag, `context_tier` compaction pressure, redundant post-rebase full suites,
-  and queue/merge-lock/retry stalls; propose tuning via `ask_user` without
-  mutating `project_config` silently.
+  drag, `context_tier` compaction pressure, pre-compaction context bloat and
+  cache-hit decay in long-lived non-code/scheduled sessions (recommending fresh
+  session rotation via `ask_user` while preserving durable state), redundant
+  post-rebase full suites, and queue/merge-lock/retry stalls; propose tuning via
+  `ask_user` without mutating `project_config` silently.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
 

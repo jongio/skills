@@ -18,8 +18,12 @@ and local multi-session workspaces.
   `model`, supported `reasoning_effort` levels from the live spawn schema
   (defaulting `worker.reasoning_effort` to `medium` when supported while
   keeping `coordinator` and `architect` at `high`, plus optional `worker_high`
-  at `high` for escalated high-risk tasks), and context window
-  (`context_tier`: `default` vs. `long_context`, when supported).
+  at `high` for escalated high-risk tasks, populating all 4 roles by default
+  with unsupported fields dropped independently), and context window
+  (`context_tier`: `default` vs. `long_context`, when supported). Passes
+  `model_routing_json.architect` on `architect_automation` spawns and checks
+  `architect_session_id` for drift on re-runs/audits (proposing backfill or
+  re-spawn via `ask_user`).
 - Defaults `post_rebase_checks` to `touched-path` (failing closed to `full` on
   overlapping files, schemas, manifests/lockfiles, shared contracts, or
   unverified disjointness), gates `max_parallel_workers: auto` on host
@@ -69,12 +73,14 @@ and local multi-session workspaces.
   automation IDs.
 - Supports read-only execution velocity and bottleneck audits
   ([velocity-audit.md](references/velocity-audit.md)) covering
-  `reasoning_effort` turn drag, `context_tier` compaction pressure,
-  `post_rebase_checks` (`full` vs. `touched-path` on disjoint rebases),
-  queue/merge-lock/retry stalls, and default-branch CI latency, over-triggering,
-  and repeat job flakes (delegating deep fixes to `ci-doctor` or queueing
-  ratchets), proposing concrete tuning via `ask_user` and recording exact UTC
-  switch timestamps in `velocity_tuning_history_json` +
+  `reasoning_effort` turn drag, `context_tier` compaction pressure and
+  pre-compaction context bloat / cache-hit decay in long-lived non-code or
+  scheduled sessions (proposing fresh-session rotation via `ask_user` while
+  preserving durable state), `post_rebase_checks` (`full` vs. `touched-path` on
+  disjoint rebases), queue/merge-lock/retry stalls, and default-branch CI
+  latency, over-triggering, and repeat job flakes (delegating deep fixes to
+  `ci-doctor` or queueing ratchets), proposing concrete tuning via `ask_user`
+  and recording exact UTC switch timestamps in `velocity_tuning_history_json` +
   `project_config.updated_at` for measurable before/after comparison.
 - Initializes session SQLite `project_config` and `project_queue` tables (or
   untracked `<git-common-dir>/project-state.json` on hosts without SQLite)
