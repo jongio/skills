@@ -107,6 +107,12 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /"merged with cleanup pending"/);
 });
 
+test("shell waits respect progress deadlines and preserve active watchers", () => {
+  assert.match(normalizedMonitoring, /smaller of the live tool's wait limit and the time remaining until the next 60-second progress update/);
+  assert.match(normalizedMonitoring, /`read_powershell` takes `delay` in seconds/);
+  assert.match(normalizedMonitoring, /If the delay is rejected, retry the read with a valid delay and the same active `shellId`\. Never restart the active watcher/);
+});
+
 test("review and monitoring reference preserves current-head gates and feedback handling", () => {
   assert.match(skill, /references\/review-and-monitoring\.md/);
   assert.match(normalizedSkill, /zero CI workflows\/checks on the current head .* proceed straight to stage 7/);
