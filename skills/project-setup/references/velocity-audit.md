@@ -14,10 +14,16 @@ brittle state machines:
 1. **Reasoning-effort drag and spinning turns:** Routine implementation, triage,
    or docs workers burning long per-turn durations or spinning through repeated
    turns while `model_routing_json` configures higher `reasoning_effort` than
-   the task needs (for example `high` where `medium` suffices).
+   the task needs (for example `high` where `medium` suffices). Also verify
+   whether live `architect_session_id` matches `model_routing_json.architect`
+   and propose backfill or re-spawn via `ask_user` if drifted.
 2. **Context-window (`context_tier`) pressure:** Repeated compactions,
    checkpoints, or degraded turn latency showing `default` vs. `long_context`
-   sizing does not fit the active workload.
+   sizing does not fit the active workload. Also audit long-lived non-code or
+   scheduled sessions (especially on `long_context`) for pre-compaction bloat
+   even at 0 compactions: high accumulated input tokens (400K+) paired with
+   degraded prompt cache-hit ratio (<80%) and elevated or doubled per-turn
+   latency.
 3. **Redundant post-rebase verification:** Rebased branches re-running slow
    full test/build suites when `<default>` advanced only on disjoint files.
    Fast touched-path verification (`post_rebase_checks: "touched-path"`)
@@ -53,7 +59,11 @@ and durable recommendation in `message`):
   when compaction frequency or long-context latency hurts throughput; recommend
   `context_tier: "long_context"` (when supported) and targeted per-file diffs
   over dumping full raw patches for long-lived multi-repo `architect_automation`
-  sessions.
+  sessions. When a long-lived non-code or scheduled session shows pre-compaction
+  bloat (400K+ input tokens with 0 compactions, cache-hit ratio <80%, and
+  elevated/doubled turn latency), recommend rotating to a fresh session via
+  `ask_user` while preserving durable state (`project_config`, `project_queue`,
+  Project Memory, and persisted automation IDs).
 - **Tune `post_rebase_checks`:** Use `touched-path` (default) over `full` for
   non-overlapping rebases, keeping full runs whenever shared contracts,
   manifests, or overlapping files moved on `<default>`.

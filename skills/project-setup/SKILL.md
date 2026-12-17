@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.13"
+  version: "1.4.14"
 ---
 
 # Project Setup
@@ -59,9 +59,12 @@ Configure Project settings, delivery, models, and standards.
    - **`model_routing`**: inspect spawn schema; prompt explicitly for `model`, `reasoning_effort` (filtered to the
      chosen model's supported levels from the live spawn schema), and context window (`context_tier`: `default` vs.
      `long_context`, when supported) alongside model selection rather than leaving them implicit; store objects in
-     `model_routing_json` (no strings), dropping unsupported fields. Default `worker.reasoning_effort` to `medium` when
-     supported, keep `coordinator` and `architect` at `high`, and support optional `worker_high` at `high` for
-     high-risk tasks. Advise pinning the coordinator itself to one steady model.
+     `model_routing_json` (no strings), dropping unsupported fields independently per role. Default
+     `worker.reasoning_effort` to `medium` when supported, keep `coordinator` and `architect` at `high`, and support
+     optional `worker_high` at `high` for high-risk tasks. Populate all 4 roles by default on initial setup and re-runs
+     in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`,
+     each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently). Advise pinning
+     the coordinator itself to one steady model.
    - **Host-unavailable UI platforms (no live runner):** Ask once to accept `Not verified` in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask`).
    - **Optional schedules & board** (`off` / `on-request` default):
@@ -71,7 +74,9 @@ Configure Project settings, delivery, models, and standards.
        "coordinator_subagent"` (or a dedicated child without `notify_on_idle`), messaging the coordinator via
        `send_session_message` only on findings/actions.
      - `architect_automation`: prompt with explicit cadence choices `off` (default), `1h` (hourly, `every_minutes: 60`),
-       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`; omit `notify_on_idle` on all
+       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`, explicitly passing
+       `model_routing_json.architect` as structured `{ model, reasoning_effort, context_tier }` with
+       `reasoning_effort: "high"` when supported and dropping unsupported fields; omit `notify_on_idle` on all
        scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation` - not just
        `architect` and `manager_sweep` - and require them to report actionable findings, `QUEUE-ADD:`, or errors
        explicitly via `send_session_message`; recommend `context_tier: "long_context"` when supported + targeted
@@ -110,7 +115,9 @@ Configure Project settings, delivery, models, and standards.
      `architect_automation_id`) with `save_session_automation` (`clear: true` if `off`; migrate legacy inline
      `manager_sweep` off the main session; on `/project-setup` re-runs, refresh existing `architect_automation` and
      `manager_sweep` prompts via persisted automation IDs so upgraded sweep contracts take effect, noting when a fresh
-     session is needed for updated agent/skill definitions). Ask before editing tracked files.
+     session is needed for updated agent/skill definitions; also verify whether live `architect_session_id` matches
+     `model_routing_json.architect` and propose backfill/re-spawn via `ask_user` if drifted). Ask before editing
+     tracked files.
 
 ### Standing coordination rules
 

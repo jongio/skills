@@ -901,3 +901,73 @@ test("queued repository tasks default to writable isolated worktrees and forbid 
   }
   assert.doesNotMatch(skill, /read-only-first gate/i);
 });
+
+test("4-role model_routing_json defaults, architect_automation spawn wiring, and drift check", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Populate all 4 roles by default on initial setup and re-runs in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`, each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently)",
+    'explicitly passing `model_routing_json.architect` as structured `{ model, reasoning_effort, context_tier }` with `reasoning_effort: "high"` when supported and dropping unsupported fields',
+    "verify whether live `architect_session_id` matches `model_routing_json.architect` and propose backfill/re-spawn via `ask_user` if drifted",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing 4-role model_routing_json / architect spawn contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "populating all 4 roles by default with unsupported fields dropped independently",
+    "Passes `model_routing_json.architect` on `architect_automation` spawns",
+    "checks `architect_session_id` for drift on re-runs/audits (proposing backfill or re-spawn via `ask_user`)",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing 4-role model_routing_json / architect spawn note: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedVelocity.includes(
+      "verify whether live `architect_session_id` matches `model_routing_json.architect` and propose backfill or re-spawn via `ask_user` if drifted",
+    ),
+    "velocity-audit.md missing architect_session_id drift check for audits",
+  );
+});
+
+test("pre-compaction context bloat and cache-hit decay audit in velocity-audit.md, manager-sweep.md, and README.md", () => {
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "pre-compaction bloat even at 0 compactions",
+    "400K+",
+    "cache-hit ratio (<80%)",
+    "elevated or doubled per-turn latency",
+    "recommend rotating to a fresh session via `ask_user` while preserving durable state (`project_config`, `project_queue`, Project Memory, and persisted automation IDs)",
+  ]) {
+    assert.ok(
+      normalizedVelocity.includes(phrase),
+      `velocity-audit.md missing pre-compaction bloat / cache-hit decay guidance: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "pre-compaction context bloat and cache-hit decay in long-lived non-code/scheduled sessions (recommending fresh session rotation via `ask_user` while preserving durable state)",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing pre-compaction bloat reference: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes(
+      "pre-compaction context bloat / cache-hit decay in long-lived non-code or scheduled sessions (proposing fresh-session rotation via `ask_user` while preserving durable state)",
+    ),
+    "README.md missing pre-compaction bloat note",
+  );
+});
