@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.5"
+  version: "1.4.6"
 ---
 
 # PR Workflow
@@ -79,8 +79,13 @@ support never blocks delivery.
    issue update, inspect the branch name, commits, diff, and outgoing text and
    remove any private repo names, links, issue/PR refs, or personal home paths.
    Read the repository PR template. Preserve its headings, comments, checklist,
-   and order. Push the intended branch and create or update the PR with
-   accurate scope and exact validation results. Prefer native GitHub tools
+   and order; when no template exists, use the canonical reviewer-first
+   structure (`## Summary`, `## Why & User Impact`, `## Changes`,
+   `## Verification`, optional `## Reviewer Notes`, `## Related Issues`) from
+   [PR and issue descriptions](references/pr-and-issue-descriptions.md). Push
+   the intended branch and create or update the PR with concise scope and exact
+   validation results (optionally passing `--verify-sections pr` to
+   `gh-post.mjs` for default-structure PRs). Prefer native GitHub tools
    when available; for CLI writes use `node <skill-dir>/scripts/gh-post.mjs`
    with UTF-8 `--body-file` or a single-quoted `@'...'@` here-string piped with
    UTF-8 encoding to `--body-stdin` (or validate via `gh-post.mjs validate`

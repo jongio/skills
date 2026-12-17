@@ -17,4 +17,37 @@ test("the plugin ships a default-on safe GitHub Markdown posting rule", () => {
   assert.match(rule, /gh-post\.mjs/);
   assert.match(rule, /--body-file/);
   assert.match(rule, /--body-stdin/);
+  assert.match(rule, /Structure PR and issue descriptions for reviewers/);
+  assert.match(rule, /PULL_REQUEST_TEMPLATE/);
+  assert.match(rule, /ISSUE_TEMPLATE/);
+});
+
+test("repository ships canonical PR and issue templates", () => {
+  const prTemplate = read(".github/PULL_REQUEST_TEMPLATE.md");
+  assert.doesNotMatch(prTemplate, /[\u2013\u2014]/, "PR template must use ASCII punctuation");
+  for (const heading of [
+    "## Summary",
+    "## Why & User Impact",
+    "## Changes",
+    "## Verification",
+    "## Reviewer Notes",
+    "## Related Issues",
+  ]) {
+    assert.ok(prTemplate.includes(heading), `PR template missing ${heading}`);
+  }
+
+  const issueConfig = read(".github/ISSUE_TEMPLATE/config.yml");
+  assert.match(issueConfig, /blank_issues_enabled:\s*true/);
+
+  for (const [file, requiredLabels] of [
+    [".github/ISSUE_TEMPLATE/bug.yml", ["Summary", "Steps to Reproduce", "Expected vs. Actual", "Acceptance Criteria"]],
+    [".github/ISSUE_TEMPLATE/feature.yml", ["Problem", "Goal", "Proposed Scope", "Acceptance Criteria"]],
+    [".github/ISSUE_TEMPLATE/task.yml", ["Problem", "Goal", "Proposed Scope", "Acceptance Criteria"]],
+  ]) {
+    const content = read(file);
+    assert.doesNotMatch(content, /[\u2013\u2014]/, `${file} must use ASCII punctuation`);
+    for (const label of requiredLabels) {
+      assert.ok(content.includes(`label: ${label}`), `${file} missing field label: ${label}`);
+    }
+  }
 });

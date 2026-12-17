@@ -184,6 +184,25 @@ test("publish stage enforces a fail-closed confidentiality check before public p
   assert.match(normalizedSkill, /remove any private repo names, links, issue\/PR refs, or personal home paths/);
   assert.match(normalizedSkill, /gh-post\.mjs/);
   assert.match(normalizedSkill, /never inline PowerShell double-quoted `--body "\.\.\."` or `--comment "\.\.\."`/);
+  assert.match(normalizedSkill, /\[PR and issue descriptions\]\(references\/pr-and-issue-descriptions\.md\)/);
+  assert.match(normalizedSkill, /--verify-sections pr/);
+  const descriptions = await readFile(
+    new URL("../references/pr-and-issue-descriptions.md", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(descriptions, /[\u2013\u2014]/, "descriptions reference must use ASCII punctuation");
+  for (const heading of [
+    "## Summary",
+    "## Why & User Impact",
+    "## Changes",
+    "## Verification",
+    "## Reviewer Notes",
+    "## Related Issues",
+  ]) {
+    assert.ok(descriptions.includes(heading), `missing default PR heading: ${heading}`);
+  }
+  assert.match(descriptions, /PULL_REQUEST_TEMPLATE/);
+  assert.match(descriptions, /ISSUE_TEMPLATE/);
   assert.match(normalizedMonitoring, /gh-post\.mjs.*pr-comment.*review-reply.*--body-stdin/);
   const issues = await readFile(new URL("../references/issue-reconciliation.md", import.meta.url), "utf8");
   assert.match(issues, /Confidentiality boundary for public PRs/);

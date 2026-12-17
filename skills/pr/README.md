@@ -95,6 +95,17 @@ changes. Verify local and remote deletion separately. Already-absent refs need n
 deletion; blocked or unavailable safe cleanup is reported as "merged with cleanup
 pending" (use `git-tidy` for worktree cleanup), not successful deletion.
 
+## PR and issue descriptions
+
+When publishing a PR or creating an issue, `pr` preserves any target repository
+`.github/PULL_REQUEST_TEMPLATE*` or `.github/ISSUE_TEMPLATE*` first. When no
+template exists, it uses the reviewer-first default structures in
+[PR and issue descriptions](references/pr-and-issue-descriptions.md) (`Summary`,
+`Why & User Impact`, `Changes`, `Verification`, optional `Reviewer Notes`,
+`Related Issues` for PRs; Bug or Feature/Task headings with `Acceptance Criteria`
+for issues) and supports opt-in `gh-post.mjs validate --verify-sections <pr|issue>`
+verification.
+
 ## Related issues after merge
 
 Before merge, inventory related issues from closing links, the PR body, task/handoff,
