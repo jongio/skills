@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Architecture & quality-bar guardian for Persistent Projects: sweeps, CI/velocity, ADRs, reviews, ratchets.
+description: "Architecture & quality-bar guardian for Persistent Projects: sweeps, CI/velocity, ADRs, reviews, ratchets."
 ---
 
 # architect
