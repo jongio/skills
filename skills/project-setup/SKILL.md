@@ -140,8 +140,9 @@ Configure Project settings, delivery, models, and standards.
   `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks`, `accepted_unverified_ui_platforms_json`,
   and no-grandchild-spawn/coordinator-gated handoff in **every kickoff - including read-only research, audit, and triage
   sessions**. Keep merges coordinator-gated until `merge-tree`, `architect`, and `merge_policy` clear. If
-  `issue_tracking=auto`, dedupe/create issues (check visibility), save `issue_ref`, reconcile (`Fixes #N`, SHA, or
-  `--reason "not planned"`).
+  `issue_tracking=auto`, dedupe/create structured issues (check visibility; follow `.github/ISSUE_TEMPLATE*` first,
+  else use `##` Bug or Feature/Task headings with `## Acceptance Criteria`), save `issue_ref`, reconcile (`Fixes #N`,
+  SHA, or `--reason "not planned"`).
 - **Cross-repo delivery:** Keep isolated worktrees and approval limits; route missing upstream prerequisites to an
   existing owning-repo worker or one new worktree (avoiding duplicate launches; never ask the user just to route repos),
   record `depends_on`, and verify the integrated cross-repo outcome before marking downstream `done`.

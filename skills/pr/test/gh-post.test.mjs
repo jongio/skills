@@ -9,6 +9,7 @@ import {
   executeGhPost,
   parseGhPostArgs,
   runCli,
+  validateDescriptionStructure,
   validateMarkdownBody,
   validateTitle,
 } from "../scripts/gh-post.mjs";
@@ -761,6 +762,132 @@ test("real bundled github-client transport preserves Markdown backticks and link
   assert.equal(received[0].method, "POST");
   assert.equal(received[0].url, "/repos/example-org/sample-repo/issues/42/comments");
   assert.equal(received[0].body.body, expectedBody);
+});
+
+test("validateDescriptionStructure validates default PR and issue structures and catches missing or malformed sections", async () => {
+  const validPr = [
+    "## Summary",
+    "Standardizes PR and issue descriptions for reviewers.",
+    "",
+    "## Changes",
+    "- **PR workflow:** Document template precedence and canonical headings.",
+    "",
+    "## Verification",
+    "- `node --test skills/pr/test/gh-post.test.mjs` - passed",
+    "",
+    "## Related Issues",
+    "- Fixes #459",
+  ].join("\n");
+  assert.equal(validateDescriptionStructure(validPr, "pr").ok, true);
+
+  const validBug = [
+    "## Summary",
+    "Daemon exits early when only action_required checks exist.",
+    "",
+    "## Steps to Reproduce",
+    "1. Open a cross-fork PR with action_required workflows.",
+    "",
+    "## Expected vs. Actual",
+    "- **Expected:** Keep polling Copilot review.",
+    "- **Actual:** Exited immediately with CI_FAILED.",
+    "",
+    "## Acceptance Criteria",
+    "- [ ] Polling continues until Copilot review finishes.",
+  ].join("\n");
+  assert.equal(validateDescriptionStructure(validBug, "issue").ok, true);
+
+  const validFeatureForm = [
+    "### Problem",
+    "Issues lack a consistent structure.",
+    "",
+    "### Goal",
+    "Ship repository issue forms and default templates.",
+    "",
+    "### Acceptance Criteria",
+    "- [ ] Issue forms exist under `.github/ISSUE_TEMPLATE/`.",
+  ].join("\n");
+  assert.equal(validateDescriptionStructure(validFeatureForm, "issue").ok, true);
+
+  // Rejects missing required PR sections, empty/comment-only sections, H1 headings, out-of-order headings, and unfilled placeholders
+  const brokenPr = [
+    "# Duplicate title",
+    "",
+    "## Verification",
+    "<!-- comment only -->",
+    "- ",
+    "",
+    "## Summary",
+    "Fixes <number> in <file>.",
+  ].join("\n");
+  const prRes = validateDescriptionStructure(brokenPr, "pr");
+  assert.equal(prRes.ok, false);
+  const prCodes = new Set(prRes.errors.map((e) => e.code));
+  assert.ok(prCodes.has("h1_heading"), "must reject H1 headings");
+  assert.ok(prCodes.has("missing_section"), "must reject missing ## Changes");
+  assert.ok(prCodes.has("empty_section"), "must reject comment/bullet-only sections");
+  assert.ok(prCodes.has("heading_order"), "must reject out-of-order PR headings");
+  assert.ok(prCodes.has("unfilled_placeholder"), "must reject unfilled placeholders");
+
+  // Rejects headingless issue prompt dumps
+  const headinglessIssue = validateDescriptionStructure(
+    "Fix the thing in file A:\n\n1. Update X\n2. Run tests",
+    "issue",
+  );
+  assert.equal(headinglessIssue.ok, false);
+  assert.ok(headinglessIssue.errors.some((e) => e.code === "missing_headings"));
+
+  // Rejects invalid --check-structure values
+  assert.throws(
+    () => parseGhPostArgs(["validate", "--check-structure", "comment", "--body-stdin"]),
+    /Invalid --check-structure/,
+  );
+
+  // Opt-in flag enforces structure in executeGhPost while leaving custom-template PRs unblocked when omitted
+  const customRepoPr = "## Motivation\nCustom repo template.\n\n## Test Plan\n- Verified locally.";
+  const withoutFlag = await executeGhPost(parseGhPostArgs(["validate", "--body-stdin"]), customRepoPr);
+  assert.equal(withoutFlag.ok, true);
+
+  const withFlag = await executeGhPost(
+    parseGhPostArgs(["validate", "--check-structure", "pr", "--body-stdin"]),
+    customRepoPr,
+  );
+  assert.equal(withFlag.ok, false);
+  assert.ok(withFlag.errors.some((e) => e.code === "missing_section"));
+
+  // Multiline HTML comments, list-contained fences, nested ### subsections, and HTML <area> tags do not cause false positives
+  const nuancedPr = [
+    "<!--",
+    "# Ignored H1 in comment",
+    "Fixes <number>",
+    "-->",
+    "## Summary",
+    "Fixes HTML <area> coordinate handling.",
+    "",
+    "## Changes",
+    "### Parser",
+    "- ```js",
+    "  const ok = true;",
+    "  ```",
+    "",
+    "## Verification",
+    "- `node --test`: passed",
+  ].join("\n");
+  assert.equal(validateDescriptionStructure(nuancedPr, "pr").ok, true);
+
+  // Bug without Acceptance Criteria or with empty checkbox/code fence fails
+  const incompleteBug = [
+    "## Summary",
+    "Crash on startup.",
+    "",
+    "## Steps to Reproduce",
+    "1. Launch app.",
+    "",
+    "## Acceptance Criteria",
+    "- [ ]",
+  ].join("\n");
+  const bugRes = validateDescriptionStructure(incompleteBug, "issue");
+  assert.equal(bugRes.ok, false);
+  assert.ok(bugRes.errors.some((e) => e.code === "empty_section"));
 });
 
 test("real bundled github-client socket drop reports outcome unknown without erasing prior posted comment", async (t) => {

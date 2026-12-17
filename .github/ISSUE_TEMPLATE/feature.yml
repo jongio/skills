@@ -1,0 +1,36 @@
+name: Feature Request
+description: Propose a new skill, workflow improvement, or capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: 1-3 sentences explaining the gap, pain point, or motivation.
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: 1-2 sentences stating the desired outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed Scope
+      description: Concise deliverables and boundaries (include Out of Scope if helpful).
+      placeholder: |
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checkboxes proving the work is complete.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true

@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a defect, regression, or broken skill/workflow behavior
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: 1-2 sentences describing the defect and its impact.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal numbered steps to trigger the issue.
+      placeholder: |
+        1. Run ...
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs. Actual
+      description: State what should happen and what happened instead.
+      placeholder: |
+        - **Expected:** ...
+        - **Actual:** ...
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context / Evidence
+      description: Relevant logs, error output, OS/runtime environment, or affected paths.
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checkboxes proving the bug is fixed.
+      placeholder: |
+        - [ ] Regression test reproduces and prevents the defect
+    validations:
+      required: true

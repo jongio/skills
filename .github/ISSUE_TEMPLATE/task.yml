@@ -1,0 +1,35 @@
+name: Task
+description: Track a scoped engineering, maintenance, or ratchet task
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: 1-3 sentences explaining why this task is needed now.
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: 1-2 sentences stating the desired outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed Scope
+      description: Concrete deliverables and boundaries.
+      placeholder: |
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checkboxes proving the task is complete.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
