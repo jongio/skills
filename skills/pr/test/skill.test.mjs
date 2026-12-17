@@ -131,6 +131,8 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /Check baseline proportionality before committing or publishing: default to code and tests as simple as possible while meeting all requirements/);
   assert.match(normalizedSkill, /whole-diff simplification and design review \(`rubber-duck` or an equivalent read-only reviewer\) to flag uncalled CLI parsers, redundant builders, and repetitive test boilerplate before publishing/);
   assert.match(normalizedSkill, /review-snowball circuit breaker/);
+  assert.match(normalizedSkill, /count completed automated review-fix rounds directly from GitHub PR review and commit history \(automated review submissions followed by pushed fix commits on the PR\) rather than local session memory so the 2-round cap survives restarts, compaction, and recovery turns/);
+  assert.match(normalizedSkill, /Once a human reviewer has already `APPROVED` the PR, pause further automated bot review-fix loops by default: push a new fix only for a clear, high-severity blocking bug or failing required check, and otherwise escalate via `ask_user` instead of pushing commits that dismiss human approval or restart bot review cycles/);
   assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
   assert.match(normalizedMonitoring, /Baseline \(initial or pre-publication\) production or test footprint is disproportionate to comparable sibling code and the user's goal/);
   assert.match(normalizedMonitoring, /Check baseline proportionality in Stage 2 \(Preflight\) before publication/);
@@ -139,7 +141,8 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /mark the baseline unknown rather than substituting the earliest commit/);
   assert.match(normalizedMonitoring, /from its merge-base with the base branch/);
   assert.match(normalizedMonitoring, /with no untracked files for staged targets/);
-  assert.match(normalizedMonitoring, /exceed \*\*2 rounds\*\*/);
+  assert.match(normalizedMonitoring, /Completed automated review-fix rounds on the same PR reach \*\*2 rounds\*\*, counted directly from GitHub PR review and commit history \(automated review submissions followed by pushed fix commits on the PR\) rather than local session memory so the cap survives restarts, compaction, and recovery turns/);
+  assert.match(normalizedMonitoring, /A human reviewer has already `APPROVED` the PR: pause further automated bot review-fix loops by default\. Only apply and push a fix for a clear, high-severity blocking bug or failing required check; otherwise escalate via `ask_user` instead of pushing new commits that dismiss human approval or restart bot review cycles/);
   assert.match(normalizedMonitoring, /past \*\*2x the initial PR production diff\*\*/);
   assert.match(normalizedMonitoring, /re-run `gut-check` when installed/);
   assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
