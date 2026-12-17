@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.8.27"
+      "version": "2.9.0"
     },
     {
       "name": "statuslines",
@@ -199,6 +199,12 @@
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
       "version": "1.2.8"
+    },
+    {
+      "name": "interview",
+      "source": "./skills/interview",
+      "description": "Analyze the current conversation, plans, and context to surface open questions, ambiguities, and contentious tradeoffs, then interview the user interactively with ranked options, pros/cons, and clear recommendations.",
+      "version": "1.0.0"
     }
   ]
 }
