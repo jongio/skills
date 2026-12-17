@@ -25,7 +25,7 @@ Configure coordinated Project settings, delivery mode, models, and repo standard
    - Discover repos, default branch, standards (`AGENTS.md`, `CLAUDE.md`, ADRs, preflight/audit, CI), and live
      rendered test harness per UI platform; disclose platforms with no live runner.
 
-2. **Confirm settings in one concise prompt (`ask_user`/host prompt).** Ask unset values:
+2. **Confirm settings (`ask_user`/host prompt):**
    - **`repos_json`**, **`code_root`**, **`worktree_root`**: from cwd/`list_repositories` (`add_repository` if needed);
      save `[{"repo","local_path","default_branch","project_id"}]` in `repos_json`.
    - **`delivery_mode`**: `pr` (default) or `local-main` (opt-in: worktrees, `ready==READY`, `git merge-tree`,
@@ -62,7 +62,7 @@ Configure coordinated Project settings, delivery mode, models, and repo standard
      `model_routing_json` (no strings) and dropping unsupported fields. Default `worker.reasoning_effort` to `medium`
      when supported, keep `coordinator` and `architect` at `high`, and support optional `worker_high` at `high` for
      high-risk tasks. Advise pinning the coordinator itself to one steady model.
-   - **Host-unavailable UI platforms (no live runner):** Ask once to accept standing `Not verified` disclosures in
+   - **Host-unavailable UI platforms (no live runner):** Ask once to accept `Not verified` disclosures in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask` default).
    - **Optional schedules & board** (`off` / `on-request` default):
      - `manager_sweep`: default `off` (`notify_on_idle: "always"` wakeups; opt-in 15-45m runs [manager
@@ -77,9 +77,9 @@ Configure coordinated Project settings, delivery mode, models, and repo standard
        issues directly for concrete verified findings when `issue_tracking=auto` after checking visibility, and reports
        `issue_ref` via `send_session_message` with `purpose: "handoff"` (findings/backlog) or `purpose: "error"`
        (broken sweeps/blockers), silent when clean; compares the selected target ref's OID against the last successfully
-       swept target ref OID, persists CI state (`last_ci_run_id`, `last_ci_status`, `last_ci_conclusion`,
-       `last_ci_checked_oid`), short-circuits silently when unchanged unless a live velocity stall exists or any
-       applicable remote default-branch CI workflow is not recorded `completed` + passing, re-checking
+       swept target ref OID, refreshes live per-workflow CI runs and persists (`last_ci_run_id`, `last_ci_status`,
+       `last_ci_conclusion`, `last_ci_checked_oid`), short-circuits silently when unchanged unless a live velocity stall
+       exists or any applicable remote default-branch CI workflow is not `completed` + passing or unaudited, re-checking
        `queued`/`in_progress` on unchanged OID, diagnosing failed logs with `file:line`, and auditing newly completed
        runs' latency/flakes before returning silently; without `git fetch` in read-only multi-repo sessions, checks
        `origin/<default>` via `gh api`/`git ls-remote`, compares `git -C <local_path> rev-parse HEAD` to `audited_oid`,

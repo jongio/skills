@@ -488,7 +488,7 @@ test("architect CI completion tracking, CI latency/flakes, ref-pinned reads, lon
     "last_ci_status",
     "last_ci_conclusion",
     "last_ci_checked_oid",
-    "any applicable remote default-branch CI workflow is not recorded `completed` + passing",
+    "any applicable remote default-branch CI workflow is not `completed` + passing or unaudited",
     "re-checking `queued`/`in_progress` on unchanged OID, diagnosing failed logs with `file:line`, and auditing newly completed runs' latency/flakes before returning silently",
     "without `git fetch` in read-only multi-repo sessions, checks `origin/<default>` via `gh api`/`git ls-remote`, compares `git -C <local_path> rev-parse HEAD` to `audited_oid`, and reads at `audited_oid` (`gh api .../contents/<path>?ref=<oid>` or `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are clean",
     'context_tier: "long_context"',
