@@ -90,7 +90,11 @@ idle, or call `task_complete` while any required CI check on the current head is
 still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon.mjs watch`
 running until both CI checks and expected reviews finish on the current head,
 and yield to idle only when explicitly gated on external maintainer workflow
-approval or a user-confirmed draft hold. For multi-PR watches, retain the cursor per PR. Do
+approval or a user-confirmed draft hold. Before yielding to idle on
+`action_required` upstream workflows, wait for expected Copilot review on the
+current head and resolve or disposition any resulting Copilot feedback (until
+`pr-watch-daemon.mjs watch` emits `ACTION_REQUIRED` with completed clean
+Copilot review). For multi-PR watches, retain the cursor per PR. Do
 not use a recurring prompt schedule or tight polling.
 
 During long work, report stage, elapsed time, last result, and next event at
@@ -168,6 +172,16 @@ when any trigger fires:
   high-severity blocking bug or failing required check; otherwise escalate via
   `ask_user` instead of pushing new commits that dismiss human approval or
   restart bot review cycles.
+- **Pre-push live approval check:** Right before running `git push` for any
+  bot-driven fix commit, verify live human `APPROVED` reviews on GitHub (for
+  example via `pr-watch-daemon.mjs once` or a live `reviews` query) so an
+  approval submitted while edits were in flight is not silently dismissed. If a
+  human approval appeared in the meantime, stop and escalate via `ask_user`
+  unless the commit fixes a clear, high-severity blocking bug or failing
+  required check. Also honor the watcher's `FEEDBACK_ACTION_NEEDED` guard
+  fields (`humanApproved`, `activeHumanApprovals`, `dismissedHumanApprovals`,
+  `automatedReviewFixRounds`, `reviewSnowballCapReached`,
+  `pauseBotFixLoopRecommended`).
 - Cumulative production diff grows past **2x the initial PR production diff**
   (when the baseline is known), or exceeds roughly 500 net production lines on
   a targeted bug fix.
@@ -230,7 +244,8 @@ Likewise, never stop monitoring, send a pre-merge handoff, go idle, or call
 `IN_PROGRESS`, `QUEUED`, or `PENDING` (keep `pr-watch-daemon.mjs watch` running
 until both CI checks and expected reviews finish on the current head, yielding
 to idle only when explicitly gated on external maintainer workflow approval or a
-user-confirmed draft hold).
+user-confirmed draft hold, and only after expected Copilot review completes on
+the current head with all resulting Copilot feedback resolved or dispositioned).
 GitHub also removes a requested reviewer from `reviewRequests` the moment they
 submit a `COMMENTED` or `CHANGES_REQUESTED` review, so always re-fetch live
 paginated `reviews` and `reviewThreads` immediately before prompting for merge

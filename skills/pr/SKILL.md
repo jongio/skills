@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.2"
+  version: "1.4.4"
 ---
 
 # PR Workflow
@@ -127,7 +127,11 @@ support never blocks delivery.
    CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`:
    keep `pr-watch-daemon.mjs watch` running until both CI checks and expected
    reviews finish on the current head, and yield to idle only when explicitly
-   gated on external maintainer workflow approval or a user-confirmed draft hold.
+   gated on external maintainer workflow approval or a user-confirmed draft
+   hold. Before yielding to idle on `action_required` upstream workflows, wait
+   for expected Copilot review on the current head and resolve or disposition
+   any resulting Copilot feedback (until `pr-watch-daemon.mjs watch` emits
+   `ACTION_REQUIRED` with completed clean Copilot review).
    After every `FEEDBACK_ACTION_NEEDED`
    disposition (including comment-only or thread-resolution rounds), relaunch
    `pr-watch-daemon.mjs watch` until all checks pass and every requested
@@ -153,8 +157,12 @@ support never blocks delivery.
    the PR, pause further automated bot review-fix loops by default: push a new
    fix only for a clear, high-severity blocking bug or failing required check,
    and otherwise escalate via `ask_user` instead of pushing commits that
-   dismiss human approval or restart bot review cycles. Stop on unresolved
-   findings or missing evidence.
+   dismiss human approval or restart bot review cycles. Before running
+   `git push` for any bot-driven fix commit, verify live human `APPROVED`
+   reviews on GitHub so an approval submitted while edits were in flight is not
+   silently dismissed; if a human approval appeared, pause and escalate via
+   `ask_user` unless the fix resolves a blocking bug or failing required check.
+   Stop on unresolved findings or missing evidence.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an
    explicit user request or a validated `go` or `repo-maintain` handoff
    (`"autoMerge": true`) with its authorization source; a later explicit user

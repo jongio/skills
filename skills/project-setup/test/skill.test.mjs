@@ -39,6 +39,7 @@ test("portable skill frontmatter and section structure stay valid and concise", 
 
 test("workflow covers delivery_mode, project_config/project_queue, automations, and safety gates", () => {
   const normalized = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
   for (const phrase of [
     "repos_json",
     "code_root",
@@ -95,38 +96,28 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     'notify_on_idle: "always"',
     "zero noise",
     "Never run `/queue` tasks inline",
-    "compares the selected target ref's OID against the last successfully swept target ref OID",
     "forbid skipping required test, size, or provenance suites",
     "Cross-repo delivery:",
     "avoiding duplicate launches",
     "verify the integrated cross-repo outcome",
     "Proactive PM/dev-lead overlap & root-cause auditing:",
-    "git -C <worktree> status --porcelain",
-    "git -C <worktree> diff --name-only origin/<default>...HEAD",
     "without waiting for the user to prompt",
     "assign one canonical owner per shared file",
     "Include this read-only overlap audit in `manager_sweep`",
-    "Assertive backlog & continuous queue draining:",
+    "Assertive backlog, live PR/Merge Queue drain & auto-archiving",
     "bias toward parallel worktrees",
     "explicit file-exclusion boundaries",
     "oldest-first (FIFO)",
     "health-gated",
     "structured repo backlogs",
-    "Assertive auto-archiving",
-    "confirms the child is `idle` (never archive a `busy` child on an interim `handoff`)",
-    "git rev-list --count origin/<default>..HEAD == 0",
-    "git merge-base --is-ancestor",
-    "merged PR matching the child's exact `HEAD` OID",
     "capped at 1 revision pass on original findings",
     "skip extra coordinator `architect` review for docs-only or small (<50-line) localized fixes",
-    "Never auto-archive research, review, doc-analysis, planning, or audit sessions",
-    "worktree-local background build daemons",
+    "never auto-archiving research, review, doc-analysis, planning, or audit sessions",
     "archive_session",
     "git worktree prune",
     '--reason "not planned"',
     "spawned without `notify_on_idle`",
     "deduplicates and files GitHub issues directly for concrete verified findings when `issue_tracking=auto`",
-    "excluding `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches a merged PR",
     "including read-only research, audit, and triage sessions",
     "Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main coordinator",
     "each child asks the user directly in its own session so the main session never hangs waiting",
@@ -142,6 +133,19 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
+  }
+  for (const phrase of [
+    "Compare the selected target ref's OID against the last successfully swept target ref OID",
+    "git -C <worktree> status --porcelain",
+    "git -C <worktree> diff --name-only origin/<default>...HEAD",
+    "confirms `idle` (never archive a `busy` child on an interim `handoff`)",
+    "git rev-list --count <base>..HEAD == 0",
+    "git merge-base --is-ancestor",
+    "merged PR matching the child's exact `HEAD` OID",
+    "worktree-local background build daemons",
+    "excluding `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches a merged PR",
+  ]) {
+    assert.ok(normalizedSweep.includes(phrase), `manager-sweep.md missing moved guidance: ${phrase}`);
   }
 });
 
@@ -223,20 +227,24 @@ test("manager_sweep runs out-of-band and forbids inline main-chat scheduling", (
 
 test("execution velocity and bottleneck audit covers signals, ask_user proposals, and measurable switch timestamps", async () => {
   const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
   const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
 
   for (const phrase of [
     "post_rebase_checks",
-    "post_rebase_checks` (plus its fail-closed full-suite fallback for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness)",
+    "failing closed to `full` for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness",
     "touched-path",
     "[velocity audit](references/velocity-audit.md)",
     "Velocity & bottleneck audits",
-    "short-circuits silently when unchanged unless a live velocity stall exists",
     "write tuning updates atomically with matching millisecond UTC `updated_at`/`changed_at` in `velocity_tuning_history_json` (`project_config`)",
     "never mutate config silently",
   ]) {
     assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing velocity contract: ${phrase}`);
   }
+  assert.ok(
+    normalizedSweep.includes("Short-circuit silently when unchanged unless a live velocity stall exists"),
+    "manager-sweep.md missing live velocity stall short-circuit exception",
+  );
 
   assert.ok(
     Math.max(...velocityAudit.split("\n").map((line) => line.length)) <= 120,
@@ -324,21 +332,10 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
 
   for (const phrase of [
     "[manager sweep](references/manager-sweep.md)",
-    "even when `release_freeze` is `off`",
-    "explicit release-hold linkage (or `depends_on` on the release-cut item)",
-    "auto-drain it once the linked release-cut item reaches terminal `done`/`cancelled` (and any `active_release_scope` clears)",
-    "report held `ready_to_merge` items plus blocked downstream counts in sweeps when non-zero",
-    "reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation and research/review/doc-analysis/planning/audit sessions)",
-    "instead of excluding `done` rows from sweep checks",
-    "verified-merged PR/code worktree",
-    "an unused zero-turn duplicate stub",
-    "Never auto-archive research, review, doc-analysis, planning, or audit sessions",
-    "even after `ask_user`, filing a tracking issue, or zero Git edits",
-    "Keep an audit/planning row non-terminal while actionable findings await `ask_user` or same-worktree fixes remain unmerged",
-    "once dispositioned with no unmerged work, mark `done`/`cancelled` and keep the session unarchived",
-    'Child sessions must never report "ready to archive" on research, review, doc-analysis, planning, or audit handoffs',
-    "when `archive_session` is unavailable and all 3 checks pass, remove verified merged worktrees",
-    "flag stale `queued` items requiring manual/human action (such as physical-device checks) so they do not sit silently unlaunched",
+    "explicit release-hold linkage and auto-drain rules per [manager sweep](references/manager-sweep.md)",
+    "reconcile unarchived `done`/`cancelled` children under the strict 3-part archive gate (`archive_session` or `git worktree prune`)",
+    "never auto-archiving research, review, doc-analysis, planning, or audit sessions",
+    "flag stale manual-only `queued` items",
     "staying silent with zero noise on clean no-op sweeps",
   ]) {
     assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing lifecycle/sweep contract: ${phrase}`);
@@ -413,19 +410,12 @@ test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode
   }
 
   for (const phrase of [
-    "idle `in_progress`/`ready_to_merge` PR-mode workers",
-    "gh pr view --json",
-    "`state`, `isDraft`, `reviewDecision`, `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`",
-    "paginated `gh api graphql` / `--paginate` reads for `reviews`, `comments`, and unresolved `reviewThreads`",
-    "wake via `send_session_message` if CI runs without an external gate, CI failed, new review/conversation comments or threads arrived, or merge conflicts arose",
-    "advance non-draft, unheld PRs to the merge gate (`ask_user` under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`) only once checks, approvals, current-head expected reviews (not `reviewDecision` alone), feedback disposition, and fresh readiness clear",
-    "on `MERGED`/`CLOSED`, verify clean `HEAD == headRefOid` before marking `done`/`cancelled` and archiving under the 3-part gate (else keep non-terminal and confirm via `ask_user`)",
-    "a confirmed `cancelled` closed PR whose `headRefOid` matches `HEAD` with zero unpushed commits",
-    "stay silent on clean external waits",
+    "reconcile live GitHub PR, Merge Queue, and failed `merge_group` CI state read-only (`gh pr view` + paginated GraphQL, deduplicating fix ownership before queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) before waking workers or advancing to merge",
+    "[manager sweep](references/manager-sweep.md)",
   ]) {
     assert.ok(
       normalizedSkill.includes(phrase),
-      `SKILL.md missing live PR reconciliation guidance: ${phrase}`,
+      `SKILL.md missing live PR reconciliation pointer: ${phrase}`,
     );
   }
 });
@@ -480,8 +470,24 @@ test("tiered effort defaults, touched-path default, queue columns, and WSL healt
 
 test("architect CI completion tracking, CI latency/flakes, ref-pinned reads, long_context, prompt refresh, and purpose", () => {
   const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
   const normalizedReadme = readme.replace(/\s+/g, " ");
   const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    'context_tier: "long_context"',
+    "targeted per-file diffs over full raw patches for long-lived multi-repo sessions",
+    'purpose: "handoff"',
+    'purpose: "error"',
+    "default-branch CI latency/over-triggering/repeat flakes",
+    "follow the OID short-circuit, live CI completion tracking, and ref-pinned read contract in [manager sweep](references/manager-sweep.md)",
+    "on `/project-setup` re-runs, refresh existing `architect_automation` and `manager_sweep` prompts via persisted automation IDs so upgraded sweep contracts take effect, noting when a fresh session is needed for updated agent/skill definitions",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing architect CI/ref-pin/prompt-refresh contract: ${phrase}`,
+    );
+  }
 
   for (const phrase of [
     "last_ci_run_id",
@@ -490,18 +496,11 @@ test("architect CI completion tracking, CI latency/flakes, ref-pinned reads, lon
     "last_ci_checked_oid",
     "any applicable remote default-branch CI workflow is not `completed` + passing or unaudited",
     "re-checking `queued`/`in_progress` on unchanged OID, diagnosing failed logs with `file:line`, and auditing newly completed runs' latency/flakes before returning silently",
-    "without `git fetch` in read-only multi-repo sessions, checks `origin/<default>` via `gh api`/`git ls-remote`, compares `git -C <local_path> rev-parse HEAD` to `audited_oid`, and reads at `audited_oid` (`gh api .../contents/<path>?ref=<oid>` or `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are clean",
-    'context_tier: "long_context"',
-    "targeted per-file diffs over full raw patches for long-lived multi-repo sessions",
-    'purpose: "handoff"',
-    'purpose: "error"',
-    "default-branch CI latency/over-triggering/repeat flakes",
-    "durations, queue waits, broad path gates, duplicate builds, runner throttling -> `ci-doctor` or queue `ratchet=true`",
-    "on `/project-setup` re-runs, refresh existing `architect_automation` and `manager_sweep` prompts via persisted automation IDs so upgraded sweep contracts take effect, noting when a fresh session is needed for updated agent/skill definitions",
+    "Without `git fetch` in read-only multi-repo sessions, check `origin/<default>` via `gh api`/`git ls-remote`, compare `git -C <local_path> rev-parse HEAD` to `audited_oid`, and read at `audited_oid` (`gh api .../contents/<path>?ref=<oid>` or `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are clean",
   ]) {
     assert.ok(
-      normalizedSkill.includes(phrase),
-      `SKILL.md missing architect CI/ref-pin/prompt-refresh contract: ${phrase}`,
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing architect CI/ref-pin contract: ${phrase}`,
     );
   }
 
@@ -546,14 +545,15 @@ test("idempotent pre-spawn dedup guard and owner_session_id persistence in SKILL
   const normalizedReadme = readme.replace(/\s+/g, " ");
 
   for (const phrase of [
-    "Idempotent pre-spawn dedup:",
+    "Follow the idempotent pre-spawn dedup guard in [manager sweep](references/manager-sweep.md)",
     "persist `project_queue` rows before `create_session`",
-    "immediately before each `create_session`, check live `list_sessions_and_chats` / `get_sessions_status` for an active/idle child matching this Project-scoped `Q-ID` (authoritative; allow non-empty `issue_ref`/`request_token` fallback only after confirming the same logical item and rejecting conflicting or terminal queue owners) and adopt its `owner_session_id` instead of spawning a duplicate",
-    "stamp the Project-scoped `Q-ID` in discoverable child metadata at creation (e.g., `create_session` `name`) and persist `owner_session_id` into `project_queue` immediately after each spawn (reconciling orphaned zero-turn duplicates on sweep)",
+    "adopt any live child matching the Project-scoped `Q-ID`",
+    "stamp `Q-ID` in child metadata",
+    "persist `owner_session_id` immediately",
   ]) {
     assert.ok(
       normalizedSkill.includes(phrase),
-      `SKILL.md missing pre-spawn dedup contract: ${phrase}`,
+      `SKILL.md missing pre-spawn dedup pointer: ${phrase}`,
     );
   }
 
@@ -587,23 +587,254 @@ test("coordinator pr-mode merge-lock instructions forbid --delete-branch in SKIL
   const normalizedSkill = skill.replace(/\s+/g, " ");
   const normalizedSweep = managerSweep.replace(/\s+/g, " ");
 
-  for (const [label, content] of [
-    ["SKILL.md", normalizedSkill],
-    ["manager-sweep.md", normalizedSweep],
+  assert.ok(
+    normalizedSkill.includes(
+      "in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in [manager sweep](references/manager-sweep.md)",
+    ),
+    "SKILL.md missing pr-mode merge-lock --delete-branch pointer",
+  );
+  assert.doesNotMatch(
+    normalizedSkill,
+    /gh pr merge [^\n`]*--delete-branch/,
+    "SKILL.md must not show gh pr merge with --delete-branch",
+  );
+
+  for (const phrase of [
+    "in `pr` mode, coordinator merge-lock messages must run `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>` without `--delete-branch`",
+    "leaving guarded post-merge remote ref cleanup to `pr` stage 7 and worktree cleanup to `archive_session`",
   ]) {
-    for (const phrase of [
-      "in `pr` mode, coordinator merge-lock messages must run `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>` without `--delete-branch`",
-      "leaving guarded post-merge remote ref cleanup to `pr` stage 7 and worktree cleanup to `archive_session`",
-    ]) {
-      assert.ok(
-        content.includes(phrase),
-        `${label} missing pr-mode merge-lock --delete-branch guard: ${phrase}`,
-      );
-    }
-    assert.doesNotMatch(
-      content,
-      /gh pr merge [^\n`]*--delete-branch/,
-      `${label} must not show gh pr merge with --delete-branch`,
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing pr-mode merge-lock --delete-branch guard: ${phrase}`,
+    );
+  }
+  assert.doesNotMatch(
+    normalizedSweep,
+    /gh pr merge [^\n`]*--delete-branch/,
+    "manager-sweep.md must not show gh pr merge with --delete-branch",
+  );
+});
+
+test("GitHub Merge Queue reconciliation and eviction recovery in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Merge Queue `mergeQueueEntry` and `isInMergeQueue` in the same GraphQL response",
+    "GitHub Merge Queue reconciliation:",
+    "Evaluate live queue membership before every PR drain (including intake) and before the generic wake and merge rules below, skipping active entries",
+    "active `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`",
+    "treat it as enqueued and stay silent even if a check fails while GitHub is still processing the entry: do not wake the worker, emit duplicate `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete remote branches, or archive the session prematurely",
+    "keep the worker or a quiet follow-up owner tracking admitted PRs until they reach `MERGED`, `CLOSED`, or removal",
+    "verify the base branch's configured queue merge method matches the authorized strategy and hold the PR if it differs or cannot be verified",
+    "allow multiple approved PRs to be enqueued in order after confirming the preceding PR has an active `mergeQueueEntry` or has already reached `MERGED`",
+    "Once an admitted PR is no longer queued (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after admission), inspect the latest removal event/reason (using `DIRTY`/`CONFLICTING` or failed queue checks to diagnose the confirmed removal, not as proof of eviction while still queued)",
+    "hold manually removed PRs until explicitly released",
+    "wake the worker via `send_session_message` to rebase or fix the failing checks and require fresh readiness before re-enqueueing",
+    "Reconcile `done`, atomic expected-OID remote branch cleanup (delegated to `pr` stage 7 to honor any keep-branch choice when not auto-deleted by GitHub), and the 3-part archive gate ONLY after `state: MERGED`",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing Merge Queue contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "reconcile live GitHub PR, Merge Queue, and failed `merge_group` CI state read-only (`gh pr view` + paginated GraphQL",
+    "[manager sweep](references/manager-sweep.md)",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing Merge Queue pointer: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes("Merge Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery"),
+    "README.md missing Merge Queue reconciliation note",
+  );
+});
+
+test("merge_group CI monitoring and fix-ownership deduplication in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`merge_group` CI monitoring and fix-ownership deduplication:",
+    "Inspect recent failed `merge_group` workflow runs alongside default-branch (`push`) CI runs during scheduled sweeps, pinning CI diagnostic source/diff reads for failed `merge_group` runs to the failed run's `head_sha` (keeping the default-branch sweep checkpoint separate)",
+    "Before queuing or launching any CI/flake repair, skip historical failures already resolved by completed or merged fixes or recorded resolutions, and check whether anyone is already working on the failure across active `project_queue` items, open PRs with actual non-empty diffs (ignoring 0-file draft placeholders), and assigned open issues",
+    "If unowned, queue/launch a `ratchet=true` fix. Regardless of ownership, re-enqueue innocent evicted PRs once confirmed unrelated to their diff and safe to queue (immediately for transient flakes, or after the blocking `<default>` fix merges for deterministic failures)",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing merge_group/ownership dedup contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "refresh live `push` + failed `merge_group` CI runs",
+    "or unaudited failed `merge_group` runs exist",
+    "for failed `merge_group` runs, pin CI diagnostic source/diff reads to the run's `head_sha`, keeping the default-branch checkpoint separate",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing architect merge_group contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "failed `merge_group` CI state read-only",
+    "deduplicating fix ownership before queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs",
+    "[manager sweep](references/manager-sweep.md)",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing merge_group/ownership dedup pointer: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "failed `merge_group` CI monitoring alongside default-branch `push` runs",
+    "fix-ownership deduplication across active `project_queue` items, non-empty open PRs ignoring 0-file draft placeholders, and assigned open issues before queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing merge_group/ownership dedup note: ${phrase}`,
+    );
+  }
+});
+
+test("legacy/pre-Project session reuse or manual-archive checklist in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Legacy/pre-Project sessions:",
+    "`archive_session` only archives coordinator-created children",
+    "When migrating or re-queuing unfinished work from non-child/pre-Project sessions, reuse a healthy live session via `send_session_message` if checkout, branch, and scope are safe",
+    "when spawning a fresh coordinated worktree instead, emit a concise manual-archive checklist of superseded legacy session names/links",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing legacy session migration contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Legacy/pre-Project session migration:",
+    "Because `archive_session` can only archive coordinator-created children",
+    "when migrating or re-queuing unfinished work from non-child/pre-Project sessions, reuse an existing healthy live session in place via `send_session_message` when its checkout, branch, and scope are safe to continue",
+    "whenever a fresh coordinated worktree must be spawned instead, output a concise manual-archive checklist listing the superseded legacy session names/links so the user can archive them in one pass",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing legacy session migration contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "migrating or re-queuing unfinished work from non-child/pre-Project sessions",
+    "reuse healthy live sessions in place via `send_session_message` when safe or output a concise manual-archive checklist of superseded legacy session names/links whenever a fresh coordinated worktree is spawned",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing legacy session migration note: ${phrase}`,
+    );
+  }
+});
+
+test("batched ready-PR merge approval under default merge_policy=ask in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`merge_policy` defaults to `ask` (`auto` unattended)",
+    "under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green, reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time",
+    "execute approved merges serially under the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and re-verify/rebase when `<default>` advances",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing batched ready-PR merge contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Batched ready-PR merge approval (`merge_policy=ask`):",
+    "Keep `merge_policy=ask` as the default",
+    "When multiple `ready_to_merge` PRs are green, reviewed/approved (per the current-head expected review and feedback disposition rules above), and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time (multi-select or approve-all with a concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge order)",
+    "After user confirmation, execute approved merges serially under the per-repo single-writer merge lock (or enqueue them in order when GitHub Merge Queue serializes merges), preserving exact-head pinning (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent branches when `<default>` (`main`) advances",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing batched ready-PR merge contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes(
+      "batching multiple merge-ready PRs into one structured `ask_user` merge card per sweep under default `merge_policy=ask` and executing approved merges serially under the per-repo single-writer merge lock or in order under GitHub Merge Queue",
+    ),
+    "README.md missing batched ready-PR merge approval note",
+  );
+});
+
+test("scopes notify_on_idle to one-shot workers, omits on all scheduled children, and stays silent on no-op notices", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    'notify_on_idle: "always"` strictly on bounded one-shot workers',
+    "omit `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation` - not just `architect` and `manager_sweep` - and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`",
+    "Silent no-op notifications:",
+    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing notify_on_idle / silent no-op contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    'Scope `notify_on_idle: "always"` strictly to bounded one-shot workers; omit `notify_on_idle` on all scheduled/recurring child sessions (anything created with `schedule` or owning a `save_session_automation`, not just `architect` and `manager_sweep`) and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.',
+    'stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing notify_on_idle / silent no-op contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    '`notify_on_idle: "always"` event wakeups strictly on bounded one-shot workers while omitting `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation`, which report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`',
+    'keeping coordinators silent on `"was archived"` and no-op `"finished processing"` / idle notifications when no queue transition, merge action, or user prompt is needed',
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing notify_on_idle / silent no-op note: ${phrase}`,
+    );
+  }
+});
+
+test("ratchet: SKILL.md retains local-main framing, Completion Challenge quality gates, and session-only persistence disclosure", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`pr` (default for shared/org repos) or `local-main` (opt-in for early-stage personal work",
+    "isolated worktrees, `ready == READY`, Completion Challenge, and read-only `git merge-tree`",
+    "without opening GitHub PRs",
+    "session-only persistence",
+    "Disclose that `project_config` and `project_queue` are persisted in session-only storage",
+    "untracked `<git-common-dir>/project-state.json`",
+    "without editing tracked repository files",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing eval-required clause: ${phrase}`,
     );
   }
 });

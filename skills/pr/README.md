@@ -321,9 +321,11 @@ status and readiness checks, surfaces remaining `pendingReviewers`,
 `FEEDBACK_ACTION_NEEDED` without deferring an immediate relaunch, automatically
 retries transient `Copilot encountered an error` reviews up to
 `--max-copilot-retries <n>` (default `2`) per head SHA (`COPILOT_REVIEW_RETRIED`),
-`action_required` workflow runs on bot-authored PRs surface `actionRequiredRuns`
-with approval/rerun commands, and live stdout status emits on phase/summary
-transitions and 60s heartbeats. Rebuild `--expected-reviewers` from live
+`action_required`-only workflow runs keep polling while expected Copilot review
+is pending, emit `FEEDBACK_ACTION_NEEDED` (with `actionRequiredRuns`) when
+unresolved feedback exists, and emit `ACTION_REQUIRED` with approval/rerun
+commands and yield guidance once Copilot review completes cleanly, and live
+stdout status emits on phase/summary transitions and 60s heartbeats. Rebuild `--expected-reviewers` from live
 `reviewRequests` plus prior human reviewers on every watch launch and relaunch,
 and relaunch `pr-watch-daemon.mjs watch` after every feedback disposition.
 Only `--no-copilot` (or `"copilotReview": false` from `.github/repo-maintain.json` / `repo-maintain`, or explicit user instruction to skip Copilot review) or an explicit user-authorized exception for a verified private repository with the exact allowed

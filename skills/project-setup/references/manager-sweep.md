@@ -2,7 +2,15 @@
 
 Run this read-only-first checklist on every scheduled `manager_sweep` and
 reconcile the relevant gates on every child completion wakeup. Stay silent on
-clean no-op sweeps when all four checks find nothing actionable.
+clean no-op sweeps when all four checks find nothing actionable, and stay
+silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or
+`"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle
+notifications whenever no queue transition, merge action, or user prompt is
+needed. Scope `notify_on_idle: "always"` strictly to bounded one-shot workers;
+omit `notify_on_idle` on all scheduled/recurring child sessions (anything
+created with `schedule` or owning a `save_session_automation`, not just
+`architect` and `manager_sweep`) and require them to report actionable
+findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
 
 ## 1. Overlap and Execution Velocity Checks
 
@@ -27,11 +35,55 @@ clean no-op sweeps when all four checks find nothing actionable.
   `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus
   paginated `gh api graphql` / `--paginate` reads for `reviews` (including
   review bodies and commit OIDs), PR conversation `comments`, and unresolved
-  `reviewThreads`:
-  - Wake the worker via `send_session_message` if CI is still running without
-    an external gate, if CI failed, if new review comments, review-body
-    findings, PR conversation comments, or unresolved `reviewThreads` appeared,
-    or if merge conflicts arose (`mergeStateStatus` conflicting/dirty).
+  `reviewThreads` (reading `state`, `headRefOid`, and Merge Queue
+  `mergeQueueEntry` and `isInMergeQueue` in the same GraphQL response so a
+  mid-sweep merge cannot be mistaken for an open eviction):
+  - **GitHub Merge Queue reconciliation:** Evaluate live queue membership
+    before every PR drain (including intake) and before the generic wake and
+    merge rules below, skipping active entries. When a PR has an active
+    `mergeQueueEntry` (`isInMergeQueue: true`) while `state` remains `OPEN`,
+    treat it as enqueued and stay silent even if a check fails while GitHub is
+    still processing the entry: do not wake the worker, emit duplicate
+    `ask_user` merge prompts, re-enqueue via `gh pr merge`, mark `done`, delete
+    remote branches, or archive the session prematurely. When `manager_sweep` is
+    `off`, keep the worker or a quiet follow-up owner tracking admitted PRs
+    until they reach `MERGED`, `CLOSED`, or removal so recovery and dependent
+    work do not stall. Before admitting a PR to a Merge Queue, verify the base
+    branch's configured queue merge method matches the authorized strategy and
+    hold the PR if it differs or cannot be verified. When GitHub Merge Queue
+    serializes merges on `<default>`, allow multiple approved PRs to be
+    enqueued in order after confirming the preceding PR has an active
+    `mergeQueueEntry` or has already reached `MERGED` (no need to wait for an
+    active entry to merge). Once an admitted PR is no longer queued
+    (`mergeQueueEntry: null` / `isInMergeQueue: false` while still `OPEN` after
+    admission), inspect the latest removal event/reason (using
+    `DIRTY`/`CONFLICTING` or failed queue checks to diagnose the confirmed
+    removal, not as proof of eviction while still queued): hold manually
+    removed PRs until explicitly released, and on a confirmed eviction wake the
+    worker via `send_session_message` to rebase or fix the failing checks and
+    require fresh readiness before re-enqueueing (except innocent PRs confirmed
+    unrelated to a `merge_group` flake/failure, handled below). Reconcile `done`, atomic
+    expected-OID remote branch cleanup (delegated to `pr` stage 7 to honor any
+    keep-branch choice when not auto-deleted by GitHub), and the 3-part archive
+    gate ONLY after `state: MERGED`.
+  - **`merge_group` CI monitoring and fix-ownership deduplication:** Inspect
+    recent failed `merge_group` workflow runs alongside default-branch (`push`)
+    CI runs during scheduled sweeps, pinning CI diagnostic source/diff reads for
+    failed `merge_group` runs to the failed run's `head_sha` (keeping the
+    default-branch sweep checkpoint separate). Before queuing or launching any
+    CI/flake repair, skip historical failures already resolved by completed or
+    merged fixes or recorded resolutions, and check whether anyone is already
+    working on the failure across active `project_queue` items, open PRs with
+    actual non-empty diffs (ignoring 0-file draft placeholders), and assigned
+    open issues. If unowned, queue/launch a `ratchet=true` fix. Regardless of
+    ownership, re-enqueue innocent evicted PRs once confirmed unrelated to their
+    diff and safe to queue (immediately for transient flakes, or after the
+    blocking `<default>` fix merges for deterministic failures).
+  - For non-queued `OPEN` PRs: Wake the worker via `send_session_message` if CI
+    is still running without an external gate, if CI failed, if new review
+    comments, review-body findings, PR conversation comments, or unresolved
+    `reviewThreads` appeared, or if merge conflicts arose (`mergeStateStatus`
+    conflicting/dirty).
   - Verify current-head completion for every expected reviewer (empty
     `reviewRequests` and matching submitted reviews on `headRefOid`, not
     aggregate `reviewDecision` alone), zero unresolved `reviewThreads` or
@@ -41,6 +93,18 @@ clean no-op sweeps when all four checks find nothing actionable.
     is `false`, and no active release-hold linkage blocks it, advance to the
     merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer
     merge lock under `merge_policy=auto`).
+  - **Batched ready-PR merge approval (`merge_policy=ask`):** Keep
+    `merge_policy=ask` as the default. When multiple `ready_to_merge` PRs are
+    green, reviewed/approved (per the current-head expected review and feedback
+    disposition rules above), and merge-ready in the same sweep or completion
+    wakeup, batch them into one structured `ask_user` merge card per sweep
+    instead of prompting one PR at a time (multi-select or approve-all with a
+    concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge
+    order). After user confirmation, execute approved merges serially under the
+    per-repo single-writer merge lock (or enqueue them in order when GitHub
+    Merge Queue serializes merges), preserving exact-head pinning
+    (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing
+    subsequent branches when `<default>` (`main`) advances.
   - When `state` is `MERGED` or `CLOSED`, check `git status` and compare local
     `HEAD` against the PR's `headRefOid` before marking the row terminal: only
     when `git status` is clean and `HEAD` matches `headRefOid` (zero unpushed
@@ -97,14 +161,18 @@ clean no-op sweeps when all four checks find nothing actionable.
   excluding scheduled automation sessions (such as `manager_sweep` or
   `architect_automation`) and excluding research, review, doc-analysis,
   planning, and audit sessions.
-- Keep the unhanded-off-commit check scoped to `in_progress` worktrees, and
-  run this separate straggler reconciliation pass so `done` and `cancelled`
-  code/PR rows are never excluded from archive cleanup.
+- Keep the unhanded-off-commit check (`git -C <worktree> rev-list --count
+  <base>..HEAD`) scoped to idle `in_progress` worktrees (excluding
+  `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches
+  a merged PR), and run this separate straggler reconciliation pass so `done`
+  and `cancelled` code/PR rows are never excluded from archive cleanup.
 - Before archiving each eligible straggler (even when already marked `done` or
   `cancelled`), let `<base>` be `origin/<default>` when an `origin` remote
-  exists (or local `<default>` in local-only repos) and verify the 3-part
-  archive gate:
-  1. `get_session` confirms `idle` (never archive a `busy` child).
+  exists (or local `<default>` in local-only repos), stop worktree-local
+  background build daemons before archiving, and verify the 3-part archive
+  gate:
+  1. `get_session` confirms `idle` (never archive a `busy` child on an interim
+     `handoff`).
   2. Clean `git status` plus one of: a verified-merged PR/code worktree
      (`git rev-list --count <base>..HEAD == 0` and
      `git merge-base --is-ancestor`, or a merged PR matching the child's exact
@@ -128,6 +196,14 @@ clean no-op sweeps when all four checks find nothing actionable.
   work remains unmerged, mark the row `done` (or `cancelled` if declined) and
   leave the session unarchived. Child sessions must never report "ready to
   archive" on research, review, doc-analysis, planning, or audit handoffs.
+- **Legacy/pre-Project session migration:** Because `archive_session` can only
+  archive coordinator-created children, when migrating or re-queuing unfinished
+  work from non-child/pre-Project sessions, reuse an existing healthy live
+  session in place via `send_session_message` when its checkout, branch, and
+  scope are safe to continue; whenever a fresh coordinated worktree must be
+  spawned instead, output a concise manual-archive checklist listing the
+  superseded legacy session names/links so the user can archive them in one
+  pass.
 
 ## 4. Stale Manual-Only `queued` Items
 
@@ -136,3 +212,28 @@ clean no-op sweeps when all four checks find nothing actionable.
   hardware-in-the-loop checks, external approvals, or manual account setup).
 - Flag stale manual-only `queued` items in the sweep update with their queue
   ID, required human action, and age so they never sit silently unlaunched.
+
+## 5. Architect Automation Sweep Contract
+
+- Compare the selected target ref's OID against the last successfully swept
+  target ref OID, refresh live `push` + failed `merge_group` CI runs, and
+  persist (`last_ci_run_id`, `last_ci_status`, `last_ci_conclusion`,
+  `last_ci_checked_oid`).
+- Short-circuit silently when unchanged unless a live velocity stall exists or
+  any applicable remote default-branch CI workflow is not `completed` + passing
+  or unaudited or unaudited failed `merge_group` runs exist, re-checking
+  `queued`/`in_progress` on unchanged OID, diagnosing failed logs with
+  `file:line`, and auditing newly completed runs' latency/flakes before
+  returning silently.
+- Without `git fetch` in read-only multi-repo sessions, check
+  `origin/<default>` via `gh api`/`git ls-remote`, compare
+  `git -C <local_path> rev-parse HEAD` to `audited_oid`, and read at
+  `audited_oid` (`gh api .../contents/<path>?ref=<oid>` or
+  `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are
+  clean; for failed `merge_group` runs, pin CI diagnostic source/diff reads to
+  the run's `head_sha`, keeping the default-branch checkpoint separate.
+- Recommend `context_tier: "long_context"` when supported and targeted per-file
+  diffs over full raw patches for long-lived multi-repo sessions. Report
+  `issue_ref` via `send_session_message` with `purpose: "handoff"`
+  (findings/backlog) or `purpose: "error"` (broken sweeps/blockers), staying
+  silent when clean.

@@ -29,14 +29,27 @@ queue instead of spawning isolated, colliding sessions.
   fallback only for the same logical item while rejecting conflicting or
   terminal owners - to adopt `owner_session_id` instead of spawning duplicates,
   stamping the Project-scoped `Q-ID` in discoverable child metadata at
-  creation, and saving `owner_session_id` immediately after each spawn), forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
-  child session, or falls back cleanly on plain CLI hosts, carrying
-  `post_rebase_checks`, live GitHub PR state reconciliation for idle PR-mode
-  workers, explicit release-hold linkage and auto-drain for deferred
+  creation, saving `owner_session_id` immediately after each spawn, and when
+  migrating or re-queuing unfinished work from non-child/pre-Project sessions,
+  reusing healthy live sessions in place via `send_session_message` when safe or
+  emitting a concise manual-archive checklist of superseded legacy session
+  names/links whenever a fresh coordinated worktree is spawned), forwards a
+  `QUEUE-ADD:` handoff via `send_session_message` from a child session, or falls
+  back cleanly on plain CLI hosts, carrying `post_rebase_checks`, live GitHub PR state reconciliation (including Merge
+  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery) for idle
+  PR-mode workers, batched ready-PR merge approval (one structured `ask_user`
+  merge card per sweep under default `merge_policy=ask` with serial single-writer
+  execution or ordered Merge Queue admission), explicit release-hold linkage and
+  auto-drain for deferred
   `ready_to_merge` branches, `done`/`cancelled` code/PR straggler archiving
   (keeping research/review/doc-analysis/planning/audit sessions open until the
-  user asks), stale manual-only `queued` flagging, and velocity
-  bottleneck flags to the coordinator.
+  user asks), stale manual-only `queued` flagging, scoping `notify_on_idle:
+  "always"` strictly to bounded one-shot workers while omitting `notify_on_idle`
+  on all scheduled/recurring child sessions (which report actionable findings,
+  `QUEUE-ADD:`, or errors via `send_session_message`), keeping coordinators
+  silent on `"was archived"` and no-op `"finished processing"` / idle
+  notifications when no queue transition, merge action, or user prompt is
+  needed, and velocity bottleneck flags to the coordinator.
 - Stays strictly intake-only: never edits application code or spawns
   uncoordinated worktrees.
 

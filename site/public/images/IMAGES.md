@@ -56,6 +56,7 @@ validate all catalog mappings and generate byte-identical public copies.
 | `thumb-gut-check.png` | `gut-check` card/detail | Copilot image generation decision card turning a tangled detour into a clean direct design path with proceed, ask-user, and wait/redesign verdict badges. |
 | `thumb-project-setup.png` | `project-setup` card/detail | Deterministic local placeholder thumbnail for interactive Project coordination and delivery-mode setup. |
 | `thumb-queue.png` | `queue` card/detail | Deterministic local placeholder thumbnail for fast one-turn coordinated Project queue intake. |
+| `thumb-interview.png` | `interview` card/detail | Copilot image generation decision-workspace panel transforming open-question cards through a ranked tradeoff comparison card into a locked-in green Decision Log. |
 | `thumb-network-doctor.png` | `network-doctor` card/detail | Copilot image generation dark-navy network diagnostic console transforming crowded amber Wi-Fi waves and a broken mesh link through a teal tuning prism into clean green signal arcs, balanced router/mesh nodes, check badges, and a compatibility shield. |
 
 ## Statusline diagrams

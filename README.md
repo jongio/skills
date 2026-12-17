@@ -56,6 +56,7 @@ installed individually or all at once as one plugin.
 | [`gut-check`](skills/gut-check/) | Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping. |
 | [`project-setup`](skills/project-setup/) | Configure coordinated Project settings, delivery mode (`pr` vs. `local-main`), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview. |
 | [`queue`](skills/queue/) | Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns. |
+| [`interview`](skills/interview/) | Analyze the current conversation, plans, and context to surface open questions, ambiguities, and contentious tradeoffs, then interview the user interactively with ranked options, pros/cons, and clear recommendations. |
 | [`network-doctor`](skills/network-doctor/) | Diagnose local Wi-Fi, LAN, switch, router, and ISP issues with RF analysis, legacy IoT guardrails, and approval-gated optimization. |
 
 **How the delivery workflow skills fit together:** triage issues with

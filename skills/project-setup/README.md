@@ -27,10 +27,26 @@ and local multi-session workspaces.
   applicable, and tracks `reasoning_effort` and `resource_locks` on
   `project_queue`.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
-  `notify_on_idle: "always"` event wakeups; opt-in 15-45m runs the canonical
+  `notify_on_idle: "always"` event wakeups strictly on bounded one-shot
+  workers while omitting `notify_on_idle` on all scheduled/recurring child
+  sessions created with `schedule` or owning a `save_session_automation`,
+  which report actionable findings, `QUEUE-ADD:`, or errors explicitly via
+  `send_session_message`, and keeping coordinators silent on `"was archived"`
+  and no-op `"finished processing"` / idle notifications when no queue
+  transition, merge action, or user prompt is needed; opt-in 15-45m runs the
+  canonical
   [manager-sweep.md](references/manager-sweep.md) checklist covering
-  overlap/velocity checks, live GitHub PR state reconciliation for idle
-  PR-mode workers, `ready_to_merge` drain and release-hold verification
+  overlap/velocity checks, live GitHub PR state reconciliation (including Merge
+  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery, failed
+  `merge_group` CI monitoring alongside default-branch `push` runs, and
+  fix-ownership deduplication across active `project_queue` items, non-empty
+  open PRs ignoring 0-file draft placeholders, and assigned open issues before
+  queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) for idle
+  PR-mode workers, `ready_to_merge` drain (batching multiple merge-ready PRs
+  into one structured `ask_user` merge card per sweep under default
+  `merge_policy=ask` and executing approved merges serially under the per-repo
+  single-writer merge lock or in order under GitHub Merge Queue) and
+  release-hold verification
   with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
   cleanup while keeping research/review/doc-analysis/planning/audit sessions
   open until the user asks, and flagging stale manual-only `queued` items
@@ -63,8 +79,12 @@ and local multi-session workspaces.
   allowing non-empty `issue_ref`/`request_token` fallback only for the same
   logical item while rejecting conflicting or terminal owners - to adopt
   `owner_session_id` instead of duplicating, stamp the Project-scoped `Q-ID` in
-  discoverable child metadata at creation, and persist `owner_session_id`
-  immediately after each spawn).
+  discoverable child metadata at creation, persist `owner_session_id`
+  immediately after each spawn, and when migrating or re-queuing unfinished work
+  from non-child/pre-Project sessions, reuse healthy live sessions in place via
+  `send_session_message` when safe or output a concise manual-archive checklist
+  of superseded legacy session names/links whenever a fresh coordinated worktree
+  is spawned).
 
 ## Use it
 
