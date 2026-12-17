@@ -158,8 +158,8 @@ when any trigger fires:
   a new script or workflow far larger than ~2x a comparable sibling without
   proportional requirements, uncalled CLI flag parsers, redundant builders, or
   repetitive copy-pasted test fixtures that dwarf concise equivalent coverage).
-- Automated review-fix rounds on the same PR exceed **2 rounds**, counted
-  directly from GitHub PR review and commit history (automated review
+- Completed automated review-fix rounds on the same PR reach **2 rounds**,
+  counted directly from GitHub PR review and commit history (automated review
   submissions followed by pushed fix commits on the PR) rather than local
   session memory so the cap survives restarts, compaction, and recovery turns,
   or new findings keep targeting defensive code added by earlier review fixes.
