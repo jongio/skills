@@ -30,7 +30,11 @@ and local multi-session workspaces.
   `notify_on_idle: "always"` event wakeups; opt-in 15-45m runs the canonical
   [manager-sweep.md](references/manager-sweep.md) checklist covering
   overlap/velocity checks, live GitHub PR state reconciliation (including Merge
-  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery) for idle
+  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery, failed
+  `merge_group` CI monitoring alongside default-branch `push` runs, and
+  fix-ownership deduplication across active `project_queue` items, non-empty
+  open PRs ignoring 0-file draft placeholders, and assigned open issues before
+  queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) for idle
   PR-mode workers, `ready_to_merge` drain and release-hold verification
   with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
   cleanup while keeping research/review/doc-analysis/planning/audit sessions
