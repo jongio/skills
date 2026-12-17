@@ -1,0 +1,146 @@
+{
+  "scenario": "clean-baseline-delta",
+  "isp": "ExampleFiber",
+  "baseline": {
+    "schemaVersion": 1,
+    "profile": "sample-home-lan",
+    "capturedAt": "2026-10-10T10:00:00.000Z",
+    "context": {
+      "os": "windows",
+      "powerSource": "ac",
+      "vpnActive": false,
+      "proxyActive": false,
+      "routerVendor": "unifi"
+    },
+    "wan": {
+      "downloadMbps": 380,
+      "uploadMbps": 355,
+      "gatewayPingIdleMs": 5.2,
+      "gatewayPingLoadedMs": 31.0,
+      "publicPingIdleMs": 14.0,
+      "publicPingLoadedMs": 98.0,
+      "jitterMs": 7.6,
+      "packetLossPct": 0.4,
+      "dnsRouterMs": 54.0,
+      "dnsPublicMs": 11.0,
+      "ipv6Enabled": false,
+      "ipv6RoutablePrefix": false
+    },
+    "wifi": {
+      "band": "5GHz",
+      "channel": 52,
+      "widthMhz": 80,
+      "phyRxMbps": 600,
+      "phyTxMbps": 480,
+      "rssiDbm": -65,
+      "congestionScore": 7.0
+    },
+    "infrastructure": {
+      "devicesTotal": 4,
+      "devicesOnline": 4,
+      "meshedAps": [
+        {
+          "label": "AP-OfficeMesh",
+          "parentLabel": "AP-HallWired",
+          "uplinkRssiDbm": -69,
+          "onDfs": true
+        }
+      ],
+      "legacyClientsConnected": 3,
+      "totalClientsConnected": 19
+    },
+    "findings": [
+      {
+        "id": "dfs-mesh-parent",
+        "severity": "High",
+        "category": "wifi",
+        "state": "open",
+        "evidenceState": "Verified",
+        "summary": "Mesh parent AP operates on DFS channel 52 with -69 dBm uplink."
+      },
+      {
+        "id": "slow-router-dns",
+        "severity": "Medium",
+        "category": "wan",
+        "state": "open",
+        "evidenceState": "Verified",
+        "summary": "Router DNS adds 43 ms over direct public resolver."
+      }
+    ]
+  },
+  "current": {
+    "schemaVersion": 1,
+    "profile": "sample-home-lan",
+    "capturedAt": "2026-10-10T11:15:00.000Z",
+    "context": {
+      "os": "windows",
+      "powerSource": "ac",
+      "vpnActive": false,
+      "proxyActive": false,
+      "routerVendor": "unifi"
+    },
+    "wan": {
+      "downloadMbps": 925,
+      "uploadMbps": 905,
+      "gatewayPingIdleMs": 1.6,
+      "gatewayPingLoadedMs": 5.4,
+      "publicPingIdleMs": 9.8,
+      "publicPingLoadedMs": 18.2,
+      "jitterMs": 1.1,
+      "packetLossPct": 0.0,
+      "dnsRouterMs": 11.4,
+      "dnsPublicMs": 10.6,
+      "ipv6Enabled": true,
+      "ipv6RoutablePrefix": false
+    },
+    "wifi": {
+      "band": "5GHz",
+      "channel": 149,
+      "widthMhz": 80,
+      "phyRxMbps": 1201,
+      "phyTxMbps": 1080,
+      "rssiDbm": -55,
+      "congestionScore": 1.0
+    },
+    "infrastructure": {
+      "devicesTotal": 4,
+      "devicesOnline": 4,
+      "meshedAps": [
+        {
+          "label": "AP-OfficeMesh",
+          "parentLabel": "AP-HallWired",
+          "uplinkRssiDbm": -57,
+          "onDfs": false
+        }
+      ],
+      "legacyClientsConnected": 3,
+      "totalClientsConnected": 19
+    },
+    "findings": [
+      {
+        "id": "dfs-mesh-parent",
+        "severity": "High",
+        "category": "wifi",
+        "state": "resolved",
+        "evidenceState": "Verified",
+        "summary": "Mesh parent moved to non-DFS channel 149 and uplink improved to -57 dBm."
+      },
+      {
+        "id": "slow-router-dns",
+        "severity": "Medium",
+        "category": "wan",
+        "state": "resolved",
+        "evidenceState": "Verified",
+        "summary": "Router DNS improved from 54.0 ms to 11.4 ms."
+      },
+      {
+        "id": "ipv6-no-routable-prefix",
+        "severity": "High",
+        "category": "wan",
+        "state": "open",
+        "evidenceState": "Verified",
+        "summary": "IPv6 enabled on WAN but ExampleFiber delegated no routable global prefix."
+      }
+    ]
+  }
+}

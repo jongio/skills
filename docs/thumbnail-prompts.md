@@ -528,3 +528,11 @@ SHA-256: 5b5b6fc3e08a62e776dcc2484bae9a680203d11887be7bd7b9219e371459097d
 - Source: `skills/queue/thumbnail.png`.
 - Catalog mapping: `images/thumb-queue.png`.
 - SHA-256: 7d6140526ca40be2d5d16947ef02e1169fd1db733f22766d3e2e2f7e8903861a
+
+## network-doctor (7d6140526ca4)
+
+- Provider: deterministic local placeholder (no network or billed request).
+- Recipe: create-skill's `encodeDeterministicPlaceholderPng()`.
+- Source: `skills/network-doctor/thumbnail.png`.
+- Catalog mapping: `images/thumb-network-doctor.png`.
+- SHA-256: 7d6140526ca40be2d5d16947ef02e1169fd1db733f22766d3e2e2f7e8903861a

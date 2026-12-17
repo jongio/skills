@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.8.17"
+      "version": "2.9.0"
     },
     {
       "name": "statuslines",
@@ -199,6 +199,12 @@
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
       "version": "1.2.3"
+    },
+    {
+      "name": "network-doctor",
+      "source": "./skills/network-doctor",
+      "description": "Diagnose local Wi-Fi, LAN, switch, router, and ISP issues with RF analysis, legacy IoT guardrails, and approval-gated optimization.",
+      "version": "1.0.0"
     }
   ]
 }

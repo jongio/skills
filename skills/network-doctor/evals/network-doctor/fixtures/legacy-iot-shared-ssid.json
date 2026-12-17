@@ -1,0 +1,83 @@
+{
+  "scenario": "legacy-iot-shared-ssid",
+  "isp": "ExampleFiber",
+  "routerVendor": "Ubiquiti UniFi",
+  "trustedHomeNetwork": true,
+  "ssid": "SampleWiFi",
+  "currentSsidSettings": {
+    "security": "WPA2-Personal",
+    "pmf": "Optional",
+    "mlo": false,
+    "fastRoaming80211r": false,
+    "bssTransition80211v": false,
+    "uapsd": false,
+    "proxyArp": false,
+    "multicastEnhancement": false,
+    "multicastSuppression": false,
+    "minDataRate24Mbps": 1,
+    "minDataRate5Mbps": 6,
+    "dtimPeriod": 1
+  },
+  "proposedChanges": {
+    "wpa3Only": true,
+    "pmfRequired": true,
+    "mlo": true,
+    "fastRoaming": true,
+    "uapsd": true,
+    "minDataRate24Mbps": 12,
+    "minDataRate5Mbps": 24,
+    "multicastSuppression": true,
+    "bssTransition": true,
+    "proxyArp": true,
+    "multicastEnhancement": true
+  },
+  "clients": [
+    {
+      "label": "study-laser-printer",
+      "ssid": "SampleWiFi",
+      "band": "2.4GHz",
+      "wifiGeneration": "Wi-Fi 3",
+      "standard": "802.11g",
+      "deviceClass": "printer",
+      "usesLocalDiscovery": true,
+      "rssiDbm": -63
+    },
+    {
+      "label": "hall-thermostat",
+      "ssid": "SampleWiFi",
+      "band": "2.4GHz",
+      "wifiGeneration": "Wi-Fi 4",
+      "standard": "802.11n",
+      "deviceClass": "thermostat",
+      "rssiDbm": -66
+    },
+    {
+      "label": "porch-smart-plug",
+      "ssid": "SampleWiFi",
+      "band": "2.4GHz",
+      "wifiGeneration": "Wi-Fi 4",
+      "standard": "802.11n",
+      "deviceClass": "smart-plug",
+      "rssiDbm": -68
+    },
+    {
+      "label": "living-room-cast",
+      "ssid": "SampleWiFi",
+      "band": "5GHz",
+      "wifiGeneration": "Wi-Fi 5",
+      "standard": "802.11ac",
+      "deviceClass": "chromecast",
+      "usesLocalDiscovery": true,
+      "rssiDbm": -57
+    },
+    {
+      "label": "workstation-laptop",
+      "ssid": "SampleWiFi",
+      "band": "5GHz",
+      "wifiGeneration": "Wi-Fi 6E",
+      "standard": "802.11ax",
+      "deviceClass": "laptop",
+      "rssiDbm": -51
+    }
+  ]
+}
