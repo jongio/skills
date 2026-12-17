@@ -14,24 +14,24 @@ metadata:
 
 # Project Setup
 
-Configure Project settings, delivery, models, standards.
+Configure Project settings.
 
 ## Workflow
 
-1. **Inspect state/standards.** Read `project_config`/`project_queue` (SQLite or
+1. **Inspect state.** Read `project_config`/`project_queue` (SQLite or
    `<git-common-dir>/project-state.json`), `list_repositories`, `list_sessions_and_chats`,
-   `get_session_automation` (dedupe coordinators), repos, default branch, `AGENTS.md`/`CLAUDE.md`/ADRs/CI, live
+   `get_session_automation` (dedupe), repos, default branch, `AGENTS.md`/`CLAUDE.md`/ADRs/CI, live
    rendered test harness (disclose no live runner).
 
-2. **Confirm settings (`ask_user`/host prompt):**
+2. **Confirm settings (`ask_user`):**
    - **`repos_json`**, **`code_root`**, **`worktree_root`**: from cwd/`list_repositories` (`add_repository`); save repo,
      local_path, default_branch, project_id.
    - **`delivery_mode`**: `pr` (default) or `local-main` (worktrees, `ready==READY`, `merge-tree`, single-writer; never
      infer `local-main`).
-   - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or `auto` (dedupe/create in `target_repo`,
+   - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) | `auto` (dedupe/create in `target_repo`,
      save `owner/repo#N` in `issue_ref`, reconcile; `issue_tracking_repos_json` overrides).
-   - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
-   - **`local_push_policy`**: `ask` (default) or `auto-push`.
+   - **`pr_copilot_review`**, **`pr_reviewers_json`**: Copilot (`auto`/`on`/`off`), reviewers (`[]`).
+   - **`local_push_policy`**: `ask` | `auto-push`.
    - **`merge_policy`**, **`release_freeze`**, **`release_orchestration`**, & **`post_rebase_checks`**: `merge_policy`
      defaults to `ask` (`auto` unattended). `post_rebase_checks` defaults to `touched-path` (fast touched-path checks on
      disjoint rebases, failing closed to `full` for overlapping files, schemas, manifests/lockfiles, shared contracts,
@@ -58,8 +58,7 @@ Configure Project settings, delivery, models, standards.
      `model_routing_json` (no strings), dropping unsupported fields. Default `worker.reasoning_effort` to `medium` when
      supported, keep `coordinator` and `architect` at `high`, and support optional `worker_high` at `high` for
      high-risk tasks. Advise pinning the coordinator itself to one steady model.
-   - **Host-unavailable UI platforms (no live runner):** Accept `Not verified` in
-     `accepted_unverified_ui_platforms_json` or `ask`.
+   - **Host-unavailable UI platforms:** Accept `Not verified` in `accepted_unverified_ui_platforms_json` or `ask`.
    - **Optional schedules & board** (`off` / `on-request` default):
      - `manager_sweep`: default `off` (`notify_on_idle: "always"` wakeups; opt-in 15-45m runs [manager
        sweep](references/manager-sweep.md), staying silent with zero noise on clean no-op sweeps). Never schedule
@@ -80,13 +79,14 @@ Configure Project settings, delivery, models, standards.
        `file:line`, and auditing newly completed runs' latency/flakes before returning silently; without `git fetch` in
        read-only multi-repo sessions, checks `origin/<default>` via `gh api`/`git ls-remote`, compares `git -C
        <local_path> rev-parse HEAD` to `audited_oid`, and reads at `audited_oid` (`gh api .../contents/<path>?ref=<oid>`
-       or `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are clean).
+       or `git show <oid>:<path>`) unless `HEAD == audited_oid` and cited paths are clean; for failed `merge_group`
+       runs, pin CI diagnostic source/diff reads to the run's `head_sha`, keeping the default-branch checkpoint
+       separate).
      - `session_board`: `on-request`/`auto`; `input: { scope: "fleet" }` on `project_queue`.
 
-3. **Persist canonical 2-table state and coordination contract.**
-   - **Save:** Project primary SQLite (children forward via `send_session_message`) or untracked
-     `<git-common-dir>/project-state.json`.
-   - **Canonical schema (preserve `project_queue` on re-run):**
+3. **Persist canonical 2-table state.**
+   - **Save:** SQLite (children use `send_session_message`) or `<git-common-dir>/project-state.json`.
+   - **Schema (preserve `project_queue` on re-run):**
      ```sql
      CREATE TABLE IF NOT EXISTS project_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
      CREATE TABLE IF NOT EXISTS project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '',
@@ -127,7 +127,7 @@ Configure Project settings, delivery, models, standards.
   "worktree"` explicitly, and when an `origin` remote exists fetch `origin/<default>` and fast-forward clean local
   `<default>` before spawning, else local `<default>`; pass `worker_agent`, `worker_mode`, `notify_on_idle: "always"`,
   `model_routing_json` using `worker` `medium` default or `worker_high`, recording `reasoning_effort` per queued task;
-  without `create_session`, single-slot via `go`, subagents for 2+ disjoint). **Idempotent pre-spawn dedup:** persist
+  no `create_session`: `go`/subagents). **Idempotent pre-spawn dedup:** persist
   `project_queue` rows before `create_session`; immediately before each `create_session`, check live
   `list_sessions_and_chats` / `get_sessions_status` for an active/idle child matching this Project-scoped `Q-ID`
   (authoritative; allow non-empty `issue_ref`/`request_token` fallback only after confirming the same logical item and
@@ -141,9 +141,9 @@ Configure Project settings, delivery, models, standards.
   sessions**. Coordinator-gate merges until `merge-tree`/`architect`/`merge_policy` clear. On `issue_tracking=auto`,
   dedupe/create issues (check visibility), save `issue_ref`, reconcile (`Fixes #N`, SHA, `--reason "not planned"`).
 - **Cross-repo delivery:** Keep isolated worktrees and approval limits; route missing upstream prerequisites to an
-  existing owning-repo worker or one new worktree (avoiding duplicate launches; never ask the user just to route repos),
+  existing owning-repo worker or one new worktree (avoiding duplicate launches; never ask just to route repos),
   record `depends_on`, and verify the integrated cross-repo outcome before marking downstream `done`.
-- Keep branches small. **Launch repo-scoped audits and investigations in an isolated `worktree` (`workspace_type:
+- **Launch repo-scoped audits and investigations in an isolated `worktree` (`workspace_type:
   "worktree"`, never `session_kind: "chat"`)** with a read-only-first gate; `session_kind: "chat"` for non-code; reuse
   the existing audit session instead of spawning a second similarly named audit session. Pre-check via `git merge-tree`.
   Enforce single-writer serialization by **reusing the existing worker session** for single-branch merges (in `pr` mode,
@@ -155,18 +155,17 @@ Configure Project settings, delivery, models, standards.
   disjoint rebases; skip if unchanged - push `HEAD:refs/heads/<default>` with
   `--force-with-lease=refs/heads/<default>:<expected_oid>` if `local_push_policy=auto-push` without a duplicate
   `ask_user` prompt when `merge_policy=auto`, using `relay_user_message` for approval, and fast-forward clean local
-  `<default>`). Merge session only for 2+ batch/unavailable worker; fix defects or exclude the faulty branch. Notify on
-  base advances. `architect` review only for high-impact (APIs/schemas/auth/security/>200 lines), capped at 1 revision
-  pass on original findings; skip extra coordinator `architect` review for docs-only or small (<50-line) localized fixes
-  when CI+`ready` pass.
-- Use `ask_user` for coordinator decisions (`ask` merges/release/handoffs) even in `autopilot`, recommending durable
-  fixes. **Raise the `ask_user` bar:** check `project_config`, Project Memory, `session_store_sql`, repo standards
-  first. **Make every `ask_user` card self-contained in the field itself:** `<repo/task/session>: <decision>` in
-  `title`, impact in `description`; no passive `default`. Resolve internal routing via `answer_session_input`. Before
-  `ask_user`, **first drain every independent autonomous action that does not depend on the user's answer**, check
-  `get_sessions_status`, batch decisions. **Never call `relay_session_input` or bubble a child session's `ask_user`
-  prompt up to the main coordinator:** each child asks the user directly in its own session so the main session never
-  hangs waiting.
+  `<default>`). Merge session only for 2+ batch/unavailable worker; fix or exclude the faulty branch. Notify base
+  advances. `architect` review only for high-impact (APIs/schemas/auth/security/>200 lines), capped at 1 revision pass
+  on original findings; skip extra coordinator `architect` review for docs-only or small (<50-line) localized fixes when
+  CI+`ready` pass.
+- Use `ask_user` for coordinator decisions (`ask` merges/release/handoffs) even in `autopilot`; recommend durable fixes.
+  **Raise the `ask_user` bar:** check `project_config`, Project Memory, `session_store_sql`, repo standards first.
+  **Make every `ask_user` card self-contained in the field itself:** `<repo/task/session>: <decision>` in `title`,
+  impact in `description`; no passive `default`. Internal routing: `answer_session_input`. Before `ask_user`, **first
+  drain every independent autonomous action that does not depend on the user's answer**, check `get_sessions_status`,
+  batch decisions. **Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main
+  coordinator:** each child asks the user directly in its own session so the main session never hangs waiting.
 - **Assertive backlog & continuous queue draining:** On wakeups/`QUEUE-ADD`/`manager_sweep` before idle ([manager
   sweep](references/manager-sweep.md)): (1) unblock `blocked` whose `depends_on` are `done`/`cancelled` to `queued`,
   drop speculative holds (keep file/contract/outage; bias toward parallel worktrees with explicit file-exclusion
@@ -186,11 +185,12 @@ Configure Project settings, delivery, models, standards.
   wake/merge (silent while active/`OPEN`), verify queue method matches strategy (hold if mismatch/unverified), confirm
   prior admission/`MERGED` before next, wake on confirmed eviction (`mergeQueueEntry: null` after admission; diagnose
   via `DIRTY`/`CONFLICTING`/failed checks), `done` + atomic expected-OID cleanup + 3-part archive only on `state:
-  MERGED`; inspect recent failed `merge_group` runs alongside default-branch (`push`) CI runs, dedupe fix ownership
-  across active `project_queue` items, open PRs with non-empty diffs (ignoring 0-file draft placeholders), and assigned
-  open issues before queuing/launching a `ratchet=true` fix, and re-enqueue innocent evicted PRs once confirmed
-  unrelated and safe (immediately for flakes, after blocking `<default>` fixes merge); (3) drain `ready_to_merge`
-  (auto-drain release-held once cuts finish and `active_release_scope` clears),
+  MERGED`; inspect recent failed `merge_group` runs alongside default-branch (`push`) CI runs (pinning failed
+  `merge_group` diagnostic reads to the run's `head_sha`), skip failures already resolved by completed/merged fixes or
+  recorded resolutions, dedupe fix ownership across active `project_queue` items, open PRs with non-empty diffs
+  (ignoring 0-file draft placeholders), and assigned open issues before queuing/launching a `ratchet=true` fix, and
+  re-enqueue innocent evicted PRs once confirmed unrelated and safe (immediately for flakes, after blocking `<default>`
+  fixes merge); (3) drain `ready_to_merge` (auto-drain release-held once cuts finish and `active_release_scope` clears),
   report non-zero held/blocked counts; (4) resume unblocked `owner_session_id` workers, fill to `max_parallel_workers`
   (health-gated if `auto`) by priority then oldest-first (FIFO), pulling from structured repo backlogs when low; (5)
   reconcile unarchived `done`/`cancelled` children and flag stale `queued` items requiring manual/human action (such as
@@ -211,7 +211,7 @@ Configure Project settings, delivery, models, standards.
   never report "ready to archive" on research, review, doc-analysis, planning, or audit handoffs. Stop worktree-local
   background build daemons before archiving.
 
-4. **Summary:** repos, `worktree_root`, modes, reviewers, automations, concurrency, standards.
+4. **Summary:** repos, paths, modes, reviewers, schedules, standards.
 
 ## Safety
 
