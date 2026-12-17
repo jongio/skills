@@ -582,3 +582,28 @@ test("idempotent pre-spawn dedup guard and owner_session_id persistence in SKILL
     );
   }
 });
+
+test("coordinator pr-mode merge-lock instructions forbid --delete-branch in SKILL.md and manager-sweep.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+
+  for (const [label, content] of [
+    ["SKILL.md", normalizedSkill],
+    ["manager-sweep.md", normalizedSweep],
+  ]) {
+    for (const phrase of [
+      "in `pr` mode, coordinator merge-lock messages must run `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>` without `--delete-branch`",
+      "leaving guarded post-merge remote ref cleanup to `pr` stage 7 and worktree cleanup to `archive_session`",
+    ]) {
+      assert.ok(
+        content.includes(phrase),
+        `${label} missing pr-mode merge-lock --delete-branch guard: ${phrase}`,
+      );
+    }
+    assert.doesNotMatch(
+      content,
+      /gh pr merge [^\n`]*--delete-branch/,
+      `${label} must not show gh pr merge with --delete-branch`,
+    );
+  }
+});
