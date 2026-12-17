@@ -21,6 +21,8 @@ test("skill includes workflow, safety, and exit criteria", () => {
 
 test("release-doctor checks unreleased commits, semver classification, cross-manifest version parity, and green HEAD CI", () => {
   assert.doesNotMatch(skill, /jongio/i, "SKILL.md must not hardcode personal account names");
+  assert.doesNotMatch(skill, /[\u2013\u2014]/, "SKILL.md must use ASCII punctuation");
+  assert.doesNotMatch(skill, /C:\\Users\\|\/Users\//i, "SKILL.md must not leak personal workstation paths");
   assert.match(skill, /releases\/latest/);
   assert.match(skill, /compare\/\{latestTag\}\.\.\.\{defaultBranch\}/);
   assert.match(skill, /package\.json/);
@@ -30,4 +32,23 @@ test("release-doctor checks unreleased commits, semver classification, cross-man
   assert.match(skill, /check-runs/);
   assert.match(skill, /\.github\/maintain\.json/);
   assert.match(skill, /Audit release and publish scripts for pinned HTTPS endpoints, disabled credentialed redirects, and stdin\/env secret handling/);
+});
+
+test("release-doctor audits release runbooks and skills for concrete non-secret command templates", () => {
+  assert.match(skill, /Concrete non-secret release command templates/i);
+  assert.match(skill, /release runbooks.*release skills/i);
+  assert.match(skill, /signing, packaging, and upload steps/i);
+  assert.match(skill, /environment variables or placeholder paths/i);
+  assert.match(skill, /prose-only instructions/i);
+});
+
+test("release-doctor verifies post-signing artifact checks target the final signed/packaged artifact", () => {
+  assert.match(skill, /Post-signing artifact verification/i);
+  assert.match(skill, /SDK\/target versions/);
+  assert.match(skill, /symbol stripping/);
+  assert.match(skill, /binary size/);
+  assert.match(skill, /code signature/);
+  assert.match(skill, /entitlements/);
+  assert.match(skill, /final signed\/packaged artifact/i);
+  assert.match(skill, /unsigned intermediate build output/i);
 });

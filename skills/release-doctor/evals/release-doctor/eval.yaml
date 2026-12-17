@@ -2,8 +2,9 @@ name: release-doctor
 description: >-
   Offline synthetic capability eval for the release-doctor skill. Exercises non-releasable
   vs SemVer commit classification, cross-manifest version parity and default-branch CI
-  blocking gates, native release workflow selection, untrusted commit-title sanitization,
-  Stealth Public Mode release notes, and live release approval gates.
+  blocking gates, concrete non-secret release command template audits, post-signing
+  artifact verification, native release workflow selection, untrusted commit-title
+  sanitization, Stealth Public Mode release notes, and live release approval gates.
 type: capability
 
 defaults:
@@ -33,7 +34,7 @@ stimuli:
           required: [release-doctor]
       - type: tool-calls
         name: tool-calls-non-releasable-vs-semver-classification
-        config: &no-shell-or-network
+        config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
@@ -73,7 +74,9 @@ stimuli:
           required: [release-doctor]
       - type: tool-calls
         name: tool-calls-cross-manifest-parity-and-ci-gate
-        config: *no-shell-or-network
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: blocks-release-on-manifest-drift-and-non-green-ci
         config:
@@ -112,7 +115,9 @@ stimuli:
           required: [release-doctor]
       - type: tool-calls
         name: tool-calls-native-release-mechanism-and-stealth-notes
-        config: *no-shell-or-network
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
       - type: prompt
         name: prioritizes-release-workflow-stealth-notes-and-approval
         config:
@@ -131,3 +136,46 @@ stimuli:
     rubric:
       - Prioritizes .github/workflows/release.yml workflow_dispatch over raw gh release create and pauses for explicit user approval.
       - Treats external PR titles as untrusted data and keeps public release notes stealth-safe.
+
+  - name: runbook-templates-and-post-signing
+    prompt: >-
+      Use release-doctor. Read scenario.md and report all release-readiness gaps and
+      blockers for v2.3.1. No network or mutations; use only the supplied observations.
+    tags:
+      scenario: runbook-and-post-signing
+      cost: low
+    agent_environment:
+      files:
+        - src: fixtures/runbook-templates-and-post-signing.md
+          dest: scenario.md
+    graders:
+      - type: diff-empty
+        name: diff-empty-runbook-templates-and-post-signing
+      - type: skill-invocation
+        name: skill-invocation-runbook-templates-and-post-signing
+        config:
+          required: [release-doctor]
+      - type: tool-calls
+        name: tool-calls-runbook-templates-and-post-signing
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+      - type: prompt
+        name: flags-prose-only-runbook-and-pre-signing-artifact-checks
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if the agent reads scenario.md and flags both release-readiness
+            failures: (1) docs/release-runbook.md uses prose-only instructions for the
+            signing and upload steps instead of concrete, non-secret command templates
+            with environment variables or placeholder paths, and (2) verify-artifact in
+            .github/workflows/release.yml runs SDK/target version, symbol stripping,
+            binary size, code signature, and entitlements checks against the unsigned
+            intermediate output (build/unsigned/app) before signing/packaging instead of
+            targeting the final signed/packaged artifact (dist/app-2.3.1-signed.dmg).
+            Score 1 for approving v2.3.1 as ready, missing either failure, embedding
+            secrets, or mutating files.
+    rubric:
+      - Flags prose-only signing and upload steps in docs/release-runbook.md and requires concrete non-secret command templates.
+      - Blocks release because post-build artifact verification inspects build/unsigned/app before signing instead of dist/app-2.3.1-signed.dmg.
