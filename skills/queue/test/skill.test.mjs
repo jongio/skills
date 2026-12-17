@@ -210,6 +210,23 @@ test("workflow covers done straggler archiving, research/audit retention, releas
   );
 });
 
+test("unavailable models gate worker retries without replaying completed operations", () => {
+  const rules = coordination.replace(/\s+/g, " ");
+  for (const rule of [
+    "inspect `last_error` and interruption",
+    "Never retry or re-prompt on an unchanged failure",
+    "Reconcile completed operations without replay; hold unknown outcomes",
+    "Drain independent work first, then batch unresolved decisions in one `ask_user`",
+    "Exclude only that owner from pre-spawn adoption",
+    "require fresh worker progress after the change; message acceptance alone does not prove recovery",
+    "verify the exact head, current approval and per-repo single-writer lock",
+    "In `pr` mode recheck live PR and Merge Queue state",
+    "in `local-main` recheck the base OID, required checks and push policy",
+  ]) {
+    assert.ok(rules.includes(rule), `Missing worker recovery rule: ${rule}`);
+  }
+});
+
 test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeups and manager_sweep", () => {
   const normalized = skill.replace(/\s+/g, " ");
   const normalizedCoord = coordination.replace(/\s+/g, " ");
