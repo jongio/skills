@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const read = async (path) => (await readFile(new URL(path, root), "utf8")).replace(/\r\n/g, "\n");
@@ -101,5 +103,36 @@ test("create-skill resolves patched transitive packages without obsolete overrid
     assert.equal(lock.packages["node_modules/@azure/msal-node"].version, "7.2.4", dir);
     assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", dir);
     assert.equal(lock.packages["node_modules/tar"], undefined, `${dir}: unused skills/tar removed`);
+  }
+});
+
+test("all tracked package-lock.json resolved URLs use the public npm registry", async () => {
+  const lockfiles = execFileSync("git", ["ls-files", "-z", "*package-lock.json"], {
+    cwd: fileURLToPath(root),
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter(Boolean);
+
+  assert.ok(lockfiles.length > 0, "expected tracked package-lock.json files");
+  assert.ok(
+    lockfiles.some((file) => file.startsWith("skills/create-skills-repo/templates/")),
+    "expected create-skills-repo template lockfiles to be checked",
+  );
+
+  for (const file of lockfiles) {
+    const lock = await json(file);
+    for (const [pkgPath, entry] of Object.entries(lock.packages ?? {})) {
+      if (!entry || entry.link === true || entry.resolved === undefined) continue;
+      assert.equal(
+        typeof entry.resolved,
+        "string",
+        `${file}: ${pkgPath} resolved must be a string`,
+      );
+      assert.ok(
+        entry.resolved.startsWith("https://registry.npmjs.org/"),
+        `${file}: ${pkgPath} resolved URL must start with https://registry.npmjs.org/`,
+      );
+    }
   }
 });
