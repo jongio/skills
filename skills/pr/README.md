@@ -98,13 +98,16 @@ pending" (use `git-tidy` for worktree cleanup), not successful deletion.
 ## PR and issue descriptions
 
 When publishing a PR or creating an issue, `pr` preserves any target repository
-`.github/PULL_REQUEST_TEMPLATE*` or `.github/ISSUE_TEMPLATE*` first. When no
-template exists, it uses the reviewer-first default structures in
+`.github/PULL_REQUEST_TEMPLATE*` or `.github/ISSUE_TEMPLATE*` first (matching
+YAML form `### <Label>` headings and `title:` prefix). Explain the motivation,
+include verified context, and show what users do differently. Label proposals. When
+no template exists, `pr` uses the reviewer-first default structures in
 [PR and issue descriptions](references/pr-and-issue-descriptions.md) (`Summary`,
 `Why & User Impact`, `Changes`, `Verification`, optional `Reviewer Notes`,
 `Related Issues` for PRs; Bug or Feature/Task headings with `Acceptance Criteria`
-for issues) and supports opt-in `gh-post.mjs validate --verify-sections <pr|issue>`
-verification.
+for issues). Use `gh-post.mjs validate --title '<title>' --body-file <path>`
+to check Markdown and titles (72 characters maximum, no en or em dashes).
+Add `--verify-sections <pr|issue>` for default headings.
 
 ## Related issues after merge
 

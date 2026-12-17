@@ -787,6 +787,12 @@ export function validateTitle(title, options = {}) {
   if (/[\r\n]/.test(title)) {
     errors.push({ code: "multiline_title", message: "Title must be a single line." });
   }
+  if ([...title].length > 72) {
+    errors.push({ code: "title_too_long", message: "Keep the title to 72 characters or fewer." });
+  }
+  if (/[\u2013\u2014]/.test(title)) {
+    errors.push({ code: "unicode_dash", message: 'Use ASCII "-" instead of an en or em dash in the title.' });
+  }
   const bodyCheck = validateMarkdownBody(title, options);
   for (const err of bodyCheck.errors) {
     if (err.code !== "empty_body") errors.push(err);
@@ -874,6 +880,7 @@ export function parseGhPostArgs(argv, cwd = process.cwd()) {
       i += 1;
     } else if (token === "--title") {
       args.title = nextValue(i, token);
+      if (!args.title.trim()) throw new Error("Missing value for --title.");
       i += 1;
     } else if (token === "--body-file") {
       args.bodyFile = resolve(cwd, nextValue(i, token));
@@ -1265,6 +1272,7 @@ function usageText() {
     "  --host <hostname>          GitHub host (defaults to GH_HOST, matching git origin host, or github.com).",
     "  --repo, -R <owner/repo>    GitHub repository (defaults to git origin).",
     "  --dry-run                  Validate without calling GitHub.",
+    "  --title <text>             Check a title with the body (<= 72 characters, ASCII dashes); pr-body also sets it.",
     "  --allow-escaped-backticks  Allow literal \\` outside fenced code blocks (control chars still blocked).",
     "  --verify-sections <kind>   Verify required default PR or issue sections are present and filled (pr or issue).",
   ].join("\n");
