@@ -94,7 +94,10 @@ export function computeReviewLoopGuards({
   const hasHumanOrBlockingFeedback =
     reviewDecision === "CHANGES_REQUESTED" ||
     hasActiveHumanChangesRequested ||
-    (unresolvedThreads || []).some((t) => !isAutomatedReviewerLogin(t?.comments?.[0], knownBots)) ||
+    (unresolvedThreads || []).some((t) => {
+      const comments = Array.isArray(t?.comments) ? t.comments : [];
+      return comments.length === 0 || comments.some((c) => !isAutomatedReviewerLogin(c, knownBots));
+    }) ||
     (bodyFindings || []).some(
       (f) => !isAutomatedReviewerLogin(f?.author, knownBots) || f?.state === "CHANGES_REQUESTED"
     );

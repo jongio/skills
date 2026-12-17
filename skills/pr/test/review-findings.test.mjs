@@ -486,6 +486,26 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
   assert.equal(approvedGuards.reviewSnowballCapReached, false);
   assert.equal(approvedGuards.pauseBotFixLoopRecommended, true);
 
+  // Human reply on a bot-created thread keeps pauseBotFixLoopRecommended false
+  const withHumanReplyOnBotThread = computeReviewLoopGuards({
+    headOid: "head-2",
+    reviews: [
+      review(101, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-2" } }),
+    ],
+    unresolvedThreads: [
+      {
+        threadId: "t-bot-human-reply",
+        comments: [
+          { author: "copilot-pull-request-reviewer", authorTypename: "Bot", body: "Nit" },
+          { author: "alice", authorTypename: "User", body: "Please address this before merging" },
+        ],
+      },
+    ],
+    bodyFindings: [],
+  });
+  assert.equal(withHumanReplyOnBotThread.humanApproved, true);
+  assert.equal(withHumanReplyOnBotThread.pauseBotFixLoopRecommended, false);
+
   // Active human CHANGES_REQUESTED overrides prior approval for that reviewer and blocks pausing even when reviewDecision is null
   const withHumanChangesRequested = computeReviewLoopGuards({
     headOid: "head-2",
