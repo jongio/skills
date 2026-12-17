@@ -403,3 +403,40 @@ test("workflow reuses healthy legacy/pre-Project sessions or emits manual-archiv
     );
   }
 });
+
+test("workflow batches multiple ready_to_merge PRs into one ask_user merge card under default merge_policy=ask", async () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  const normalizedCoord = coordination.replace(/\s+/g, " ");
+  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "under default `merge_policy=ask`, batch multiple green, reviewed/approved, merge-ready PRs in the same sweep or completion wakeup into one structured `ask_user` merge card per sweep - multi-select or approve-all with `Q-ID`, PR link, CI/review status, and merge order",
+    "execute approved merges serially under the per-repo single-writer merge lock or enqueue in order under GitHub Merge Queue with exact-head pinning and re-verify/rebase when `<default>` advances",
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing batched ready-PR merge contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Batched ready-PR merge approval (`merge_policy=ask`):",
+    "Keep `merge_policy=ask` as the default",
+    "When multiple `ready_to_merge` PRs are green, reviewed/approved (per current-head expected review and feedback disposition rules), and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time (multi-select or approve-all with a concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge order)",
+    "After user confirmation, execute approved merges serially under the per-repo single-writer merge lock (or enqueue them in order when GitHub Merge Queue serializes merges), preserving exact-head pinning (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent branches when `<default>` (`main`) advances",
+  ]) {
+    assert.ok(
+      normalizedCoord.includes(phrase),
+      `coordination.md missing batched ready-PR merge contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    readme.includes(
+      "batched ready-PR merge approval (one structured `ask_user` merge card per sweep under default `merge_policy=ask` with serial single-writer execution or ordered Merge Queue admission)",
+    ),
+    "README.md missing batched ready-PR merge approval note",
+  );
+});

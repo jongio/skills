@@ -39,6 +39,18 @@ and child archiving.
   `headRefOid`. Only when all clear, `isDraft` is `false`, and no active
   release-hold blocks it, advance to the merge gate (`ask_user` under
   `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`).
+- **Batched ready-PR merge approval (`merge_policy=ask`):** Keep
+  `merge_policy=ask` as the default. When multiple `ready_to_merge` PRs are
+  green, reviewed/approved (per current-head expected review and feedback
+  disposition rules), and merge-ready in the same sweep or completion wakeup,
+  batch them into one structured `ask_user` merge card per sweep instead of
+  prompting one PR at a time (multi-select or approve-all with a concise per-PR
+  summary showing `Q-ID`, PR link, CI/review status, and merge order). After
+  user confirmation, execute approved merges serially under the per-repo
+  single-writer merge lock (or enqueue them in order when GitHub Merge Queue
+  serializes merges), preserving exact-head pinning
+  (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent
+  branches when `<default>` (`main`) advances.
 - **`pr`-mode merge-lock rule:** In `pr` mode, coordinator merge-lock messages
   must run
   `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>`

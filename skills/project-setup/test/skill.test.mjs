@@ -745,3 +745,39 @@ test("legacy/pre-Project session reuse or manual-archive checklist in SKILL.md, 
     );
   }
 });
+
+test("batched ready-PR merge approval under default merge_policy=ask in SKILL.md, manager-sweep.md, and README.md", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "`merge_policy` defaults to `ask` (`auto` unattended)",
+    "under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green, reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time",
+    "execute approved merges serially under the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and re-verify/rebase when `<default>` advances",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing batched ready-PR merge contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Batched ready-PR merge approval (`merge_policy=ask`):",
+    "Keep `merge_policy=ask` as the default",
+    "When multiple `ready_to_merge` PRs are green, reviewed/approved (per the current-head expected review and feedback disposition rules above), and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time (multi-select or approve-all with a concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge order)",
+    "After user confirmation, execute approved merges serially under the per-repo single-writer merge lock (or enqueue them in order when GitHub Merge Queue serializes merges), preserving exact-head pinning (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent branches when `<default>` (`main`) advances",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing batched ready-PR merge contract: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes(
+      "batching multiple merge-ready PRs into one structured `ask_user` merge card per sweep under default `merge_policy=ask` and executing approved merges serially under the per-repo single-writer merge lock or in order under GitHub Merge Queue",
+    ),
+    "README.md missing batched ready-PR merge approval note",
+  );
+});

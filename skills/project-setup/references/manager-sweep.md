@@ -85,6 +85,18 @@ clean no-op sweeps when all four checks find nothing actionable.
     is `false`, and no active release-hold linkage blocks it, advance to the
     merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer
     merge lock under `merge_policy=auto`).
+  - **Batched ready-PR merge approval (`merge_policy=ask`):** Keep
+    `merge_policy=ask` as the default. When multiple `ready_to_merge` PRs are
+    green, reviewed/approved (per the current-head expected review and feedback
+    disposition rules above), and merge-ready in the same sweep or completion
+    wakeup, batch them into one structured `ask_user` merge card per sweep
+    instead of prompting one PR at a time (multi-select or approve-all with a
+    concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge
+    order). After user confirmation, execute approved merges serially under the
+    per-repo single-writer merge lock (or enqueue them in order when GitHub
+    Merge Queue serializes merges), preserving exact-head pinning
+    (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing
+    subsequent branches when `<default>` (`main`) advances.
   - When `state` is `MERGED` or `CLOSED`, check `git status` and compare local
     `HEAD` against the PR's `headRefOid` before marking the row terminal: only
     when `git status` is clean and `HEAD` matches `headRefOid` (zero unpushed
