@@ -42,7 +42,7 @@ function parseFrontmatterScalar(rawValue, label) {
     );
     return match[0].slice(1, -1).replaceAll("''", "'").trim();
   }
-  return value.replace(/\s+#.*$/, "").trim();
+  return value.replace(/(?:^|\s+)#.*$/, "").trim();
 }
 
 function assertValidSkillFrontmatter(source, skillName) {
@@ -79,7 +79,7 @@ function assertValidSkillFrontmatter(source, skillName) {
       /^(?:"([^"]+)"|'([^']+)'|([^\s:#][^:#]*?))\s*:(?:\s(.*)|$)/,
     );
     assert.ok(keyMatch, `${label} has malformed YAML frontmatter line: ${line}`);
-    const key = (keyMatch[1] ?? keyMatch[2] ?? keyMatch[3]).trim();
+    const key = keyMatch[1] ?? keyMatch[2] ?? keyMatch[3].trim();
     assert.equal(
       entries.has(key),
       false,
@@ -118,7 +118,8 @@ function assertValidSkillFrontmatter(source, skillName) {
   const descriptionEntry = entries.get("description");
   const descriptionHeader = descriptionEntry.rawValue
     .trim()
-    .replace(/\s+#.*$/, "");
+    .replace(/(?:^|\s+)#.*$/, "")
+    .trim();
   let description;
   if (/^[>|](?:[+-][1-9]?|[1-9][+-]?)?$/.test(descriptionHeader)) {
     description = descriptionEntry.continuations
@@ -131,8 +132,17 @@ function assertValidSkillFrontmatter(source, skillName) {
       .filter((line) => line && !line.startsWith("#"))
       .join(" ");
   } else {
+    const descriptionSource =
+      descriptionEntry.continuations.length > 0
+        ? [
+            descriptionEntry.rawValue.trim(),
+            ...descriptionEntry.continuations.map((line) => line.trim()),
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : descriptionEntry.rawValue;
     description = parseFrontmatterScalar(
-      descriptionEntry.rawValue,
+      descriptionSource,
       `${label} description`,
     );
   }

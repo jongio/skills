@@ -138,7 +138,7 @@ const parseFrontmatterScalar = (rawValue, label) => {
     );
     return match[0].slice(1, -1).replaceAll("''", "'").trim();
   }
-  return value.replace(/\s+#.*$/, "").trim();
+  return value.replace(/(?:^|\s+)#.*$/, "").trim();
 };
 
 const assertValidSkillFrontmatter = (source, skillName) => {
@@ -175,7 +175,7 @@ const assertValidSkillFrontmatter = (source, skillName) => {
       /^(?:"([^"]+)"|'([^']+)'|([^\s:#][^:#]*?))\s*:(?:\s(.*)|$)/,
     );
     assert.ok(keyMatch, `${label} has malformed YAML frontmatter line: ${line}`);
-    const key = (keyMatch[1] ?? keyMatch[2] ?? keyMatch[3]).trim();
+    const key = keyMatch[1] ?? keyMatch[2] ?? keyMatch[3].trim();
     assert.equal(
       entries.has(key),
       false,
@@ -214,7 +214,8 @@ const assertValidSkillFrontmatter = (source, skillName) => {
   const descriptionEntry = entries.get("description");
   const descriptionHeader = descriptionEntry.rawValue
     .trim()
-    .replace(/\s+#.*$/, "");
+    .replace(/(?:^|\s+)#.*$/, "")
+    .trim();
   let description;
   if (/^[>|](?:[+-][1-9]?|[1-9][+-]?)?$/.test(descriptionHeader)) {
     description = descriptionEntry.continuations
@@ -227,8 +228,17 @@ const assertValidSkillFrontmatter = (source, skillName) => {
       .filter((line) => line && !line.startsWith("#"))
       .join(" ");
   } else {
+    const descriptionSource =
+      descriptionEntry.continuations.length > 0
+        ? [
+            descriptionEntry.rawValue.trim(),
+            ...descriptionEntry.continuations.map((line) => line.trim()),
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : descriptionEntry.rawValue;
     description = parseFrontmatterScalar(
-      descriptionEntry.rawValue,
+      descriptionSource,
       `${label} description`,
     );
   }
@@ -538,11 +548,35 @@ test("every SKILL.md uses only Agent Skills v1 top-level frontmatter keys", asyn
     ),
   );
 
+  assert.doesNotThrow(() =>
+    assertValidSkillFrontmatter(
+      [
+        "---",
+        "name: sample-skill",
+        'description: "Use when reviewing',
+        '  a pull request."',
+        "---",
+        "",
+      ].join("\n"),
+      "sample-skill",
+    ),
+  );
+
   for (const [label, invalidSource, pattern] of [
     [
       "argument-hint",
       "---\nname: sample-skill\ndescription: Valid.\nargument-hint: <target>\n---\n",
       /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,
+    ],
+    [
+      "quoted key with trailing space",
+      '---\nname: sample-skill\ndescription: Valid.\n"license ": MIT\n---\n',
+      /non-spec Agent Skills v1 top-level frontmatter keys: license /,
+    ],
+    [
+      "comment-only description",
+      "---\nname: sample-skill\ndescription: # TODO\n---\n",
+      /frontmatter description must not be empty/,
     ],
     [
       "user-invocable",
