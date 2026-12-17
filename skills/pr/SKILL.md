@@ -150,7 +150,12 @@ support never blocks delivery.
    and 60s update rules above, without claiming completion or relaxing any merge
    gate; resume `pr-watch-daemon.mjs watch` immediately if the user asks to
    recheck, or when approval arrives, new feedback/CI failure appears, or a new
-   `headRefOid` is pushed.
+   `headRefOid` is pushed. When coordinator-managed and reaching that same
+   approval-only blocker state, send one concise once-per-`headRefOid`
+   approval-blocker notice to the coordinator via `send_session_message`
+   (`purpose: "needs_input"`) naming the PR, short head SHA, CI/Copilot status,
+   and exact pending reviewer(s) or maintainer gate so the coordinator can
+   surface its batched card even when `manager_sweep=off`.
    After every `FEEDBACK_ACTION_NEEDED`
    disposition (including comment-only or thread-resolution rounds), relaunch
    `pr-watch-daemon.mjs watch` until all checks pass and every requested
