@@ -15,8 +15,17 @@ and local multi-session workspaces.
   independent **`issue_tracking`** (`off` default or `auto` to deduplicate,
   create, link, and reconcile GitHub issues in each item's `target_repo`).
 - Prompts explicitly for structured `model_routing_json` entries: chosen
-  `model`, supported `reasoning_effort` levels from the live spawn schema, and
-  context window (`context_tier`: `default` vs. `long_context`, when supported).
+  `model`, supported `reasoning_effort` levels from the live spawn schema
+  (defaulting `worker.reasoning_effort` to `medium` when supported while
+  keeping `coordinator` and `architect` at `high`, plus optional `worker_high`
+  at `high` for escalated high-risk tasks), and context window
+  (`context_tier`: `default` vs. `long_context`, when supported).
+- Defaults `post_rebase_checks` to `touched-path` (failing closed to `full` on
+  overlapping files, schemas, manifests/lockfiles, shared contracts, or
+  unverified disjointness), gates `max_parallel_workers: auto` on host
+  CPU/RAM/disk plus WSL `/tmp` free space and VM memory headroom when
+  applicable, and tracks `reasoning_effort` and `resource_locks` on
+  `project_queue`.
 - Optionally wires a timed coordinator sweep (default `off`, relying on
   `notify_on_idle: "always"` event wakeups; opt-in 15-45m runs the canonical
   [manager-sweep.md](references/manager-sweep.md) checklist covering

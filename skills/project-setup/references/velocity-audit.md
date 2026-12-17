@@ -38,15 +38,16 @@ tuning choices via a self-contained `ask_user` card (`<repo/project>: <tuning
 decision>` in `title`, observed evidence and impact in `description`, options
 and durable recommendation in `message`):
 
-- **Tier `reasoning_effort` by workload:** Lower default routine worker
-  `reasoning_effort` (for example `high` -> `medium`) while keeping `high` for
-  complex or architecture work (`model_routing_json.architect` or explicit
-  task-tier overrides).
+- **Tier `reasoning_effort` by workload:** Default routine worker
+  `reasoning_effort` to `medium` when supported while keeping `high` for
+  `coordinator`, `architect`, and optional `worker_high` risk-based
+  escalations; record `project_queue.reasoning_effort` per task for clean
+  before/after cohort audits.
 - **Right-size `context_tier`:** Switch between `default` and `long_context`
   when compaction frequency or long-context latency hurts throughput.
-- **Tune `post_rebase_checks`:** Switch from `full` (default) to
-  `touched-path` for non-overlapping rebases, keeping full runs whenever shared
-  contracts, manifests, or overlapping files moved on `<default>`.
+- **Tune `post_rebase_checks`:** Use `touched-path` (default) over `full` for
+  non-overlapping rebases, keeping full runs whenever shared contracts,
+  manifests, or overlapping files moved on `<default>`.
 - **Unstick queue and spin bottlenecks:** Split or re-scope spinning tasks,
   tighten `predicted_surfaces` to concrete files, clear speculative holds, or
   replace tight polling loops with event-driven wakeups.

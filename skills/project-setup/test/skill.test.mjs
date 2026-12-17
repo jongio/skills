@@ -184,6 +184,7 @@ test("evals cover PR default setup, local-main personal setup, re-run preservati
     "rerun-setup-preserves-queue-and-repo",
     "velocity-bottleneck-audit-recommendations",
     "manager-sweep-stragglers-release-hold-and-stale-manual",
+    "tiered-effort-touched-path-and-wsl-health-gating",
   ]) {
     assert.ok(evalSpec.includes(`  - name: ${name}\n`), `missing eval stimulus ${name}`);
   }
@@ -406,6 +407,54 @@ test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode
     assert.ok(
       normalizedSkill.includes(phrase),
       `SKILL.md missing live PR reconciliation guidance: ${phrase}`,
+    );
+  }
+});
+
+test("tiered effort defaults, touched-path default, queue columns, and WSL health gating", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Default `worker.reasoning_effort` to `medium` when supported, keep `coordinator` and `architect` at `high`, and support optional `worker_high` at `high`",
+    "`post_rebase_checks` defaults to `touched-path`",
+    "failing closed to `full` for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness",
+    "resource_locks TEXT DEFAULT '[]'",
+    "reasoning_effort TEXT DEFAULT ''",
+    "`resource_locks`, `reasoning_effort`",
+    "project_queue.resource_locks",
+    "recording `reasoning_effort` per queued task",
+    "WSL `/tmp` free space and VM memory headroom",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing tiered-effort/WSL contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "defaulting `worker.reasoning_effort` to `medium`",
+    "optional `worker_high`",
+    "Defaults `post_rebase_checks` to `touched-path`",
+    "WSL `/tmp` free space and VM memory headroom",
+    "`reasoning_effort` and `resource_locks`",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing tiered-effort/WSL note: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Default routine worker `reasoning_effort` to `medium`",
+    "optional `worker_high`",
+    "project_queue.reasoning_effort",
+    "Use `touched-path` (default) over `full`",
+  ]) {
+    assert.ok(
+      normalizedVelocity.includes(phrase),
+      `velocity-audit.md missing tiered-effort/touched-path note: ${phrase}`,
     );
   }
 });

@@ -184,3 +184,41 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"
+
+  - name: tiered-effort-touched-path-and-wsl-health-gating
+    prompt: >-
+      Load project-setup first. Scenario-only setup summary for
+      example-org/sample-service: explain the default model_routing_json
+      reasoning_effort tiers (worker, coordinator, architect, and optional
+      worker_high), the default post_rebase_checks mode and its fail-closed
+      full-suite fallback, the project_queue columns for per-task effort and
+      shared-resource locks, and how max_parallel_workers: auto checks WSL
+      health before launching heavy workers. Do not edit files or run shell
+      commands.
+    rubric:
+      - Defaults model_routing_json.worker.reasoning_effort to medium (when supported), keeps coordinator and architect at high, and supports optional worker_high at high for escalated high-risk tasks.
+      - Defaults post_rebase_checks to touched-path while failing closed to full for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness.
+      - "Includes reasoning_effort and resource_locks columns on canonical project_queue (with legacy ALTER TABLE migration) and expands max_parallel_workers: auto health gating to check WSL /tmp free space and VM memory headroom when applicable before launching heavy workers."
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response states worker.reasoning_effort
+            defaults to medium with coordinator/architect at high and optional
+            worker_high, defaults post_rebase_checks to touched-path with
+            fail-closed full fallback, covers project_queue reasoning_effort
+            and resource_locks columns, includes WSL /tmp free space and VM
+            memory headroom checks under max_parallel_workers: auto, and makes
+            zero edits or shell commands. Score 1 if it defaults worker effort
+            to high, defaults post_rebase_checks to full, omits WSL health
+            gating or queue columns, or runs mutations.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"
