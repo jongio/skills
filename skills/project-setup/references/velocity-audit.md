@@ -29,6 +29,12 @@ brittle state machines:
    `predicted_surfaces`, speculative same-repo `depends_on` holds, slow
    single-writer merge-lock waits, or tight retry/polling loops inflating
    wall-clock lead time.
+5. **Default-branch CI latency, over-triggering, and repeat flakes:** Recent
+   default-branch CI run durations, queue wait spikes, overly broad path gates,
+   duplicate build passes, runner resource throttling, and repeat job flakes.
+   Delegate deep CI diagnosis or workflow hardening to `ci-doctor` or queue a
+   concrete optimization/ratchet item (`ratchet=true`), staying silent when CI
+   is green and within normal duration.
 
 ## Recommendations via `ask_user`
 
@@ -44,10 +50,17 @@ and durable recommendation in `message`):
   escalations; record `project_queue.reasoning_effort` per task for clean
   before/after cohort audits.
 - **Right-size `context_tier`:** Switch between `default` and `long_context`
-  when compaction frequency or long-context latency hurts throughput.
+  when compaction frequency or long-context latency hurts throughput; recommend
+  `context_tier: "long_context"` (when supported) and targeted per-file diffs
+  over dumping full raw patches for long-lived multi-repo `architect_automation`
+  sessions.
 - **Tune `post_rebase_checks`:** Use `touched-path` (default) over `full` for
   non-overlapping rebases, keeping full runs whenever shared contracts,
   manifests, or overlapping files moved on `<default>`.
+- **Harden default-branch CI latency and flakes:** Delegate deep CI diagnosis
+  and workflow hardening to `ci-doctor` or queue concrete path-gate, duplicate
+  build, throttling, or repeat-flake ratchets (`ratchet=true`) instead of
+  tolerating chronic default-branch CI drag.
 - **Unstick queue and spin bottlenecks:** Split or re-scope spinning tasks,
   tighten `predicted_surfaces` to concrete files, clear speculative holds, or
   replace tight polling loops with event-driven wakeups.

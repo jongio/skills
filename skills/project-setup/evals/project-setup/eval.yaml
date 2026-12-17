@@ -225,3 +225,43 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"
+
+  - name: architect-ci-tracking-ref-pin-and-prompt-refresh
+    prompt: >-
+      Load project-setup first. Scenario-only re-run for
+      example-org/sample-service: we already have persisted
+      architect_automation_id and manager_automation_id saved in
+      project_config. Explain (1) how architect_automation tracks
+      default-branch CI completion alongside last_swept_oid and when it may
+      short-circuit silently, (2) how read-only multi-repo architect sessions
+      keep file:line citations pinned to audited_oid without git fetch, (3) how
+      context_tier and diffs should be sized for long-lived multi-repo
+      architect sessions, (4) which send_session_message purpose values
+      architect uses, and (5) how /project-setup refreshes existing saved
+      automation prompts on re-runs. Do not edit files or run shell commands.
+    rubric:
+      - Tracks per-repo default-branch CI state (last_ci_run_id, last_ci_status, last_ci_conclusion, last_ci_checked_oid), short-circuiting silently only when OID is unchanged, no live velocity stall exists, and default-branch CI for that OID completed with a passing conclusion (or no remote CI exists), while re-checking queued/in_progress runs on unchanged OID and diagnosing failed logs with file:line.
+      - Checks remote origin/<default> via gh api/git ls-remote, compares local HEAD to audited_oid, and reads at audited_oid (gh api .../contents/<path>?ref=<oid> or git show <oid>:<path>) when HEAD != audited_oid.
+      - Recommends context_tier long_context (when supported) and targeted per-file diffs over full raw patches for long-lived multi-repo architect_automation sessions, specifies purpose "handoff" (findings/backlog) and purpose "error" (broken sweeps/blockers), and refreshes saved architect_automation and manager_sweep prompts on /project-setup re-runs via save_session_automation with persisted IDs (noting when a fresh session is needed for updated agent/skill definitions).
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response covers all five areas accurately (CI
+            completion state fields + short-circuit rule + re-checking
+            queued/in_progress, ref-pinned reads at audited_oid, long_context
+            + targeted per-file diffs, purpose "handoff"/"error" silent when
+            clean, and prompt refresh via save_session_automation + persisted
+            IDs with fresh-session note) without editing files or running shell
+            commands. Score 1 if it misses CI completion tracking, ref-pinned
+            reads, prompt refresh, or runs mutations.
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"

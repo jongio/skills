@@ -477,3 +477,65 @@ test("tiered effort defaults, touched-path default, queue columns, and WSL healt
     );
   }
 });
+
+test("architect CI completion tracking, CI latency/flakes, ref-pinned reads, long_context, prompt refresh, and purpose", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "last_ci_run_id",
+    "last_ci_status",
+    "last_ci_conclusion",
+    "last_ci_checked_oid",
+    "remote default-branch CI exists and is not `completed` + passing",
+    "re-checking `queued`/`in_progress` on unchanged OID and diagnosing failed logs with `file:line`",
+    "without `git fetch` in read-only multi-repo sessions, checks `origin/<default>` via `gh api`/`git ls-remote`, compares `git -C <local_path> rev-parse HEAD` to `audited_oid`, and reads at `audited_oid` (`gh api .../contents/<path>?ref=<oid>` or `git show <oid>:<path>`) when `HEAD != audited_oid`",
+    'context_tier: "long_context"',
+    "targeted per-file diffs over full raw patches for long-lived multi-repo sessions",
+    'purpose: "handoff"',
+    'purpose: "error"',
+    "default-branch CI latency/over-triggering/repeat flakes",
+    "durations, queue waits, broad path gates, duplicate builds, runner throttling -> `ci-doctor` or queue `ratchet=true`",
+    "on `/project-setup` re-runs, refresh existing `architect_automation` and `manager_sweep` prompts via persisted automation IDs so upgraded sweep contracts take effect, noting when a fresh session is needed for updated agent/skill definitions",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing architect CI/ref-pin/prompt-refresh contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "Default-branch CI latency, over-triggering, and repeat flakes:",
+    "queue wait spikes",
+    "overly broad path gates",
+    "duplicate build passes",
+    "runner resource throttling",
+    "repeat job flakes",
+    "Delegate deep CI diagnosis or workflow hardening to `ci-doctor` or queue a concrete optimization/ratchet item (`ratchet=true`), staying silent when CI is green and within normal duration",
+    'recommend `context_tier: "long_context"` (when supported) and targeted per-file diffs over dumping full raw patches for long-lived multi-repo `architect_automation` sessions',
+  ]) {
+    assert.ok(
+      normalizedVelocity.includes(phrase),
+      `velocity-audit.md missing CI latency/flake or long_context guidance: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "last_ci_run_id",
+    "ref-pinned reads at `audited_oid`",
+    'purpose: "handoff"',
+    "refreshing saved automation prompts on `/project-setup` re-runs",
+    "default-branch CI latency, over-triggering, and repeat job flakes",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing architect CI/ref-pin/prompt-refresh note: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    evalSpec.includes("  - name: architect-ci-tracking-ref-pin-and-prompt-refresh\n"),
+    "eval.yaml missing architect-ci-tracking-ref-pin-and-prompt-refresh stimulus",
+  );
+});
