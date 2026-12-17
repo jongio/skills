@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.4.3"
+  version: "1.4.4"
 ---
 
 # Go
@@ -153,6 +153,15 @@ stop and say which step and why.
    files (`git checkout -- <file>`) so line-ending churn does not break pushes
    or rebases.
    Run focused checks and finish the scoped Test Doctor assessment.
+
+   **Simplest Version gate (mandatory before `ready`):** Report:
+   - List every newly added public export, class, type, and helper next to its
+     production caller (or `none` for no additions). Cite any required external
+     API contract. Delete test-only exports and move single-consumer/internal
+     helpers out of public entrypoints.
+   - Name 1-2 simplification or deletion candidates. Trim each or briefly justify keeping it.
+   - Answer "Is this PR the simplest version of this fix?" Yes or No.
+     On No, simplify and repeat. Recheck affected tests and refresh the output after edits.
 4. **Review.** Check scope, regressions, duplication, call contracts, lifecycle
    symmetry, and fail-closed mutations. For external effects or single-use
    reservations, verify reachable outcome paths; keep unknown outcomes unknown.
@@ -178,7 +187,8 @@ stop and say which step and why.
    does not count. Critically assess
    suggestions and recheck any confirmed fix.
 5. **Check readiness.** Run `ready` on the complete proposed PR with the goal,
-   criteria, journey contract, current evidence, and the review result.
+   criteria, journey contract, Simplest Version gate output, current evidence,
+   and the review result.
    Only `READY` passes.
    `ready` reports findings; fix confirmed in-scope blockers and rerun affected
    checks. If the verdict is still not `READY`, stop and report it; do not
