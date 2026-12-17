@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.8"
+  version: "1.4.9"
 ---
 
 # Project Setup
@@ -26,8 +26,9 @@ Configure Project settings, delivery, models, and standards.
 2. **Confirm settings (`ask_user`/host prompt):**
    - **`repos_json`**, **`code_root`**, **`worktree_root`**: from cwd/`list_repositories` (`add_repository` if needed);
      save repo, local_path, default_branch, and project_id.
-   - **`delivery_mode`**: `pr` (default) or `local-main` (worktrees, `ready==READY`, `merge-tree`, single-writer; never
-     infer `local-main`).
+   - **`delivery_mode`**: `pr` (default for shared/org repos) or `local-main` (opt-in for early-stage personal work;
+     still enforces isolated worktrees, `ready == READY`, Completion Challenge, and read-only `git merge-tree` with
+     single-writer local merge, without opening GitHub PRs; never infer `local-main` silently).
    - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or `auto` (dedupe/create in `target_repo`,
      save `owner/repo#N` in `issue_ref`, reconcile; `issue_tracking_repos_json` overrides).
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
@@ -83,8 +84,9 @@ Configure Project settings, delivery, models, and standards.
      - `session_board`: `on-request` (default) or `auto`; open with `input: { scope: "fleet" }` reading `project_queue`.
 
 3. **Persist canonical 2-table state and coordination contract.**
-   - **Save:** Project primary SQLite (children forward via `send_session_message`) or untracked
-     `<git-common-dir>/project-state.json`.
+   - **Save (session-only persistence):** Disclose that `project_config` and `project_queue` are persisted in
+     session-only storage (Project primary SQLite - children forward via `send_session_message` - or untracked
+     `<git-common-dir>/project-state.json`) without editing tracked repository files.
    - **Canonical schema (preserve `project_queue` on re-run):**
      ```sql
      CREATE TABLE IF NOT EXISTS project_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
