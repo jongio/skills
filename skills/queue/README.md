@@ -15,10 +15,11 @@ queue instead of spawning isolated, colliding sessions.
 - Persists directly into Project SQLite `project_queue` from a coordinator
   session, forwards a `QUEUE-ADD:` handoff via `send_session_message` from a
   child session, or falls back cleanly on plain CLI hosts, carrying
-  `post_rebase_checks`, explicit release-hold linkage and auto-drain for
-  deferred `ready_to_merge` branches, post-disposition audit and
-  `done`/`cancelled` straggler archiving, stale manual-only `queued` flagging,
-  and velocity bottleneck flags to the coordinator.
+  `post_rebase_checks`, live GitHub PR state reconciliation for idle PR-mode
+  workers, explicit release-hold linkage and auto-drain for deferred
+  `ready_to_merge` branches, post-disposition audit and `done`/`cancelled`
+  straggler archiving, stale manual-only `queued` flagging, and velocity
+  bottleneck flags to the coordinator.
 - Stays strictly intake-only: never edits application code or spawns
   uncoordinated worktrees.
 

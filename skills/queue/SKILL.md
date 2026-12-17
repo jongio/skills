@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Queue
@@ -157,16 +157,37 @@ queue in one turn. Portable across Copilot App, CLI, and Codex.
        `ready_to_merge`/`done` rows and branches whose exact `HEAD` already
        matches a merged PR) for unhanded-off commits or delivery-mode drift
        (such as open PRs in `local-main`) and recover errored/drifted workers.
+       For idle `in_progress` and `ready_to_merge` PR-mode workers on
+       completion wakeups and `manager_sweep`, inspect live GitHub PR state
+       read-only via `gh pr view --json` (`state`, `isDraft`, `reviewDecision`,
+       `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`)
+       plus paginated `gh api graphql` / `--paginate` reads for `reviews`
+       (including bodies and commit OIDs), PR conversation `comments`, and
+       unresolved `reviewThreads`: wake the worker via `send_session_message`
+       if CI is still running without an external gate, CI failed, new
+       review/conversation comments or threads appeared, or merge conflicts
+       arose; verify current-head completion for every expected reviewer (empty
+       `reviewRequests` and matching submitted reviews on `headRefOid`, not
+       `reviewDecision` alone), zero unresolved threads or undispositioned
+       feedback, and fresh readiness on `headRefOid` - only when all clear,
+       `isDraft` is `false`, and no active release-hold blocks it, advance to
+       the merge gate (`ask_user` under `merge_policy=ask` or single-writer
+       merge lock under `merge_policy=auto`); on `MERGED` or `CLOSED`, verify
+       clean `git status` and `HEAD == headRefOid` before reconciling `done` or
+       `cancelled` and archiving under the 3-part gate (if unpushed local
+       commits diverge, keep non-terminal and confirm via `ask_user`); stay
+       silent on clean external waits.
      - Outside `/queue` intake (on completion wakeups and `manager_sweep`),
        reconcile all unarchived coordinated children (from
        `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue`
        row is `done` or `cancelled` (excluding scheduled automation sessions)
        instead of excluding `done` rows from sweep checks, verify the 3-part
        archive gate (`idle`, clean `git status` + `origin/<default>..HEAD == 0`
-       or local `<default>..HEAD == 0` / merged exact-HEAD PR / zero-edit
-       dispositioned audit with zero unmerged commits, zero open work or
-       undispositioned findings, zero pending inputs/automations), and call
-       `archive_session` immediately. Never mark an audit or planning row
+       or local `<default>..HEAD == 0` / merged exact-HEAD PR / confirmed
+       `cancelled` closed PR matching exact `HEAD` OID with zero unpushed local
+       commits / zero-edit dispositioned audit with zero unmerged commits, zero
+       open work or undispositioned findings, zero pending inputs/automations),
+       and call `archive_session` immediately. Never mark an audit or planning row
        `done` while actionable findings still await user disposition via
        `ask_user`; once all actionable findings are dispositioned and the
        3-part archive gate passes (`idle`, clean `git status`, zero unmerged

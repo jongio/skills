@@ -366,3 +366,46 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
     );
   }
 });
+
+test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode workers", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Live GitHub PR state reconciliation (PR mode):",
+    "idle `in_progress` and `ready_to_merge` workers when `delivery_mode=pr`",
+    "gh pr view --json",
+    "`state`, `isDraft`, `reviewDecision`, `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`",
+    "paginated `gh api graphql` / `--paginate` reads for `reviews`",
+    "PR conversation `comments`, and unresolved `reviewThreads`",
+    "Wake the worker via `send_session_message` if CI is still running without an external gate, if CI failed, if new review comments, review-body findings, PR conversation comments, or unresolved `reviewThreads` appeared, or if merge conflicts arose",
+    "Verify current-head completion for every expected reviewer (empty `reviewRequests` and matching submitted reviews on `headRefOid`, not aggregate `reviewDecision` alone), zero unresolved `reviewThreads` or undispositioned review/conversation feedback, and a fresh readiness check on `headRefOid`",
+    "Only when checks, expected current-head reviews, approvals, feedback disposition, and fresh readiness are clear, `isDraft` is `false`, and no active release-hold linkage blocks it, advance to the merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer merge lock under `merge_policy=auto`)",
+    "When `state` is `MERGED` or `CLOSED`, check `git status` and compare local `HEAD` against the PR's `headRefOid` before marking the row terminal",
+    "if unpushed local commits diverge from `headRefOid`, keep the row non-terminal and confirm via `ask_user` before marking terminal or archiving",
+    "confirmed `cancelled` closed PR whose `headRefOid` matches the child's exact `HEAD` OID",
+    "Stay silent when an idle PR worker is legitimately waiting on an external maintainer workflow approval or review",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing live PR reconciliation guidance: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "idle `in_progress`/`ready_to_merge` PR-mode workers",
+    "gh pr view --json",
+    "`state`, `isDraft`, `reviewDecision`, `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`",
+    "paginated `gh api graphql` / `--paginate` reads for `reviews`, `comments`, and unresolved `reviewThreads`",
+    "wake via `send_session_message` if CI runs without an external gate, CI failed, new review/conversation comments or threads arrived, or merge conflicts arose",
+    "advance non-draft, unheld PRs to the merge gate (`ask_user` under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`) only once checks, approvals, current-head expected reviews (not `reviewDecision` alone), feedback disposition, and fresh readiness clear",
+    "on `MERGED`/`CLOSED`, verify clean `HEAD == headRefOid` before marking `done`/`cancelled` and archiving under the 3-part gate (else keep non-terminal and confirm via `ask_user`)",
+    "a confirmed `cancelled` closed PR whose `headRefOid` matches `HEAD` with zero unpushed commits",
+    "stay silent on clean external waits",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing live PR reconciliation guidance: ${phrase}`,
+    );
+  }
+});

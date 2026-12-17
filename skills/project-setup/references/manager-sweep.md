@@ -21,6 +21,37 @@ clean no-op sweeps when all four checks find nothing actionable.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
 
+- **Live GitHub PR state reconciliation (PR mode):** For idle `in_progress` and
+  `ready_to_merge` workers when `delivery_mode=pr`, inspect live PR state
+  read-only via `gh pr view --json` (`state`, `isDraft`, `reviewDecision`,
+  `reviewRequests`, `statusCheckRollup`, `mergeStateStatus`, `headRefOid`) plus
+  paginated `gh api graphql` / `--paginate` reads for `reviews` (including
+  review bodies and commit OIDs), PR conversation `comments`, and unresolved
+  `reviewThreads`:
+  - Wake the worker via `send_session_message` if CI is still running without
+    an external gate, if CI failed, if new review comments, review-body
+    findings, PR conversation comments, or unresolved `reviewThreads` appeared,
+    or if merge conflicts arose (`mergeStateStatus` conflicting/dirty).
+  - Verify current-head completion for every expected reviewer (empty
+    `reviewRequests` and matching submitted reviews on `headRefOid`, not
+    aggregate `reviewDecision` alone), zero unresolved `reviewThreads` or
+    undispositioned review/conversation feedback, and a fresh readiness check
+    on `headRefOid`. Only when checks, expected current-head reviews,
+    approvals, feedback disposition, and fresh readiness are clear, `isDraft`
+    is `false`, and no active release-hold linkage blocks it, advance to the
+    merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer
+    merge lock under `merge_policy=auto`).
+  - When `state` is `MERGED` or `CLOSED`, check `git status` and compare local
+    `HEAD` against the PR's `headRefOid` before marking the row terminal: only
+    when `git status` is clean and `HEAD` matches `headRefOid` (zero unpushed
+    local commits), reconcile `project_queue` to `done` (`MERGED`) or
+    `cancelled` (`CLOSED`) and run the 3-part archive gate below to call
+    `archive_session`; if unpushed local commits diverge from `headRefOid`,
+    keep the row non-terminal and confirm via `ask_user` before marking
+    terminal or archiving.
+  - Stay silent when an idle PR worker is legitimately waiting on an external
+    maintainer workflow approval or review with no new failures, review-body or
+    conversation comments, unresolved threads, conflicts, or state changes.
 - Drain eligible `ready_to_merge` branches through the per-repo single-writer
   merge lock, promote unblocked `blocked` rows to `queued` (preserving active
   release-hold `depends_on` edges), resume unblocked `owner_session_id`
@@ -57,7 +88,9 @@ clean no-op sweeps when all four checks find nothing actionable.
   1. `get_session` confirms `idle` (never archive a `busy` child).
   2. Clean `git status` plus either (`git rev-list --count <base>..HEAD == 0`
      and `git merge-base --is-ancestor`), a merged PR matching the child's
-     exact `HEAD` OID, or a zero-edit dispositioned audit/planning session with
+     exact `HEAD` OID, a confirmed `cancelled` closed PR whose `headRefOid`
+     matches the child's exact `HEAD` OID with zero unpushed local commits, or
+     a zero-edit dispositioned audit/planning session with
      `git rev-list --count <base>..HEAD == 0`.
   3. Zero open work or undispositioned findings remain, and zero pending
      inputs/questions or attached automations exist.
