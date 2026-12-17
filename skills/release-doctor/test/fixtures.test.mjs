@@ -79,6 +79,7 @@ test("all declared graders remain must_pass without deprecated scoring blocks", 
   assert.doesNotMatch(spec, /\bmust_pass:\s*false\b/, "all graders must remain must_pass");
   const document = yaml.parseDocument(spec, { maxAliasCount: 0 });
   assert.deepEqual(document.errors, [], "eval.yaml must parse with YAML alias resolution disabled");
+  assert.ok(document.toJS({ maxAliasCount: 0 }).stimuli.length > 0, "eval.yaml must resolve without YAML aliases");
 });
 
 test("offline tool-calls guard blocks direct GitHub MCP and shell calls while allowing local file reads", async () => {
