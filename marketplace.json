@@ -192,13 +192,13 @@
       "name": "project-setup",
       "source": "./skills/project-setup",
       "description": "Configure coordinated Project settings, delivery mode (pr vs. local-main), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview.",
-      "version": "1.4.11"
+      "version": "1.4.13"
     },
     {
       "name": "queue",
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
-      "version": "1.2.10"
+      "version": "1.2.12"
     },
     {
       "name": "interview",

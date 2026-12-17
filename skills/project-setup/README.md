@@ -31,9 +31,11 @@ and local multi-session workspaces.
   workers while omitting `notify_on_idle` on all scheduled/recurring child
   sessions created with `schedule` or owning a `save_session_automation`,
   which report actionable findings, `QUEUE-ADD:`, or errors explicitly via
-  `send_session_message`, and keeping coordinators silent on `"was archived"`
-  and no-op `"finished processing"` / idle notifications when no queue
-  transition, merge action, or user prompt is needed; opt-in 15-45m runs the
+  `send_session_message`, and keeping coordinators silent on `"was archived"`,
+  no-op `"finished processing"` / idle notifications, and user-facing
+  `"Child session needs your input."` notifications when no internal
+  `answer_session_input` routing, queue transition, merge action, or
+  independent sweep action is needed; opt-in 15-45m runs the
   canonical
   [manager-sweep.md](references/manager-sweep.md) checklist covering
   overlap/velocity checks, live GitHub PR state reconciliation (including Merge

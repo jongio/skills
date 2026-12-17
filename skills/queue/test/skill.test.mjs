@@ -98,11 +98,11 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "even in `autopilot`",
     "git worktree prune",
     '--reason "not planned"',
-    "including read-only research, audit, and triage sessions",
+    "including research, architecture, audit, and triage sessions",
     "never calls `relay_session_input` or bubbles a child session's `ask_user` up to the main coordinator",
     "each child asks the user directly in its own session so the main session never hangs waiting",
     "Never call `create_session` to spawn an uncoordinated grandchild worktree",
-    "Launch repo-scoped audits, investigations, and \"audit X\" tasks",
+    "Always launch queued repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated `worktree`",
     'call `create_session` with `workspace_type: "worktree"`',
     "so new worktrees start from the latest `origin/<default>`",
     "Never halt non-overlapping worktree launches during a freeze",
@@ -451,7 +451,8 @@ test("scopes notify_on_idle to one-shot workers, omits on all scheduled children
   for (const phrase of [
     '`notify_on_idle: "always"` strictly on bounded one-shot workers (omit `notify_on_idle` on all scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation`, not just `architect` and `manager_sweep`, and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`)',
     "Silent no-op notifications:",
-    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, `"waiting"`, or `"awaiting your confirmation"`) on `"was archived"`, no-op `"finished processing"` / idle notifications, and `"Child session needs your input."` notifications whenever no queue transition, merge action, or user prompt is needed.',
+    'On a `"Child session needs your input."` notification, inspect whether the child prompt is an internal operational routing question the coordinator can resolve via `answer_session_input`; if it is a user-facing `ask_user` prompt (which the child already displays directly in its own session), stay completely silent unless an independent sweep action or queue transition is also occurring.',
   ]) {
     assert.ok(
       normalized.includes(phrase),
@@ -461,7 +462,8 @@ test("scopes notify_on_idle to one-shot workers, omits on all scheduled children
 
   for (const phrase of [
     'Scope `notify_on_idle: "always"` strictly to bounded one-shot workers; omit `notify_on_idle` on all scheduled/recurring child sessions (anything created with `schedule` or owning a `save_session_automation`, not just `architect` and `manager_sweep`) and require them to report actionable findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.',
-    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or `"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle notifications whenever no queue transition, merge action, or user prompt is needed.',
+    'Stay silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, `"waiting"`, or `"awaiting your confirmation"`) on `"was archived"`, no-op `"finished processing"` / idle notifications, and `"Child session needs your input."` notifications whenever no queue transition, merge action, or user prompt is needed.',
+    'On a `"Child session needs your input."` notification, inspect whether the child prompt is an internal operational routing question the coordinator can resolve via `answer_session_input`; if it is a user-facing `ask_user` prompt (which the child already displays directly in its own session), stay completely silent unless an independent sweep action or queue transition is also occurring.',
   ]) {
     assert.ok(
       normalizedCoord.includes(phrase),
@@ -471,7 +473,7 @@ test("scopes notify_on_idle to one-shot workers, omits on all scheduled children
 
   for (const phrase of [
     'scoping `notify_on_idle: "always"` strictly to bounded one-shot workers while omitting `notify_on_idle` on all scheduled/recurring child sessions (which report actionable findings, `QUEUE-ADD:`, or errors via `send_session_message`)',
-    'keeping coordinators silent on `"was archived"` and no-op `"finished processing"` / idle notifications when no queue transition, merge action, or user prompt is needed',
+    'keeping coordinators silent on `"was archived"`, no-op `"finished processing"` / idle notifications, and user-facing `"Child session needs your input."` notifications when no internal `answer_session_input` routing, queue transition, merge action, or independent sweep action is needed',
   ]) {
     assert.ok(
       readme.includes(phrase),
@@ -524,4 +526,21 @@ test("workflow surfaces batched once-per-(pr, headRefOid) approval-blocker ask_u
     ),
     "README.md missing approval-blocker checkpoint note",
   );
+});
+
+test("queued repository tasks default to writable isolated worktrees and forbid default read-only or chat-only spawns", () => {
+  const normalized = skill.replace(/\s+/g, " ");
+  for (const phrase of [
+    'Always launch queued repository tasks (including research, architecture, audits, investigations, and triage) in a writable isolated `worktree` (`workspace_type: "worktree"`, never `session_kind: "chat"`, never read-only or no-edit kickoffs by default)',
+    "confirm tradeoffs via `ask_user` and implement directly in the same worktree",
+    "reserve read-only / no-edit restrictions strictly for explicit user read-only requests",
+    'call `create_session` with `workspace_type: "worktree"` (never `branch` or `session_kind: "chat"`, and never mark the kickoff read-only or no-edit unless the user explicitly requested read-only mode)',
+  ]) {
+    assert.ok(
+      normalized.includes(phrase),
+      `SKILL.md missing writable-worktree default ratchet: ${phrase}`,
+    );
+  }
+  assert.doesNotMatch(skill, /read-only-first gate/i);
+  assert.doesNotMatch(skill, /read-only\s+(triage|research)/i);
 });

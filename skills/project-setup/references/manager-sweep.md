@@ -3,10 +3,17 @@
 Run this read-only-first checklist on every scheduled `manager_sweep` and
 reconcile the relevant gates on every child completion wakeup. Stay silent on
 clean no-op sweeps when all four checks find nothing actionable, and stay
-silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`, or
-`"waiting"`) on `"was archived"` and no-op `"finished processing"` / idle
-notifications whenever no queue transition, merge action, or user prompt is
-needed. Scope `notify_on_idle: "always"` strictly to bounded one-shot workers;
+silent (emit no noisy acknowledgment turn such as `"Noted."`, `"archived"`,
+`"waiting"`, or `"awaiting your confirmation"`) on `"was archived"`, no-op
+`"finished processing"` / idle notifications, and `"Child session needs your
+input."` notifications whenever no queue transition, merge action, or user
+prompt is needed. On a `"Child session needs your input."` notification,
+inspect whether the child prompt is an internal operational routing question
+the coordinator can resolve via `answer_session_input`; if it is a user-facing
+`ask_user` prompt (which the child already displays directly in its own
+session), stay completely silent unless an independent sweep action or queue
+transition is also occurring. Scope `notify_on_idle: "always"` strictly to
+bounded one-shot workers;
 omit `notify_on_idle` on all scheduled/recurring child sessions (anything
 created with `schedule` or owning a `save_session_automation`, not just
 `architect` and `manager_sweep`) and require them to report actionable
