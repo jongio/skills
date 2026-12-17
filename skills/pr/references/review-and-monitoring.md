@@ -90,7 +90,11 @@ idle, or call `task_complete` while any required CI check on the current head is
 still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon.mjs watch`
 running until both CI checks and expected reviews finish on the current head,
 and yield to idle only when explicitly gated on external maintainer workflow
-approval or a user-confirmed draft hold. For multi-PR watches, retain the cursor per PR. Do
+approval or a user-confirmed draft hold. Before yielding to idle on
+`action_required` upstream workflows, wait for expected Copilot review on the
+current head and resolve or disposition any resulting Copilot feedback (until
+`pr-watch-daemon.mjs watch` emits `ACTION_REQUIRED` with completed clean
+Copilot review). For multi-PR watches, retain the cursor per PR. Do
 not use a recurring prompt schedule or tight polling.
 
 During long work, report stage, elapsed time, last result, and next event at
@@ -240,7 +244,8 @@ Likewise, never stop monitoring, send a pre-merge handoff, go idle, or call
 `IN_PROGRESS`, `QUEUED`, or `PENDING` (keep `pr-watch-daemon.mjs watch` running
 until both CI checks and expected reviews finish on the current head, yielding
 to idle only when explicitly gated on external maintainer workflow approval or a
-user-confirmed draft hold).
+user-confirmed draft hold, and only after expected Copilot review completes on
+the current head with all resulting Copilot feedback resolved or dispositioned).
 GitHub also removes a requested reviewer from `reviewRequests` the moment they
 submit a `COMMENTED` or `CHANGES_REQUESTED` review, so always re-fetch live
 paginated `reviews` and `reviewThreads` immediately before prompting for merge
