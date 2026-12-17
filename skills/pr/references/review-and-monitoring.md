@@ -158,8 +158,16 @@ when any trigger fires:
   a new script or workflow far larger than ~2x a comparable sibling without
   proportional requirements, uncalled CLI flag parsers, redundant builders, or
   repetitive copy-pasted test fixtures that dwarf concise equivalent coverage).
-- Automated review-fix rounds on the same PR exceed **2 rounds**, or new
-  findings keep targeting defensive code added by earlier review fixes.
+- Automated review-fix rounds on the same PR exceed **2 rounds**, counted
+  directly from GitHub PR review and commit history (automated review
+  submissions followed by pushed fix commits on the PR) rather than local
+  session memory so the cap survives restarts, compaction, and recovery turns,
+  or new findings keep targeting defensive code added by earlier review fixes.
+- A human reviewer has already `APPROVED` the PR: pause further automated bot
+  review-fix loops by default. Only apply and push a fix for a clear,
+  high-severity blocking bug or failing required check; otherwise escalate via
+  `ask_user` instead of pushing new commits that dismiss human approval or
+  restart bot review cycles.
 - Cumulative production diff grows past **2x the initial PR production diff**
   (when the baseline is known), or exceeds roughly 500 net production lines on
   a targeted bug fix.

@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
 ---
 
 # PR Workflow
@@ -141,11 +141,19 @@ support never blocks delivery.
    block and resolved inline links (including `· New`/`· Existing` tags) as
    settled while auditing and explicitly dispositioning any unlinked prose
    warning citing its review ID. Enforce the review-snowball circuit breaker in
-   [review and monitoring rules](references/review-and-monitoring.md): stop
-   stacking compensating code after repeated automated review rounds or sharp
-   production-diff growth, re-run `gut-check` when installed (or a manual
-   proportionality check) on the cumulative PR diff, and ask the user whether
-   to simplify, narrow preconditions, or split the PR. Stop on unresolved
+   [review and monitoring rules](references/review-and-monitoring.md): count
+   completed automated review-fix rounds directly from GitHub PR review and
+   commit history (automated review submissions followed by pushed fix commits
+   on the PR) rather than local session memory so the 2-round cap survives
+   restarts, compaction, and recovery turns. Stop stacking compensating code
+   after 2 automated review-fix rounds or sharp production-diff growth, re-run
+   `gut-check` when installed (or a manual proportionality check) on the
+   cumulative PR diff, and ask the user whether to simplify, narrow
+   preconditions, or split the PR. Once a human reviewer has already `APPROVED`
+   the PR, pause further automated bot review-fix loops by default: push a new
+   fix only for a clear, high-severity blocking bug or failing required check,
+   and otherwise escalate via `ask_user` instead of pushing commits that
+   dismiss human approval or restart bot review cycles. Stop on unresolved
    findings or missing evidence.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an
    explicit user request or a validated `go` or `repo-maintain` handoff
