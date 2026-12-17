@@ -13,7 +13,7 @@
 - 
 
 ## Reviewer Notes
-<!-- Optional: where to start reading, key tradeoffs, or risks. Remove this section for small/straightforward PRs. -->
+<!-- Optional: where to start reading, or key tradeoffs/risks with why they matter and their impact. Remove for small/straightforward PRs. -->
 
 ## Related Issues
 <!-- Use `Fixes #<number>` when fully resolved, `Relates to #<number>` for partial/reference links, or `None`. -->

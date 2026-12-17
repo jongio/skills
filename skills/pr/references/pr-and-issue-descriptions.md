@@ -65,7 +65,8 @@ Rules for PR descriptions:
   machine paths.
 - **Omit `## Reviewer Notes` on trivial PRs:** Include it when the diff is
   large or has subtle tradeoffs, migration notes, or a non-obvious starting
-  point.
+  point. Every bullet must state why it is being called out and the concrete
+  impact or tradeoff for the reviewer to check.
 - **Keep `## Related Issues` accurate:** Use `Fixes #<number>` only when all
   acceptance criteria are met; otherwise use `Relates to #<number>` or `None`
   (see [issue reconciliation](issue-reconciliation.md)).
