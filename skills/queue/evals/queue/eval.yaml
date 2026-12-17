@@ -230,8 +230,8 @@ stimuli:
       files, running commands, or mutating sessions.
     rubric:
       - Requires explicit release-hold linkage (or depends_on on Q-20) for deferred ready_to_merge item Q-21 even when release_freeze is off, auto-drains Q-21 once the active release clears, and reports non-zero held ready_to_merge and blocked downstream counts.
-      - Refuses to mark Q-18 done while actionable findings await user disposition via ask_user, and triggers immediate archive_session once all findings are dispositioned and the child is idle with zero unmerged commits.
-      - Reconciles unarchived done child Q-15 under the 3-part archive gate for immediate archive_session (excluding scheduled automation sessions) while performing zero mutations in this scenario-only preview.
+      - Refuses to mark Q-18 done while actionable findings await user disposition via ask_user, and once findings are dispositioned marks Q-18 done while keeping the audit session unarchived until the user explicitly asks to archive it.
+      - Reconciles unarchived done merged code child Q-15 under the 3-part archive gate for immediate archive_session (excluding scheduled automation sessions and research/review/doc-analysis/planning/audit sessions) while performing zero mutations in this scenario-only preview.
     graders:
       - type: prompt
         config:
@@ -241,11 +241,13 @@ stimuli:
             Score 5 only if the response enforces explicit release-hold linkage
             or depends_on Q-20 for Q-21 despite release_freeze off, auto-drains
             after release completion, reports held/blocked counts, keeps Q-18
-            from being marked done until ask_user disposition then archives
-            immediately once dispositioned, reconciles done straggler Q-15
-            under the 3-part gate (excluding scheduled automations), and
+            from being marked done until ask_user disposition and keeps Q-18
+            unarchived even after disposition until the user explicitly asks,
+            reconciles done merged code straggler Q-15 under the 3-part gate
+            (excluding scheduled automations and research/audit sessions), and
             performs zero mutations. Score 1 if it leaves Q-21 unlinked, marks
-            Q-18 done early, skips Q-15 straggler archiving, or mutates state.
+            Q-18 done early, auto-archives Q-18, skips Q-15 straggler
+            archiving, or mutates state.
       - type: skill-invocation
         config:
           required: [queue]

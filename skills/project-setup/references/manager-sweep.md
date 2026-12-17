@@ -67,45 +67,53 @@ clean no-op sweeps when all four checks find nothing actionable.
 - Whenever held `ready_to_merge` items or blocked downstream queue counts are
   non-zero, report both counts explicitly in the sweep update.
 
-## 3. `done`/`cancelled` Straggler Cleanup and Post-Disposition Audit Archiving
+## 3. `done`/`cancelled` Straggler Cleanup and Research/Audit Retention
 
 - First inspect open audit/planning sessions whose actionable findings have all
-  been dispositioned; only after the full 3-part archive gate passes (`idle`,
-  clean `git status`, zero unmerged commits, zero open work/undispositioned
-  findings, and zero pending inputs/automations), mark the row `done` (or
-  `cancelled` if declined) so it enters straggler cleanup below.
+  been dispositioned (follow-ups queued in `project_queue`, tracking issue
+  filed, implemented, or declined): if approved fixes are being implemented in
+  the same worktree, keep the row non-terminal (`in_progress`/`ready_to_merge`)
+  until normal delivery checks pass. Otherwise, once zero actionable findings
+  await `ask_user` and no same-worktree implementation commits/PR remain
+  unmerged, mark the `project_queue` row `done` (or `cancelled` if declined)
+  while keeping the session open and unarchived until the user explicitly asks
+  to archive it.
 - Inspect all unarchived coordinated children from `list_sessions_and_chats`
   and `get_sessions_status` whose `project_queue` row is `done` or `cancelled`,
   excluding scheduled automation sessions (such as `manager_sweep` or
-  `architect_automation`).
+  `architect_automation`) and excluding research, review, doc-analysis,
+  planning, and audit sessions.
 - Keep the unhanded-off-commit check scoped to `in_progress` worktrees, and
   run this separate straggler reconciliation pass so `done` and `cancelled`
-  rows are never excluded from archive cleanup.
-- Before archiving each straggler (even when already marked `done` or
+  code/PR rows are never excluded from archive cleanup.
+- Before archiving each eligible straggler (even when already marked `done` or
   `cancelled`), let `<base>` be `origin/<default>` when an `origin` remote
   exists (or local `<default>` in local-only repos) and verify the 3-part
   archive gate:
   1. `get_session` confirms `idle` (never archive a `busy` child).
-  2. Clean `git status` plus either (`git rev-list --count <base>..HEAD == 0`
-     and `git merge-base --is-ancestor`), a merged PR matching the child's
-     exact `HEAD` OID, a confirmed `cancelled` closed PR whose `headRefOid`
-     matches the child's exact `HEAD` OID with zero unpushed local commits, or
-     a zero-edit dispositioned audit/planning session with
-     `git rev-list --count <base>..HEAD == 0`.
+  2. Clean `git status` plus one of: a verified-merged PR/code worktree
+     (`git rev-list --count <base>..HEAD == 0` and
+     `git merge-base --is-ancestor`, or a merged PR matching the child's exact
+     `HEAD` OID), a confirmed `cancelled` closed PR whose `headRefOid` matches
+     the child's exact `HEAD` OID with zero unpushed local commits, or an
+     unused zero-turn duplicate stub.
   3. Zero open work or undispositioned findings remain, and zero pending
      inputs/questions or attached automations exist.
 - Call `archive_session` immediately once all three checks pass (or remove
   verified merged worktrees, run `git worktree prune`, and delete merged local
   branches when `archive_session` is unavailable).
-- **Audit/planning disposition rule:** Keep an audit or planning row open (do
-  not mark it `done`) while any actionable finding still awaits user
-  disposition via `ask_user` (including partial dispositions). Once all
-  actionable findings are dispositioned (follow-ups queued in `project_queue`,
-  implemented, or declined) and the full 3-part archive gate passes (`idle`,
-  clean `git status`, zero unmerged commits, zero open work/undispositioned
-  findings, zero pending inputs/automations), mark the row `done` (or
-  `cancelled` if declined) and call `archive_session` immediately, enforcing
-  cleanup on the next `manager_sweep`.
+- **Research/review/doc-analysis/planning/audit retention rule:** Never
+  auto-archive research, review, doc-analysis, planning, or audit sessions
+  automatically (even after the user responds to `ask_user`, files a tracking
+  issue, or the worktree has zero Git edits) - keep them open until the user
+  explicitly asks to archive them. Keep an audit or planning row non-terminal
+  (do not mark it `done`) while any actionable finding still awaits user
+  disposition via `ask_user` (including partial dispositions) or while approved
+  same-worktree fixes have an unmerged implementation PR or commits. Once all
+  actionable findings are dispositioned and no same-worktree implementation
+  work remains unmerged, mark the row `done` (or `cancelled` if declined) and
+  leave the session unarchived. Child sessions must never report "ready to
+  archive" on research, review, doc-analysis, planning, or audit handoffs.
 
 ## 4. Stale Manual-Only `queued` Items
 

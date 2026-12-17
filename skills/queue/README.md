@@ -27,8 +27,9 @@ queue instead of spawning isolated, colliding sessions.
   child session, or falls back cleanly on plain CLI hosts, carrying
   `post_rebase_checks`, live GitHub PR state reconciliation for idle PR-mode
   workers, explicit release-hold linkage and auto-drain for deferred
-  `ready_to_merge` branches, post-disposition audit and `done`/`cancelled`
-  straggler archiving, stale manual-only `queued` flagging, and velocity
+  `ready_to_merge` branches, `done`/`cancelled` code/PR straggler archiving
+  (keeping research/review/doc-analysis/planning/audit sessions open until the
+  user asks), stale manual-only `queued` flagging, and velocity
   bottleneck flags to the coordinator.
 - Stays strictly intake-only: never edits application code or spawns
   uncoordinated worktrees.

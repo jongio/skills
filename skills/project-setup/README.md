@@ -31,8 +31,9 @@ and local multi-session workspaces.
   [manager-sweep.md](references/manager-sweep.md) checklist covering
   overlap/velocity checks, live GitHub PR state reconciliation for idle
   PR-mode workers, `ready_to_merge` drain and release-hold verification
-  with held/blocked counts, `done`/`cancelled` unarchived-child straggler and
-  post-disposition audit cleanup, and flagging stale manual-only `queued` items
+  with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
+  cleanup while keeping research/review/doc-analysis/planning/audit sessions
+  open until the user asks, and flagging stale manual-only `queued` items
   out-of-band via `execution: "coordinator_subagent"` on Persistent Projects or
   a dedicated child session without `notify_on_idle`, never `inline: true` on
   the main coordinator chat) and a dedicated `architect` automation child

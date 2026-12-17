@@ -119,7 +119,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "merged PR matching the child's exact `HEAD` OID",
     "capped at 1 revision pass on original findings",
     "skip extra coordinator `architect` review for docs-only or small (<50-line) localized fixes",
-    "Do not auto-archive read-only audit, review, planning, or research chats that returned actionable findings",
+    "Never auto-archive research, review, doc-analysis, planning, or audit sessions",
     "worktree-local background build daemons",
     "archive_session",
     "git worktree prune",
@@ -328,25 +328,35 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
     "explicit release-hold linkage (or `depends_on` on the release-cut item)",
     "auto-drain it once the linked release-cut item reaches terminal `done`/`cancelled` (and any `active_release_scope` clears)",
     "report held `ready_to_merge` items plus blocked downstream counts in sweeps when non-zero",
-    "reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation sessions)",
+    "reconcile all unarchived coordinated children (from `list_sessions_and_chats`/`get_sessions_status`) whose `project_queue` row is `done` or `cancelled` (excluding scheduled automation and research/review/doc-analysis/planning/audit sessions)",
     "instead of excluding `done` rows from sweep checks",
-    "never mark an audit or planning row `done` while actionable findings still await user disposition via `ask_user`",
-    "once all actionable findings are dispositioned (follow-ups queued, implemented, or declined) and the 3-part gate passes (`idle`, clean `git status`, zero unmerged commits, zero pending inputs/automations), mark the row `done` (or `cancelled`), call `archive_session` immediately, and enforce during `manager_sweep`",
+    "verified-merged PR/code worktree",
+    "an unused zero-turn duplicate stub",
+    "Never auto-archive research, review, doc-analysis, planning, or audit sessions",
+    "even after `ask_user`, filing a tracking issue, or zero Git edits",
+    "Keep an audit/planning row non-terminal while actionable findings await `ask_user` or same-worktree fixes remain unmerged",
+    "once dispositioned with no unmerged work, mark `done`/`cancelled` and keep the session unarchived",
+    'Child sessions must never report "ready to archive" on research, review, doc-analysis, planning, or audit handoffs',
     "when `archive_session` is unavailable and all 3 checks pass, remove verified merged worktrees",
     "flag stale `queued` items requiring manual/human action (such as physical-device checks) so they do not sit silently unlaunched",
     "staying silent with zero noise on clean no-op sweeps",
   ]) {
     assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing lifecycle/sweep contract: ${phrase}`);
   }
+  assert.doesNotMatch(
+    normalizedSkill,
+    /zero-edit dispositioned/i,
+    "SKILL.md must not allow auto-archiving zero-edit dispositioned sessions",
+  );
 
   for (const phrase of [
     "## 1. Overlap and Execution Velocity Checks",
     "## 2. `ready_to_merge` Drain and Release-Hold Verification",
-    "## 3. `done`/`cancelled` Straggler Cleanup and Post-Disposition Audit Archiving",
+    "## 3. `done`/`cancelled` Straggler Cleanup and Research/Audit Retention",
     "## 4. Stale Manual-Only `queued` Items",
     "[velocity audit](velocity-audit.md)",
     "`<default>...HEAD` in local-only repos",
-    "First inspect open audit/planning sessions whose actionable findings have all been dispositioned; only after the full 3-part archive gate passes (`idle`, clean `git status`, zero unmerged commits, zero open work/undispositioned findings, and zero pending inputs/automations), mark the row `done` (or `cancelled` if declined)",
+    "mark the `project_queue` row `done` (or `cancelled` if declined) while keeping the session open and unarchived until the user explicitly asks to archive it",
     "Zero open work or undispositioned findings remain, and zero pending inputs/questions or attached automations exist.",
     "even when `release_freeze` is `off` or `release_orchestration` is `manual`",
     "preserving active release-hold `depends_on` edges",
@@ -354,11 +364,15 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
     "only after the linked release-cut item reaches terminal `done`/`cancelled`",
     "blocked downstream queue counts",
     "excluding scheduled automation sessions",
+    "excluding research, review, doc-analysis, planning, and audit sessions",
     "local `<default>` in local-only repos",
     "verify the 3-part archive gate",
-    "zero-edit dispositioned audit/planning session with `git rev-list --count <base>..HEAD == 0`",
-    "Keep an audit or planning row open (do not mark it `done`) while any actionable finding still awaits user disposition via `ask_user` (including partial dispositions)",
-    "mark the row `done` (or `cancelled` if declined) and call `archive_session` immediately",
+    "a verified-merged PR/code worktree",
+    "an unused zero-turn duplicate stub",
+    "Never auto-archive research, review, doc-analysis, planning, or audit sessions automatically (even after the user responds to `ask_user`, files a tracking issue, or the worktree has zero Git edits) - keep them open until the user explicitly asks to archive them",
+    "Keep an audit or planning row non-terminal (do not mark it `done`) while any actionable finding still awaits user disposition via `ask_user` (including partial dispositions) or while approved same-worktree fixes have an unmerged implementation PR or commits",
+    "Once all actionable findings are dispositioned and no same-worktree implementation work remains unmerged, mark the row `done` (or `cancelled` if declined) and leave the session unarchived",
+    'Child sessions must never report "ready to archive" on research, review, doc-analysis, planning, or audit handoffs',
     "physical-device verification",
   ]) {
     assert.ok(
@@ -366,6 +380,11 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
       `manager-sweep.md missing required checklist guidance: ${phrase}`,
     );
   }
+  assert.doesNotMatch(
+    normalizedSweep,
+    /zero-edit dispositioned/i,
+    "manager-sweep.md must not allow auto-archiving zero-edit dispositioned sessions",
+  );
 });
 
 test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode workers", () => {
