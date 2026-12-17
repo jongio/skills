@@ -322,6 +322,7 @@ export function computePrPhase({
   passedChecksCount = 0,
   pendingChecks = [],
   activeWorkflowRuns = [],
+  actionRequiredCount = 0,
   expectCopilot = true,
   copilotWorkflowActive = false,
   copilotRequested = false,
@@ -331,12 +332,15 @@ export function computePrPhase({
 } = {}) {
   let ciPhase = "ci:none";
   let ciLabel = "CI not started";
-  if (totalChecksCount > 0 || activeWorkflowRuns.length > 0) {
+  if (totalChecksCount > 0 || activeWorkflowRuns.length > 0 || actionRequiredCount > 0) {
     if (pendingChecks.length > 0 || activeWorkflowRuns.length > 0) {
       ciPhase = "ci:running";
       const activeNames = pendingChecks.length > 0 ? pendingChecks : activeWorkflowRuns;
       const sampleActive = activeNames.slice(0, 3).join(", ");
       ciLabel = `CI running (${passedChecksCount}/${totalChecksCount} passed; active: ${sampleActive})`;
+    } else if (actionRequiredCount > 0) {
+      ciPhase = "ci:action-required";
+      ciLabel = `CI awaiting workflow approval (${actionRequiredCount} action_required)`;
     } else {
       ciPhase = "ci:passed";
       ciLabel = `CI passed (${passedChecksCount}/${totalChecksCount})`;
@@ -2217,16 +2221,21 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     }
   }
 
-  if (failedChecks.length > 0) {
-    const actionReqCommands = actionRequiredRuns
-      .map(
-        (r) =>
-          `gh api -X POST repos/${args.repo}/actions/runs/${r.runId}/approve && gh run rerun ${r.runId} -R ${args.repo}`
-      )
-      .join("; ");
-    const hasNonActionRequiredFailures = failedChecks.some(
-      (fc) => String(fc?.conclusion || "").toUpperCase() !== "ACTION_REQUIRED"
-    );
+  const hasNonActionRequiredFailures = failedChecks.some(
+    (fc) => String(fc?.conclusion || "").toUpperCase() !== "ACTION_REQUIRED"
+  );
+  const actionRequiredOnly = failedChecks.length > 0 && !hasNonActionRequiredFailures;
+  const actionRequiredCount = actionRequiredOnly
+    ? Math.max(actionRequiredRuns.length, failedChecks.length)
+    : 0;
+  const actionReqCommands = actionRequiredRuns
+    .map(
+      (r) =>
+        `gh api -X POST repos/${args.repo}/actions/runs/${r.runId}/approve && gh run rerun ${r.runId} -R ${args.repo}`
+    )
+    .join("; ");
+
+  if (failedChecks.length > 0 && hasNonActionRequiredFailures) {
     const defaultFailureRemediation =
       "Inspect the failed job logs via `gh api repos/<owner>/<repo>/actions/jobs/<jobId>/logs`, fix the root cause (or rebase if base SHA drifted during push), commit, push, and restart pr-watch-daemon.mjs.";
     return {
@@ -2238,11 +2247,9 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           failedChecks,
           ...(actionRequiredRuns.length > 0 ? { actionRequiredRuns } : {}),
           remediation:
-            actionRequiredRuns.length > 0 && hasNonActionRequiredFailures
+            actionRequiredRuns.length > 0
               ? `Approve and rerun action_required workflow runs (${actionReqCommands}); also inspect the other failed job logs and fix the root cause, then restart pr-watch-daemon.mjs.`
-              : actionRequiredRuns.length > 0
-                ? `Approve and rerun action_required workflow runs (${actionReqCommands}), then restart pr-watch-daemon.mjs.`
-                : defaultFailureRemediation,
+              : defaultFailureRemediation,
         },
       ],
     };
@@ -2349,6 +2356,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
       passedChecksCount,
       pendingChecks,
       activeWorkflowRuns,
+      actionRequiredCount,
       expectCopilot: args.expectCopilot,
       copilotWorkflowActive: false,
       copilotRequested: true,
@@ -2511,6 +2519,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     passedChecksCount,
     pendingChecks,
     activeWorkflowRuns,
+    actionRequiredCount,
     expectCopilot: args.expectCopilot,
     copilotWorkflowActive,
     copilotRequested,
@@ -2547,6 +2556,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     pendingChecksCount: pendingChecks.length,
     pendingChecks,
     activeWorkflowRuns,
+    ...(actionRequiredRuns.length > 0 ? { actionRequiredRuns } : {}),
     pendingReviewers: combinedPendingReviewers,
     expectedReviewers: effectiveExpectedReviewers,
     copilotWorkflowActive,
@@ -2595,11 +2605,44 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           latestCommentId,
           unresolvedThreads,
           bodyFindings,
+          ...(actionRequiredRuns.length > 0 ? { actionRequiredRuns } : {}),
           pendingReviewers: combinedPendingReviewers,
           expectedReviewers: effectiveExpectedReviewers,
           ...reviewLoopGuards,
           relaunchRequired: true,
           remediation,
+        },
+      ],
+      status: {
+        ...statusPayload,
+        ...(state?.metrics ? { cacheHits304: state.metrics.cacheHits304 || 0 } : {}),
+      },
+    };
+  }
+
+  if (
+    actionRequiredOnly &&
+    copilotReviewComplete &&
+    pendingChecks.length === 0 &&
+    activeWorkflowRuns.length === 0
+  ) {
+    return {
+      events: [
+        {
+          type: "ACTION_REQUIRED",
+          timestamp: nowIso,
+          headRefOid: headOid,
+          latestCommentId,
+          failedChecks,
+          ...(actionRequiredRuns.length > 0 ? { actionRequiredRuns } : {}),
+          actionRequiredOnly: true,
+          copilotReviewComplete: true,
+          pendingReviewers: combinedPendingReviewers,
+          expectedReviewers: effectiveExpectedReviewers,
+          remediation:
+            actionRequiredRuns.length > 0
+              ? `Approve and rerun action_required workflow runs (${actionReqCommands}), then restart pr-watch-daemon.mjs. If you lack upstream write permissions to approve runs, you may now yield for external maintainer workflow approval.`
+              : "Approve and rerun action_required workflow runs, then restart pr-watch-daemon.mjs. If you lack upstream write permissions to approve runs, you may now yield for external maintainer workflow approval.",
         },
       ],
       status: {
@@ -2619,6 +2662,7 @@ async function evaluatePrPollTickInner(args, execFn, state) {
     allRequestedReviewsComplete &&
     mergeGatesSatisfied &&
     retainedContextsCount > 0 &&
+    failedChecks.length === 0 &&
     pendingChecks.length === 0 &&
     activeWorkflowRuns.length === 0 &&
     unresolvedThreads.length === 0 &&

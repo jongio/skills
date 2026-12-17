@@ -151,6 +151,7 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any requested or expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
   assert.match(normalizedSkill, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head, and yield to idle only when explicitly gated on external maintainer workflow approval or a user-confirmed draft hold/i);
+  assert.match(normalizedSkill, /Before yielding to idle on `action_required` upstream workflows, wait for expected Copilot review on the current head and resolve or disposition any resulting Copilot feedback/i);
   assert.match(normalizedSkill, /After every `FEEDBACK_ACTION_NEEDED` disposition \(including comment-only or thread-resolution rounds\), relaunch `pr-watch-daemon\.mjs watch`/);
   assert.match(normalizedMonitoring, /Rebuild `--expected-reviewers <csv>` from live `reviewRequests` .* plus prior human reviewers on every watch launch and relaunch/);
   assert.match(normalizedMonitoring, /automatically includes live pending human `reviewRequests`/);
@@ -158,6 +159,7 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /Send a visible progress update and a timestamped PR status table in `assistant\.message\.content`/);
   assert.match(normalizedMonitoring, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a current-head review - even if `reviewDecision` is `APPROVED`/);
   assert.match(normalizedMonitoring, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`.*keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head.*external maintainer workflow approval or a user-confirmed draft hold/i);
+  assert.match(normalizedMonitoring, /Before yielding to idle on `action_required` upstream workflows, wait for expected Copilot review on the current head and resolve or disposition any resulting Copilot feedback/i);
   assert.match(normalizedMonitoring, /Always use `pr-watch-daemon\.mjs watch --expected-reviewers <csv>` rather than ad-hoc `Start-Sleep` or `gh pr checks` polling loops or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedMonitoring, /Pass an explicit architecture\/ownership lens: canonical state and reader consistency, layer boundaries, owner metadata\/provenance versus hardcoded bare-name lists, workspace safety\/domain primitive reuse/);
 });
@@ -2130,39 +2132,172 @@ test("evaluatePrPollTick supports ETag 304 caching, adaptive intervals, and rate
     0
   );
 
-  // action_required workflow runs surface actionRequiredRuns with approval/rerun remediation,
-  // and shouldEmitPrWatchStatus suppresses unchanged ticks until 60s heartbeat
-  const actionReqTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
-    if (ghArgs[1] === "graphql") {
-      return { ok: true, stdout: gqlRunningPayload, stderr: "" };
-    }
-    return {
-      ok: true,
-      stdout: JSON.stringify({
-        total_count: 1,
-        workflow_runs: [
-          {
-            id: 40110872292,
-            workflow_id: 1,
-            name: "CI",
-            event: "pull_request",
-            head_branch: "update-marketplace",
-            status: "completed",
-            conclusion: "action_required",
-            html_url: "https://github.com/github/evals/actions/runs/40110872292",
-          },
-        ],
-      }),
-      stderr: "",
-    };
+  const actionReqRunsPayload = JSON.stringify({
+    total_count: 1,
+    workflow_runs: [
+      {
+        id: 40110872292,
+        workflow_id: 1,
+        name: "CI",
+        event: "pull_request",
+        head_branch: "update-marketplace",
+        status: "completed",
+        conclusion: "action_required",
+        html_url: "https://github.com/example-org/sample-repo/actions/runs/40110872292",
+      },
+    ],
   });
-  assert.equal(actionReqTick.events[0].type, "CI_FAILED");
-  assert.equal(actionReqTick.events[0].actionRequiredRuns.length, 1);
-  assert.equal(actionReqTick.events[0].actionRequiredRuns[0].runId, 40110872292);
-  assert.match(actionReqTick.events[0].remediation, /actions\/runs\/40110872292\/approve/);
-  assert.match(actionReqTick.events[0].remediation, /^Approve and rerun action_required workflow runs/);
+  const makeActionReqPrPayload = ({
+    reviewRequests = [],
+    reviews = [],
+    reviewThreads = [],
+    contexts = [{ __typename: "CheckRun", name: "CI", status: "COMPLETED", conclusion: "ACTION_REQUIRED" }],
+  }) =>
+    JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: {
+            state: "OPEN",
+            headRefOid: "head123",
+            mergeable: "MERGEABLE",
+            mergeStateStatus: "BLOCKED",
+            reviewDecision: null,
+            reviewRequests: { nodes: reviewRequests },
+            reviews: { nodes: reviews },
+            reviewThreads: { nodes: reviewThreads },
+            comments: { nodes: [] },
+            commits: {
+              nodes: [{ commit: { statusCheckRollup: { state: "FAILURE", contexts: { nodes: contexts } } } }],
+            },
+          },
+        },
+      },
+    });
 
-  // When both action_required and genuine failures coexist, remediation includes both instructions
+  // (a) action_required-only runs + pending Copilot review keeps polling instead of short-circuiting
+  const actionReqPendingCopilotTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makeActionReqPrPayload({
+          reviewRequests: [{ requestedReviewer: { __typename: "Bot", login: "copilot-pull-request-reviewer" } }],
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: actionReqRunsPayload, stderr: "" };
+  });
+  assert.equal(actionReqPendingCopilotTick.events.length, 0);
+  assert.equal(actionReqPendingCopilotTick.status.phase, "ci:action-required|review:copilot-queued");
+  assert.equal(actionReqPendingCopilotTick.status.actionRequiredRuns.length, 1);
+  assert.equal(actionReqPendingCopilotTick.status.actionRequiredRuns[0].runId, 40110872292);
+
+  // (b) action_required-only runs + unresolved Copilot review threads emits FEEDBACK_ACTION_NEEDED
+  const actionReqFeedbackTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makeActionReqPrPayload({
+          reviews: [
+            {
+              databaseId: 501,
+              state: "COMMENTED",
+              submittedAt: "2026-12-17T10:00:00Z",
+              author: { login: "copilot-pull-request-reviewer" },
+              commit: { oid: "head123" },
+              body: "Copilot reviewed 1 file.",
+            },
+          ],
+          reviewThreads: [
+            {
+              id: "PRRT_action_req_1",
+              isResolved: false,
+              isOutdated: false,
+              path: "src/index.mjs",
+              line: 42,
+              comments: {
+                nodes: [
+                  {
+                    databaseId: 601,
+                    author: { __typename: "Bot", login: "copilot-pull-request-reviewer" },
+                    body: "Handle empty input before parsing.",
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: actionReqRunsPayload, stderr: "" };
+  });
+  assert.equal(actionReqFeedbackTick.events[0].type, "FEEDBACK_ACTION_NEEDED");
+  assert.equal(actionReqFeedbackTick.events[0].unresolvedThreads.length, 1);
+  assert.equal(actionReqFeedbackTick.events[0].actionRequiredRuns.length, 1);
+  assert.equal(actionReqFeedbackTick.events[0].actionRequiredRuns[0].runId, 40110872292);
+
+  // (c) action_required-only runs + completed clean Copilot review emits ACTION_REQUIRED yield signal
+  const actionReqCleanTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makeActionReqPrPayload({
+          reviews: [
+            {
+              databaseId: 502,
+              state: "COMMENTED",
+              submittedAt: "2026-12-17T10:05:00Z",
+              author: { login: "copilot-pull-request-reviewer" },
+              commit: { oid: "head123" },
+              body: "",
+            },
+          ],
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: actionReqRunsPayload, stderr: "" };
+  });
+  assert.equal(actionReqCleanTick.events[0].type, "ACTION_REQUIRED");
+  assert.equal(actionReqCleanTick.events[0].actionRequiredOnly, true);
+  assert.equal(actionReqCleanTick.events[0].copilotReviewComplete, true);
+  assert.equal(actionReqCleanTick.events[0].actionRequiredRuns.length, 1);
+  assert.equal(actionReqCleanTick.events[0].actionRequiredRuns[0].runId, 40110872292);
+  assert.match(actionReqCleanTick.events[0].remediation, /actions\/runs\/40110872292\/approve/);
+  assert.match(actionReqCleanTick.events[0].remediation, /^Approve and rerun action_required workflow runs/);
+  assert.match(actionReqCleanTick.events[0].remediation, /yield for external maintainer workflow approval/);
+
+  // (c2) action_required-only runs + still-running check + clean Copilot review keeps polling (ci:running)
+  const actionReqWithRunningCheckTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
+    if (ghArgs[1] === "graphql") {
+      return {
+        ok: true,
+        stdout: makeActionReqPrPayload({
+          reviews: [
+            {
+              databaseId: 503,
+              state: "COMMENTED",
+              submittedAt: "2026-12-17T10:06:00Z",
+              author: { login: "copilot-pull-request-reviewer" },
+              commit: { oid: "head123" },
+              body: "",
+            },
+          ],
+          contexts: [
+            { __typename: "CheckRun", name: "CI", status: "COMPLETED", conclusion: "ACTION_REQUIRED" },
+            { __typename: "CheckRun", name: "cla", status: "IN_PROGRESS", conclusion: null },
+          ],
+        }),
+        stderr: "",
+      };
+    }
+    return { ok: true, stdout: actionReqRunsPayload, stderr: "" };
+  });
+  assert.equal(actionReqWithRunningCheckTick.events.length, 0);
+  assert.equal(actionReqWithRunningCheckTick.status.phase, "ci:running|review:copilot-done");
+
+  // When both action_required and genuine failures coexist, CI_FAILED fires immediately with both instructions
   const mixedActionReqTick = await evaluatePrPollTick(watchArgs, (ghArgs) => {
     if (ghArgs[1] === "graphql") {
       return { ok: true, stdout: gqlRunningPayload, stderr: "" };
@@ -2180,7 +2315,7 @@ test("evaluatePrPollTick supports ETag 304 caching, adaptive intervals, and rate
             head_branch: "update-marketplace",
             status: "completed",
             conclusion: "action_required",
-            html_url: "https://github.com/github/evals/actions/runs/40110872292",
+            html_url: "https://github.com/example-org/sample-repo/actions/runs/40110872292",
           },
           {
             id: 40110872293,
@@ -2190,7 +2325,7 @@ test("evaluatePrPollTick supports ETag 304 caching, adaptive intervals, and rate
             head_branch: "update-marketplace",
             status: "completed",
             conclusion: "failure",
-            html_url: "https://github.com/github/evals/actions/runs/40110872293",
+            html_url: "https://github.com/example-org/sample-repo/actions/runs/40110872293",
           },
         ],
       }),
