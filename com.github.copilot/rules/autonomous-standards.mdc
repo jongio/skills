@@ -1,5 +1,5 @@
 ---
-description: Repo standards, spawns, coordination
+description: Repo standards & coordination
 alwaysApply: true
 ---
 
@@ -20,10 +20,10 @@ alwaysApply: true
   `merge_policy`; always use `ask_user` even in `autopilot` (field
   `title`+`description`, durable); flag stale manual-only `queued` items & held
   counts; stay silent on no-op sweeps/archive/idle notices.
-- **Verify rendered UI:** Inspect or note gaps.
+- **Verify rendered UI:** Inspect/note gaps.
 - **Auto-archive:** Reconcile unarchived `done`/`cancelled` non-scheduled
   code/PR stragglers on wakeups/sweeps; `archive_session` only `idle`,
-  verified-merged worktrees, cancelled closed PRs (0 unpushed), or
-  zero-turn stubs (no open work/questions/schedules); never auto-archive
+  verified-merged worktrees, cancelled closed PRs (matching head, 0 unpushed),
+  or zero-turn stubs (no open work/questions/schedules); never auto-archive
   research/review/doc-analysis/planning/audit sessions (keep open; children
   never report "ready to archive").

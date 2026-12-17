@@ -32,7 +32,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
   assert.match(rule, /only `idle`,\s+verified-merged/);
-  assert.match(rule, /cancelled closed PRs/);
+  assert.match(rule, /cancelled closed PRs \(matching head, 0 unpushed\)/);
   assert.match(rule, /zero-turn stubs/);
   assert.match(rule, /no open work\/questions\/schedules/);
   assert.match(
