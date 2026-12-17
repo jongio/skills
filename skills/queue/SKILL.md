@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.6"
+  version: "1.2.7"
 ---
 
 # Queue
@@ -111,8 +111,13 @@ backlog down to zero:
 - Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile unarchived `done`/`cancelled` children
   under the strict 3-part archive gate (`archive_session`) per [coordination reference](references/coordination.md),
   **never auto-archiving research, review, doc-analysis, planning, or audit sessions**.
-- Keep the single-writer merge pipeline moving across `ready_to_merge` branches (auto-draining release-held branches
-  and reporting non-zero held/blocked counts per [coordination reference](references/coordination.md)), resume parked
+- Keep the single-writer merge pipeline moving across `ready_to_merge` branches (under default `merge_policy=ask`, batch
+  multiple green, reviewed/approved, merge-ready PRs in the same sweep or completion wakeup into one structured
+  `ask_user` merge card per sweep - multi-select or approve-all with `Q-ID`, PR link, CI/review status, and merge order
+  - then execute approved merges serially under the per-repo single-writer merge lock or enqueue in order under GitHub
+  Merge Queue with exact-head pinning and re-verify/rebase when `<default>` advances; auto-draining release-held
+  branches and reporting non-zero held/blocked counts per [coordination reference](references/coordination.md)), resume
+  parked
   `owner_session_id` whose upstream merged, launch ready non-overlapping `queued` items up to `max_parallel_workers`
   (when `auto`, check host CPU/RAM/disk health plus WSL `/tmp` free space and VM memory headroom when applicable before
   launching heavy workers; honor inline updates like `"set max_parallel_workers to auto"` by updating `project_config`

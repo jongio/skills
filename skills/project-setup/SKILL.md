@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.6"
+  version: "1.4.7"
 ---
 
 # Project Setup
@@ -33,7 +33,12 @@ Configure Project settings, delivery, models, and standards.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
    - **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`merge_policy`**, **`release_freeze`**, **`release_orchestration`**, & **`post_rebase_checks`**: `merge_policy`
-     defaults to `ask` (`auto` unattended). `post_rebase_checks` defaults to `touched-path` (fast touched-path checks on
+     defaults to `ask` (`auto` unattended); under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green,
+     reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured
+     `ask_user` merge card per sweep instead of prompting one PR at a time, then execute approved merges serially under
+     the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and
+     re-verify/rebase when `<default>` advances per [manager sweep](references/manager-sweep.md). `post_rebase_checks`
+     defaults to `touched-path` (fast touched-path checks on
      disjoint rebases, failing closed to `full` for overlapping files, schemas, manifests/lockfiles, shared contracts,
      or unverified disjointness; or `full`). `release_freeze` defaults to `auto` (freeze `<default>` merges/prod
      deploys/heavy CI during a `P0` cut, or `on`/`off`; never halt worktree launches: keep launching non-overlapping
