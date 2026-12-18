@@ -46,7 +46,7 @@ function standaloneFields(header, label) {
     if (!fields.has(name)) continue;
     const value = fields.get(name).trim().replace(/^(?:#.*\n)+/, "");
     if (/^["']/.test(value)) {
-      const quoted = value.match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:\s+#[^\n]*)*$/s);
+      const quoted = value.match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:[ \t]+#[^\n]*)?(?:\n#[^\n]*)*$/s);
       assert.ok(quoted, `${label} malformed quoted ${name}`);
       fields.set(name, quoted[1].slice(1, -1));
     } else if (/^[>|][+\-\d]*(?:[ \t]+#.*)?(?:\n|$)/.test(value)) {

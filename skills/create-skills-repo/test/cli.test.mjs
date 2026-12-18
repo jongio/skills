@@ -736,7 +736,7 @@ test("generated distribution-manifests test enforces Agent Skills v1 SKILL.md fr
     ['"   " # comment', /description must not be empty/],
     [">\n  # Heading"],
     ["|- # comment\n  # Heading"],
-    ['"Use \\"quotes\\" # here" # comment'],
+    ['"Use \\"quotes\\" # here" # inline # comment\n  # next line'],
     ["'It''s a\n  # heading'"],
     [`It's a "plain" value # comment`],
   ]) {
