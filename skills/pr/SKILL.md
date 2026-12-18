@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # PR Workflow
@@ -43,7 +43,8 @@ support never blocks delivery.
    `code-review` or one bounded read-only cross-model review when no matching
    review evidence exists; forbid the reviewer from editing or running commands.
    Your own reread does not count. Invoke `doc-doctor` for the documentation
-   review. Stop if a required skill is missing; tell the user how to install it.
+   review. If a required skill is missing, run its check inline, note the install
+   command, and continue.
 
    Reuse `ready` only for the same goal and exact proposed content. Verify its
    manifest against all staged, unstaged, and untracked paths, including Git
@@ -61,8 +62,9 @@ support never blocks delivery.
    builders, and repetitive test boilerplate before publishing.
    Doc-only edits invalidate the readiness manifest, so refresh `ready` and any
    affected doc checks without repeating unchanged code review or unrelated
-   tests. Only `READY` passes. Fix confirmed in-scope defects and recheck; stop
-   on unresolved gaps. A change to `ready` itself uses focused contract tests
+   tests. `READY` passes. On `NOT READY`, fix confirmed in-scope defects and
+   recheck. On `READY WITH GAPS`, close the gaps you can, disclose the rest in the
+   PR body, and continue; failed required checks still block. A change to `ready` itself uses focused contract tests
    and scoped review, security, lint, and build checks instead.
 3. **Commit.** Stage only intended files and verify the staged tree matches the
    reviewed manifest using

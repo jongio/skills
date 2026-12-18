@@ -29,7 +29,7 @@ test("design review distinguishes incomplete work from unnecessary complexity", 
 test("unverified evidence cannot pass the gate, including tests of a different staged tree", () => {
   assert.match(skill, /working tree is not proof about a different staged tree/);
   assert.match(skill, /READY WITH GAPS/);
-  assert.match(skill, /blocks handoff/);
+  assert.match(skill, /Not a passing verdict/);
   assert.match(skill, /never use it for a check that could not run/);
 });
 

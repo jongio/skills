@@ -9,25 +9,16 @@ npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --
 ```
 
 Invoke `/go <context>` with an issue, conversation, code, or error.
-`go` understands the change, runs [`gut-check`](../gut-check/SKILL.md) before
-writing tests or code (including on pre-existing branch commits) to verify
-product/UX fit, entry-point placement, deferred-slice public API debt, and
-real-world signal quality, and pairs it with a bounded read-only `rubber-duck`
-plan review for public-surface, UX, or deferred-slice changes (fast-pathing
-small reversible internal fixes). If `gut-check` or plan-time `rubber-duck`
-raises a material design concern (`ASK_USER` or `WAIT_OR_REDESIGN`), `go`
-stops and asks the user before running `test-doctor` or editing code.
-Once the design clears, `go` plans, runs targeted regression tests with Test
-Doctor before implementation, then implements the change. It trims abstractions
-and exports that no production caller or API contract needs.
-After review, `go` normally calls [`ready`](../ready/SKILL.md) on the
-whole proposed PR with the original goal, current evidence, and a request for a
-second look; only `READY` permits handoff. When the task introduces or materially
-updates `ready`, `go` does not invoke the new skill on itself; it uses focused
-contract tests and scoped review, security, lint, and build evidence instead.
-Any failed or unverified required check blocks either handoff. The bootstrap
-exception and evidence pass to `pr`, which reuses matching evidence and owns Git,
-CI, reviews, and merge.
+`go` drives the request end to end. It treats a plan, recommendation, or
+review verdict as a step to act on and asks only before irreversible, costly,
+messaging, or publishing actions, or when the request is truly ambiguous.
+For larger or high-risk designs it runs [`gut-check`](../gut-check/SKILL.md)
+and applies its recommendation. It plans, adds regression tests with Test
+Doctor, implements the change, gets an independent review, and fixes what the
+review finds. Before handoff it runs [`ready`](../ready/SKILL.md) as a quick
+self-check and fixes confirmed findings. Failed required tests, lint, or builds
+block handoff until fixed. `pr` then owns Git, CI, reviews, and merge, and the
+default merge mode still waits for your approval.
 Only `pr` invokes `doc-doctor`, so calling `go` does not run it twice.
 `go` runs every workflow step on every run, including an independent review, and
 always calls `pr`. When publishing is not allowed or possible, `pr` stops after

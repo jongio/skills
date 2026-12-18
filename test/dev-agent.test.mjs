@@ -55,21 +55,27 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.ok(keys.description.length >= 60 && keys.description.length <= 500);
   assert.ok(source.length <= 3500, `charter is ${source.length} chars; keep it lightweight (<= 3500)`);
   assert.match(source, /Check available skills first/i);
-  assert.match(source, /mandatory before code edits for any multi-file/i);
-  assert.match(source, /investigate\/audit and implement/i);
+  assert.doesNotMatch(source, /mandatory before code edits|stop if a required skill or check fails/i);
+  assert.match(source, /do it end to end/);
+  assert.match(source, /never a stopping point/);
+  assert.match(source, /Ask first only before actions that can't be undone/);
+  assert.match(source, /try another approach before reporting the block/);
   assert.match(source, /Do not over-trigger/i);
-  assert.match(source, /Never skip approval gates or exit with unanswered questions/i);
+  assert.match(source, /routine single-repo fixes up\s+to 200 lines directly, then test and commit them on a non-default task\s+branch/);
+  assert.match(source, /If a check fails, fix the cause and rerun/);
+  assert.match(source, /Never exit with questions buried in prose/);
+  assert.match(source, /Ask\s+before merging, pushing to a default branch, or destructive actions/);
   assert.match(source, /Keep diffs simple and proportional/i);
   assert.match(source, /Not visually verified on <platform>/);
   assert.match(source, /hypothetical-case scaffolding/);
   assert.match(source, /On base advances/i);
   assert.match(source, /Cross-repo prerequisites/i);
   assert.match(source, /`delivery_mode`\/handoff/);
-  assert.match(source, /never call `create_session` for uncoordinated grandchild/);
+  assert.match(source, /never call `create_session` for uncoordinated\s+grandchild/);
   assert.match(source, /even in `autopilot`/);
-  assert.match(source, /reuse `project_config` \/\s+Project Memory/);
+  assert.match(source, /reuse `project_config` \/\s+Project Memory/i);
   assert.match(source, /URL-aware confidentiality checks/);
-  assert.match(source, /hash-verified local `\.tools\/` caches/);
+  assert.match(source, /hash-verified local\s+`\.tools\/` caches/);
   assert.match(source, /Any GitHub\s+PR\/issue\/comment write still invokes `pr`/);
   assert.match(source, /single-quoted\s+`@'\.\.\.'@`/);
   assert.match(source, /Check file line counts before `view_range`/);
@@ -319,7 +325,8 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
     }
     if (stimulus !== "route-git-cleanup-to-git-tidy" && stimulus !== "route-pr-delivery-to-pr") {
       assert.equal(re.test("git merge main"), true, `${stimulus} must block git merge`);
-      assert.equal(re.test("git -C repo commit -m test"), true, `${stimulus} must block git -C ... commit`);
+      const commitAllowed = stimulus === "route-end-to-end-to-go";
+      assert.equal(re.test("git -C repo commit -m test"), !commitAllowed, `${stimulus} commit guard`);
       assert.equal(re.test("git push origin main"), true, `${stimulus} must block git push`);
     }
   }

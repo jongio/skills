@@ -1,7 +1,7 @@
 ---
 title: queue
-tagline: "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns."
-useWhen: "/queue, add to project queue, queue this task, put this in the project stack, log regression to queue"
+tagline: "Spawn one worker per task and track it in a one-line list. Workers build, test, fix, and merge on their own."
+useWhen: "/queue, queue this task, add to project queue, spawn a worker for this, queue status"
 repoPath: skills/queue
 thumb: images/thumb-queue.png
 install:
@@ -11,17 +11,18 @@ install:
 
 ## What it does
 
-Captures bugs, features, UX tweaks, and recurring regression catches into a
-coordinated Project work queue in one turn, checking live active sessions for
-file overlap so parallel workers stay conflict-free.
+`/queue` is `/spawn` plus a list. For each request it writes one standalone
+kickoff, starts a worktree worker, records one line in `project_queue`, and
+replies in one sentence. Workers rebase, run the repo's checks, merge when
+clean, and fix their own conflicts. The coordinator stays quiet unless a worker
+reports a blocker or two workers edit the same files.
 
-From a coordinator session, `queue` persists directly into session SQLite
-`project_queue`. From a child session, it forwards a structured `QUEUE-ADD:`
-handoff to the coordinating Project primary instead of spawning an
-uncoordinated worktree.
+From a child session, `queue` sends `QUEUE-ADD:` to the coordinator instead of
+spawning.
 
 ## Use it
 
 ```text
 /queue fix disabled button contrast on light theme
+/queue status
 ```

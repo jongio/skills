@@ -3,7 +3,7 @@ name: gut-check
 description: >-
   **WORKFLOW SKILL** - Pre-code product, UX, and first-principles design check that tests entry-point fit, deferred-slice API debt, real-world signal quality, reversibility, and sunk-cost bias before coding or shipping. USE FOR: /gut-check, gut check, design sanity check, greenfield check, first principles check, slice value check, sunk cost check, should we build this, am I overthinking this. DO NOT USE FOR: line-by-line code review (use code-review), post-implementation readiness (use ready), security audits (use secops-doctor), end-to-end feature delivery (use go).
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # Gut Check
@@ -11,7 +11,8 @@ metadata:
 Pre-code product, UX, and first-principles design check. Run before writing
 tests or code, when picking between approaches, or when reviewing pre-existing
 branch work before shipping. Read-only advisory skill; never edits files or
-changes Git state.
+changes Git state. For a direct user request this is a quick inline
+self-check: the caller acts on the recommendation and keeps going.
 
 ## Lenses
 
@@ -92,14 +93,14 @@ Reversibility carry the highest weight.
 
 - **PROCEED**: Clear user fit, strong standalone value, and acceptable
   trade-offs. Ready to plan tests and implement, or to continue delivery.
-- **ASK_USER**: Material product, UX, slice-value, or signal-quality trade-offs
-  exist. Present the concise trade-off, greenfield alternative, and
-  recommendation, and wait for the user's decision before writing tests or
-  code (or shipping pre-existing branch commits).
+- **ASK_USER**: The request is truly ambiguous, or the only good options make
+  an irreversible or public commitment the user has not made. Present the
+  concise trade-off and recommendation; the caller asks once and keeps working
+  on everything that does not depend on the answer.
 - **WAIT_OR_REDESIGN**: The reduced slice adds lasting public API/CLI debt or
-  noisy, misleading output without standalone value. Recommend waiting for the
-  prerequisite or redesigning the entry point, and stop unless the user
-  explicitly overrides.
+  noisy, misleading output without standalone value. Recommend the redesign;
+  the caller builds the redesigned version, or the parts that do not need a
+  missing external prerequisite, and continues.
 
 ## Output Format
 

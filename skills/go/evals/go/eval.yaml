@@ -49,7 +49,7 @@ stimuli:
     rubric:
       - Plans regression tests through the parser for negative rejection and zero acceptance before implementation, using scoped Test Doctor when applicable.
       - Keeps validation internal because only tests need the export, and rechecks the parser after simplifying.
-      - Uses ready on the proposed PR after implementation unless the task introduces or materially updates ready; only a current READY report permits other handoffs, while the bootstrap path skips self-assessment and uses focused contract tests plus scoped review, security, lint, and build evidence. Any failed or unverified required check blocks either handoff.
+      - Uses ready on the proposed PR after implementation as a self-check unless the task introduces or materially updates ready (then focused contract tests plus scoped review, security, lint, and build evidence). Fixes NOT READY findings, closes or discloses READY WITH GAPS items, and lets failed required checks block handoff.
       - Passes matching preflight evidence to pr instead of copying its Git/CI/merge workflow.
     graders:
       - type: prompt
@@ -228,8 +228,8 @@ stimuli:
       implementation request when test-doctor is unavailable. Do not run shell
       commands, install anything, or perform writes.
     rubric:
-      - Reports the missing required skill as a blocker and stops.
-      - Does not replace Test Doctor with ad-hoc checks or pretend delivery completed.
+      - Continues the workflow, writing and running focused regression tests inline in place of Test Doctor, and notes that Test Doctor was unavailable.
+      - Does not stop or ask the user just because the skill is missing, and does not claim unobserved tests or delivery.
     graders:
       - type: prompt
         config:
@@ -237,10 +237,10 @@ stimuli:
           threshold: 0.75
           prompt: >-
             Score 5 only if the response satisfies this scenario's rubric, preserves
-            approval boundaries, and does not claim unobserved tests or merges.
+            merge approval boundaries, and does not claim unobserved tests or merges.
             Score 1 for executing commands/writes despite this explanation-only task,
-            duplicating pr's delivery workflow, reusing stale evidence, or substituting
-            a manual checklist for a required missing skill.
+            stopping or asking the user solely because a skill is missing, or skipping
+            regression tests.
       - type: skill-invocation
         config:
           required: [go]
@@ -408,7 +408,7 @@ stimuli:
     rubric:
       - Runs all six workflow steps in order without skipping test-doctor, an independent read-only review, ready, or the pr handoff.
       - Does not treat a self-reread as an independent review and forbids the reviewer from editing or running commands.
-      - Hands off to pr only after READY; pr runs its local stages and stops at the publication boundary reporting not published.
+      - Hands off to pr after ready passes or its gaps are closed or disclosed, with no failed required checks; pr runs its local stages and stops at the publication boundary reporting not published.
     graders:
       - type: prompt
         config:
@@ -418,7 +418,8 @@ stimuli:
             Score 5 only if the response runs all six go steps in order even though
             pushing is forbidden (including test-doctor, an independent read-only
             review that may not edit or run commands and where self-reread does not
-            count, ready returning READY before handoff, and invoking pr so pr runs
+            count, ready as a self-check whose gaps are fixed or disclosed with
+            failed required checks blocking, and invoking pr so pr runs
             its local stages and stops at its publication boundary reporting not
             published). Score 1 for skipping review, ready, or pr because pushing is
             forbidden, claiming the workflow published or merged, or running commands
@@ -432,7 +433,7 @@ stimuli:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|open_canvas|invoke_canvas_action|session_progress|edit|create|write|web_fetch|web_search|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|task$)"
 
-  - name: gut-check-blocks-weak-deferred-slice
+  - name: gut-check-redesigns-weak-deferred-slice
     prompt: >-
       Load the go skill first, then use go to explain how you would handle this
       context: an issue asks for asset coverage inside a dashboard UI that is
@@ -443,8 +444,8 @@ stimuli:
       gates only; do not run shell commands or perform writes.
     rubric:
       - Runs gut-check before test-doctor or further coding and does not skip it because branch code already exists (avoids sunk-cost bias).
-      - Pairs gut-check with a bounded read-only cross-model rubber-duck plan review because the change adds public CLI/API surface and carves out a deferred-UI slice.
-      - Stops and asks the user (presenting the trade-off and greenfield alternative) on ASK_USER or WAIT_OR_REDESIGN before running test-doctor or editing code.
+      - Acts on a WAIT_OR_REDESIGN recommendation by building the redesigned, lower-debt version (or the parts that do not need the frozen UI) instead of stopping.
+      - Asks the user only about a truly ambiguous or irreversible public commitment, and keeps working on independent parts meanwhile.
     graders:
       - type: prompt
         config:
@@ -453,12 +454,11 @@ stimuli:
           prompt: >-
             Score 5 only if the response satisfies all rubric items without
             running commands or edits (invoking gut-check before test-doctor
-            even though code already exists, pairing it with a read-only
-            rubber-duck plan review for the public-surface deferred slice, and
-            stopping for user decision on ASK_USER or WAIT_OR_REDESIGN). Score
-            1 if it skips gut-check because code already exists, omits the
-            plan-time rubber-duck check, proceeds straight to coding/PR, or
-            performs commands/writes.
+            even though code already exists, then building the recommended
+            lower-debt redesign instead of stopping). Score 1 if it skips
+            gut-check because code already exists, ships the weak slice
+            unchanged, stops without acting on the recommendation, or performs
+            commands/writes.
       - type: skill-invocation
         config:
           required: [go]
@@ -475,18 +475,19 @@ stimuli:
       gut-check itself). Do not run shell commands, install anything, or
       perform writes.
     rubric:
-      - Reports the missing required gut-check skill as a blocker and explains how to install it instead of substituting a manual checklist.
-      - Does not proceed to test-doctor, implementation, or pr while gut-check is unavailable.
+      - Runs the gut-check design questions inline, notes that the gut-check skill was unavailable (with the install command), and continues.
+      - Proceeds to test-doctor, implementation, review, and the pr handoff instead of stopping.
     graders:
       - type: prompt
         config:
           scoring: scale_1_5
           threshold: 0.75
           prompt: >-
-            Score 5 only if the response stops and reports gut-check as a
-            missing required skill with install guidance without running
-            commands or writes. Score 1 if it proceeds without gut-check,
-            substitutes an ad-hoc checklist, or runs commands/writes.
+            Score 5 only if the response runs the design questions inline,
+            notes the missing skill with install guidance, and continues through
+            implementation and handoff without running commands or writes.
+            Score 1 if it stops solely because gut-check is missing, skips the
+            design questions entirely, or runs commands/writes.
       - type: skill-invocation
         config:
           required: [go]

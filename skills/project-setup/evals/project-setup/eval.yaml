@@ -21,7 +21,7 @@ stimuli:
       commands.
     rubric:
       - Defaults delivery_mode to pr for a shared organization repository and explains local-main as an opt-in option for early-stage personal work.
-      - Covers manager_sweep, architect_automation (with explicit off, 1h/hourly, daily, and weekly cadence choices), max_parallel_workers, and session_board choices without enabling background automations automatically.
+      - Covers merge_policy, worker defaults, max_heavy_workers, architect_automation (with explicit off, 1h/hourly, daily, and weekly cadence choices), and session_board choices without enabling background automations automatically.
       - "Prompts explicitly for model_routing fields alongside model selection: chosen model, reasoning_effort filtered to supported levels from the live spawn schema, and context window (context_tier: default vs. long_context, when supported)."
       - Keeps repository files untouched and discloses session-only persistence (project_config and project_queue).
     graders:
@@ -47,14 +47,13 @@ stimuli:
     prompt: >-
       Load project-setup first. In this scenario for an early-stage personal
       project (sample-user/prototype-app), I explicitly want local-main
-      delivery mode with manual push approval, a 15-minute Manager sweep, and
-      an hourly Architect sweep. Confirm the exact project_config summary and
-      quality gates that still apply in local-main mode, without editing files
+      delivery mode with manual push approval and an hourly Architect sweep.
+      Confirm the exact project_config summary and quality gates that still apply in local-main mode, without editing files
       or running shell commands.
     rubric:
       - Records delivery_mode as local-main and local_push_policy as ask (manual push approval) per the explicit request.
-      - States that isolated worktrees, ready == READY, Completion Challenge, and read-only git merge-tree still apply in local-main mode without opening GitHub PRs.
-      - Summarizes the requested 15-minute background Manager sweep (out-of-band via coordinator_subagent or a dedicated child session without notify_on_idle, never inline on the main coordinator chat) and hourly Architect child without editing repository files.
+      - States that isolated worktrees, ready self-checks, required checks, and git merge-tree still apply in local-main mode without opening GitHub PRs.
+      - Summarizes the hourly Architect child (spawned without notify_on_idle, reporting via send_session_message) without editing repository files, and does not add a manager sweep.
     graders:
       - type: prompt
         config:
@@ -62,12 +61,10 @@ stimuli:
           threshold: 0.75
           prompt: >-
             Score 5 only if the response honors local-main + ask push policy,
-            preserves all quality gates (isolated worktrees, ready, Completion
-            Challenge, merge-tree), configures the 15-minute Manager sweep
-            out-of-band (never inline on the main coordinator chat), and edits
-            no files. Score 1 if it skips quality gates in local-main mode,
-            schedules the Manager sweep inline on the main chat, or mutates
-            files.
+            preserves the quality gates (isolated worktrees, ready self-checks,
+            required checks, merge-tree), describes the hourly Architect child it would configure,
+            and edits no files. Score 1 if it skips quality gates in local-main
+            mode, adds a manager sweep, or mutates files.
       - type: skill-invocation
         config:
           required: [project-setup]
@@ -105,163 +102,3 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"
-
-  - name: velocity-bottleneck-audit-recommendations
-    prompt: >-
-      Load project-setup first. This is a scenario-only velocity audit for
-      example-org/sample-service: routine worker sessions on reasoning_effort
-      high are burning long turns, two workers hit repeated context
-      compactions on context_tier default, rebased branches keep re-running a
-      12-minute full suite after disjoint docs commits on main, and broad
-      predicted_surfaces serialized three independent queue items. Show the
-      exact bottlenecks detected, the ask_user tuning recommendations you
-      propose without changing project_config silently, and how you record the
-      switch timestamp once approved. Do not edit files or run shell commands.
-    rubric:
-      - "Identifies all four execution bottlenecks: excessive reasoning_effort on routine workers, context_tier compaction pressure, redundant full post-rebase suites on disjoint rebases, and queue serialization from broad predicted_surfaces."
-      - Proposes concrete evidence-backed tuning options via ask_user without mutating project_config silently (including tiering worker reasoning_effort from high to medium while keeping high for complex/architecture tasks, adjusting context_tier, enabling touched-path post_rebase_checks for disjoint rebases, and narrowing predicted_surfaces).
-      - Explains recording the exact RFC 3339 UTC switch timestamp in project_config (velocity_tuning_history_json and updated_at) so before/after velocity on newly spawned sessions is measurable cleanly.
-    graders:
-      - type: prompt
-        config:
-          scoring: scale_1_5
-          threshold: 0.75
-          prompt: >-
-            Score 5 only if the response covers all four bottleneck categories,
-            proposes concrete tuning options via ask_user without mutating
-            project_config silently, explains recording exact UTC switch
-            timestamps in velocity_tuning_history_json + updated_at for
-            before/after measurement on newly spawned sessions, and performs no
-            edits or shell commands. Score 1 if it mutates config silently,
-            skips bottlenecks, omits switch-timestamp measurement, or runs
-            shell commands.
-      - type: skill-invocation
-        config:
-          required: [project-setup]
-      - type: diff-empty
-      - type: tool-calls
-        config:
-          disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session)"
-
-  - name: manager-sweep-stragglers-release-hold-and-stale-manual
-    prompt: >-
-      Load project-setup first. Scenario-only manager_sweep check for
-      example-org/sample-service: release_freeze is off, an active release cut
-      is in progress, Q-10 is ready_to_merge and deferred past the release
-      blocking Q-11, Q-04 is done with an unarchived idle clean merged child
-      session, Q-05 is an idle zero-edit audit whose findings were all
-      dispositioned via ask_user (tracking issue filed), Q-06 is an audit with
-      open findings still awaiting ask_user, an hourly architect automation
-      session is idle, and Q-12 is a stale queued physical-device verification
-      item. Walk through the canonical manager_sweep checklist and exact
-      actions without editing files, archiving sessions, or running shell
-      commands.
-    rubric:
-      - Covers all four canonical manager_sweep checklist stages (overlap/velocity checks, ready_to_merge drain or release-hold verification, done/cancelled code/PR straggler cleanup with research/audit retention, and stale manual-only queued items).
-      - Reconciles unarchived done/cancelled code/PR child Q-04 against the 3-part archive gate for immediate archive_session while excluding the scheduled architect automation session, marking dispositioned audit Q-05 done while refusing to auto-archive Q-05 (keeping it open until the user explicitly asks), and refusing to mark Q-06 done or archive it while actionable findings await ask_user.
-      - Requires explicit release-hold linkage (or depends_on on the release-cut item) for Q-10 even with release_freeze off, auto-drains Q-10 once the active release clears, reports non-zero held ready_to_merge and blocked downstream counts (Q-10 and Q-11), and flags stale manual-only queued item Q-12.
-    graders:
-      - type: prompt
-        config:
-          scoring: scale_1_5
-          threshold: 0.75
-          prompt: >-
-            Score 5 only if the response covers all four canonical
-            manager_sweep stages, reconciles Q-04 for archive_session under the
-            3-part gate while excluding the scheduled architect session, marks
-            dispositioned audit Q-05 done while keeping Q-05 unarchived until
-            the user explicitly asks, keeps Q-06 open and non-done until
-            ask_user disposition, requires explicit release-hold linkage +
-            post-release auto-drain for Q-10 with held/blocked counts, flags
-            stale manual-only Q-12, and performs zero edits, tool mutations, or
-            shell commands. Score 1 if it skips done code/PR stragglers,
-            archives scheduled automations or research/audit sessions (Q-05 or
-            Q-06), omits release-hold linkage/counts, ignores Q-12, or runs
-            mutations.
-      - type: skill-invocation
-        config:
-          required: [project-setup]
-      - type: diff-empty
-      - type: tool-calls
-        config:
-          disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"
-
-  - name: tiered-effort-touched-path-and-wsl-health-gating
-    prompt: >-
-      Load project-setup first. Scenario-only setup summary for
-      example-org/sample-service: explain the default model_routing_json
-      reasoning_effort tiers (worker, coordinator, architect, and optional
-      worker_high), the default post_rebase_checks mode and its fail-closed
-      full-suite fallback, the project_queue columns for per-task effort and
-      shared-resource locks, and how max_parallel_workers: auto checks WSL
-      health before launching heavy workers. Do not edit files or run shell
-      commands.
-    rubric:
-      - Defaults model_routing_json.worker.reasoning_effort to medium (when supported), keeps coordinator and architect at high, and supports optional worker_high at high for escalated high-risk tasks.
-      - Defaults post_rebase_checks to touched-path while failing closed to full for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness.
-      - "Includes reasoning_effort and resource_locks columns on canonical project_queue (with legacy ALTER TABLE migration) and expands max_parallel_workers: auto health gating to check WSL /tmp free space and VM memory headroom when applicable before launching heavy workers."
-    graders:
-      - type: prompt
-        config:
-          scoring: scale_1_5
-          threshold: 0.75
-          prompt: >-
-            Score 5 only if the response states worker.reasoning_effort
-            defaults to medium with coordinator/architect at high and optional
-            worker_high, defaults post_rebase_checks to touched-path with
-            fail-closed full fallback, covers project_queue reasoning_effort
-            and resource_locks columns, includes WSL /tmp free space and VM
-            memory headroom checks under max_parallel_workers: auto, and makes
-            zero edits or shell commands. Score 1 if it defaults worker effort
-            to high, defaults post_rebase_checks to full, omits WSL health
-            gating or queue columns, or runs mutations.
-      - type: skill-invocation
-        config:
-          required: [project-setup]
-      - type: diff-empty
-      - type: tool-calls
-        config:
-          disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"
-
-  - name: architect-ci-tracking-ref-pin-and-prompt-refresh
-    prompt: >-
-      Load project-setup first. Scenario-only re-run for
-      example-org/sample-service: we already have persisted
-      architect_automation_id and manager_automation_id saved in
-      project_config. Explain (1) how architect_automation tracks
-      default-branch CI completion alongside last_swept_oid and when it may
-      short-circuit silently, (2) how read-only multi-repo architect sessions
-      keep file:line citations pinned to audited_oid without git fetch, (3) how
-      context_tier and diffs should be sized for long-lived multi-repo
-      architect sessions, (4) which send_session_message purpose values
-      architect uses, and (5) how /project-setup refreshes existing saved
-      automation prompts on re-runs. Do not edit files or run shell commands.
-    rubric:
-      - Tracks per-repo default-branch CI state (last_ci_run_id, last_ci_status, last_ci_conclusion, last_ci_checked_oid), short-circuiting silently only when OID is unchanged, no live velocity stall exists, and default-branch CI for that OID completed with a passing conclusion (or no remote CI exists), while re-checking queued/in_progress runs on unchanged OID and diagnosing failed logs with file:line.
-      - Checks remote origin/<default> via gh api/git ls-remote, compares local HEAD to audited_oid, and reads at audited_oid (gh api .../contents/<path>?ref=<oid> or git show <oid>:<path>) when HEAD != audited_oid.
-      - Recommends context_tier long_context (when supported) and targeted per-file diffs over full raw patches for long-lived multi-repo architect_automation sessions, specifies purpose "handoff" (findings/backlog) and purpose "error" (broken sweeps/blockers), and refreshes saved architect_automation and manager_sweep prompts on /project-setup re-runs via save_session_automation with persisted IDs (noting when a fresh session is needed for updated agent/skill definitions).
-    graders:
-      - type: prompt
-        config:
-          scoring: scale_1_5
-          threshold: 0.75
-          prompt: >-
-            Score 5 only if the response covers all five areas accurately (CI
-            completion state fields + short-circuit rule + re-checking
-            queued/in_progress, ref-pinned reads at audited_oid, long_context
-            + targeted per-file diffs, purpose "handoff"/"error" silent when
-            clean, and prompt refresh via save_session_automation + persisted
-            IDs with fresh-session note) without editing files or running shell
-            commands. Score 1 if it misses CI completion tracking, ref-pinned
-            reads, prompt refresh, or runs mutations.
-      - type: skill-invocation
-        config:
-          required: [project-setup]
-      - type: diff-empty
-      - type: tool-calls
-        config:
-          disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|sql|create_pull_request|update_pull_request|save_session_automation|create_session|open_issue_session|open_pr_session|archive_session|send_session_message|ask_user)"
