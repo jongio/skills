@@ -4,11 +4,12 @@ description: >-
   **WORKFLOW SKILL** - Spawn one worker session per bug, feature, or ratchet
   and track it as one line in the Project list. Workers build, test, fix, and
   merge on their own. USE FOR: /queue, queue this task, add to project queue,
-  spawn a worker for this, queue status. DO NOT USE FOR: implementing a single
-  change directly (use go), setting up Project defaults (use project-setup),
-  or GitHub issue triage (use backlog-groom).
+  spawn a worker for this, queue status, Project Triage decisions,
+  TRIAGE-OBSERVE, reopen a deferred Project issue. DO NOT USE FOR:
+  implementation (use go), Project setup (use project-setup), or general
+  GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Queue
@@ -23,7 +24,8 @@ data-deleting, costly, messaging, or publishing actions, or when the request is 
 
 ## Workflow
 
-On each request, do these steps and nothing else:
+For Project Triage handoffs and reopen requests, use the [Triage workflow](references/triage.md) first.
+For ordinary queue requests, do these steps and nothing else:
 
 1. **Split only clearly separate work** into one item per deliverable or target repo. Ask once only when the request
    is truly ambiguous.
@@ -65,6 +67,7 @@ instead of spawning.
   and the other to rebase after it merges. When the first merges, tell the second to continue.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
 - When a heavy worker finishes, start the oldest `queued` heavy item (steps 4-5) and set it `in_progress`.
+  With Triage enabled, also check waiting Triage decisions using its claim gate before filling free slots.
 - `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
   row's `status`, and print one line per item.
 

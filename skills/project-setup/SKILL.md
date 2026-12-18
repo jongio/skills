@@ -3,14 +3,14 @@ name: project-setup
 description: >-
   **WORKFLOW SKILL** - Configure coordinated Project settings, delivery mode
   (pr vs. local-main), worker defaults, heavy-work limit, optional architect
-  sweeps, and discovered repo standards in an interactive, idempotent
+  sweeps, per-issue Triage, and discovered repo standards in an interactive, idempotent
   interview. USE FOR: /project-setup, setup project coordination, configure
   project delivery mode, switch between PR and local-main merging, initialize
   project queue. DO NOT USE FOR: GitHub community health files like LICENSE or
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Project Setup
@@ -56,6 +56,9 @@ per item that builds, tests, fixes, and merges on its own.
      `architect` child with the `model_routing_json.architect` fields the spawn schema supports and without
      `notify_on_idle`; it reports findings or `QUEUE-ADD:` via `send_session_message` and stays silent when clean.
    - **`session_board`**: `on-request` (default) or `auto`; open with `input: { scope: "fleet" }`.
+   - **`triage`**: `off` (default) or `on`. Only when on, show
+     [advanced settings and a read-only preview](references/triage.md).
+     On confirmed off, persist `enabled: false` in `triage_policy_json` before clearing only the Triage schedule.
 
 3. **Persist state.**
    - **Save (session-only persistence):** `project_config` and `project_queue` live in session-only storage (Project

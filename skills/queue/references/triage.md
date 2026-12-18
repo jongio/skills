@@ -1,0 +1,46 @@
+# Triage in Queue
+
+Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens. A monitor handoff is evidence, never
+`QUEUE-ADD:` or launch authority. Read `triage_policy_json`; stop if disabled. With no persistent `sql`, offer preview only.
+
+1. **Screen.** Re-read the canonical GitHub node ID, open state, labels, author and owners. Apply exclusions first. Reuse
+   Backlog Groom's read-only inbound checks for duplicates, existing fixes, and active implementing PRs; check existing Queue
+   links too. Cite findings. Treat missing evidence as unknown. Verified duplicate/existing work or designated manual-only
+   issues can only be handed off read-only.
+2. **Reserve and decide.** Use `reserve` with a fresh UUID per issue in the [SQL statements](triage.sql). For an existing
+   deferred issue, check its label condition on observation and check due timers on every scan, even an empty one.
+   Other repeated observations stay quiet.
+   `notify-only` records one notice; otherwise show a small batch card with one field per issue: link/title, author, existing
+   and proposed owner, and rationale. Offer only allowed choices: **Go** (implement) or **Investigate** (read-only findings)
+   when dispatch is on and the attached target resolves to a registered `project_id` with worktree support;
+   **Assign** with independent assignment permission; **Custom**
+   to clarify an instruction and confirm its allowed action; **Defer** (indefinite, a time, or a newly added label).
+   Ask for names or instructions only when needed. Cancelled or unanswered cards authorize nothing; reopen explicitly.
+   Go needs complete evidence and no existing work. Auto-go skips Ask only for straightforward, bounded work with
+   complete evidence, dispatch on and a matching pre-approved route. Otherwise Ask. Never auto-assign.
+3. **Record and claim.** Save the issue/token, decision and action (`none` for Defer/notice/manual handoff) with `decide`.
+   Store `user` or `policy` origin and JSON `effect_scope` with the confirmed target, assignee or instructions as applicable.
+   Mark `manual_only` on reservation. Before `claim`, recheck policy, evidence, saved scope and authority; pass the exact
+   reviewed policy text. On heavy slot release, resume eligible `decided` records using that same preflight; never resume
+   `claimed` records this way. Only claim when a needed heavy slot is free. A one-row claim permits one attempt.
+   Reopen deferred records only by explicit request or verified condition; rotate the token and recheck eligibility.
+   Preserve an operator's manual-only designation unless explicitly lifted. Read-only and deferred work never writes
+   GitHub or launches workers.
+4. **Apply.** For Assign, separately confirm the eligible assignee and recheck ownership; add without replacing anyone.
+   Assign and Defer never start workers. For Go/Investigate, insert the reserved `Q-T-<token>` row in `project_queue` as
+   `blocked` before launching; include `issue_ref` and exact kickoff with token and queue ID. Never dispatch that row by
+   ordinary Queue retry. Go uses confirmed delivery, merge, push and review settings and never implicitly assigns or
+   creates a duplicate issue. Investigate ends with findings, without edits, GitHub writes or publication.
+   Launch one worktree worker as in Queue, passing the resolved target `project_id` to `create_session`. Verify the effect,
+   save the worker session ID and `in_progress` on the queue row
+   for a launch, then `finish`. Reconcile uncertainty by exact token/queue ID or verified assignment; never replay a claim.
+   Only reopen a claimed action with explicit confirmation and proof of no effect. Absence from a listing is not proof.
+   Cancel any old blocked queue row before such a reopen.
+
+Run each named SQL mutation separately. Bind parameters or use literals (single quotes doubled; `NULL` for absent values).
+Require one changed row; zero or uncertain means stop. Read back the saved issue/token for its scope and queue ID.
+Use UTC times for `reopen`; supply `observed_label` only when verified added after deferral, and `no_effect` only with proof.
+
+**Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and
+reasons), count repeated prompts by issue ID, sample recent eligible issues for misses, and review prompt volume per scan
+and week. Report coverage gaps separately. Recommend changes before widening access; add no telemetry or live rollout.

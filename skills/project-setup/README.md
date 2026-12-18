@@ -22,6 +22,9 @@ and local multi-session workspaces.
 - Initializes session SQLite `project_config` and a small `project_queue` list
   (or untracked `<git-common-dir>/project-state.json`) without modifying
   tracked repository files.
+- Optionally configures [per-issue Triage](references/triage.md). Setup
+  previews recent issues before saving. Triage and its schedule default to
+  off, and each repository defaults to read-only.
 
 Day-to-day work then runs through `queue`: one worker per item that builds,
 tests, fixes, and merges on its own while the coordinator stays quiet.
