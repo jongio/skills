@@ -42,10 +42,9 @@ brittle state machines:
 4. **Queue, merge-lock, and retry/polling bottlenecks:** Broad
    `predicted_surfaces`, speculative same-repo `depends_on` holds, slow
    single-writer merge-lock waits, or tight retry/polling loops inflating
-   wall-clock lead time. For simultaneous heavy check timeouts on the same host,
-   compare CPU, memory and disk load with each run's logs to isolate individual
-   failures. Flag contention only with supporting load evidence. Agent idle alone
-   cannot confirm command exit; report uncertain runs to the coordinator.
+   wall-clock lead time. Before attributing simultaneous timeouts to host
+   contention, compare CPU, memory and disk load with each check's logs to
+   isolate individual failures.
 5. **Default-branch CI latency, over-triggering, and repeat flakes:** Recent
    default-branch CI run durations, queue wait spikes, overly broad path gates,
    duplicate build passes, runner resource throttling, and repeat job flakes.

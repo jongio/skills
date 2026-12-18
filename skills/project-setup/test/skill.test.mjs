@@ -409,19 +409,12 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
   );
 });
 
-test("manager sweep distinguishes idle workers from completed checks during contention", () => {
-  const rules = managerSweep.replace(/\s+/g, " ");
-  assert.match(velocityAudit.replace(/\s+/g, " "), /same host.*CPU, memory and disk load.*individual failures/);
-  assert.match(rules, /`is_running=false` does not prove command exit.*terminal shell result for the original command or verify its process tree exited/);
-  assert.ok(rules.includes("Reattach to live commands and let them finish"));
-  assert.ok(rules.includes("Scheduled sweeps report runs and retry candidates to the primary coordinator"));
-  assert.ok(rules.includes("Hold each run until exit regardless of queue status"));
-  assert.match(rules, /If exit is unknown.*report command exit or make a bounded follow-up check even with sweeps off/);
-  assert.ok(rules.includes("release only the temporary retry lock promptly on confirmed exit"));
-  assert.ok(skill.includes("Host tokens: verify exit/non-start at any status"));
-  assert.ok(rules.includes("only after confirming the retry never started; hold if uncertain"));
-  assert.ok(rules.includes("Defer daemon shutdown, archiving and worktree removal while any affected check is live or its status is unknown"));
-  assert.match(rules, /While pressure persists.*all holders clear.*`project_queue\.resource_locks` before dispatching one affected heavy retry at a time.*independent lightweight work moving/);
+test("sweeps report contention and leave heavy retries to the primary", () => {
+  const rules = managerSweep.match(/Heavy local checks:[\s\S]*?\n\n/)?.[0].replace(/\s+/g, " ");
+  assert.match(velocityAudit, /CPU, memory and disk load[^.]*individual failures/);
+  assert.match(rules, /is_running=false.*cannot prove exit.*live or unknown.*bounded follow-up/i);
+  assert.match(rules, /measured pressure.*only the primary.*resource_locks.*one affected heavy/i);
+  assert.match(rules, /matching run.*exit.*confirmed non-start.*cannot release a newer hold/i);
 });
 
 test("manager_sweep isolates confirmed model failures and preserves a single worker", () => {

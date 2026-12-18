@@ -35,26 +35,18 @@ leaves `Q-02` held; unrelated `Q-03` remains eligible.
 
 ## Heavy local checks
 
-When heavy checks across worktrees on the same host time out together, inspect
-CPU, memory and disk load and isolate individual failures before attributing
-timeouts to contention. Before retrying or freeing capacity, verify each run:
-agent idle or `is_running=false` does not prove command exit. Use the owning
-worker's terminal shell result for the original command or verify its process
-tree exited. Check process identity and log progress; a timeout or quiet log
-cannot prove exit. Reattach to live commands and let them finish.
+For simultaneous timeouts on one host, compare CPU, memory and disk load with
+each check's logs to isolate individual failures. Idle or `is_running=false`
+does not prove exit. Reattach to live checks and let them finish. Hold capacity
+for every live or unknown run, even without a token. For unknowns, make a
+bounded follow-up even with sweeps off and flag unresolved holds.
 
-Scheduled sweeps report runs and retry candidates to the primary coordinator.
-Only the primary records each live or uncertain run as a host lock holder,
-even without a prior token. Hold each run until exit regardless of queue status.
-If exit is unknown, require the worker to report command exit or make a bounded
-follow-up check even with sweeps off. Flag unresolved holds; release only the
-temporary retry lock promptly on confirmed exit. If dispatch fails, release the
-reservation only after confirming the retry never started; hold if uncertain.
-
-While pressure persists, once all holders clear, the primary reserves the host
-token in `project_queue.resource_locks` before dispatching one affected heavy
-retry at a time. Keep independent lightweight work moving.
-Preserve every required check, launch and rebase rule, deferral and approval gate.
+Sweeps report to the primary. While measured pressure persists, wait for holders
+to clear. Only the primary reserves a temporary host token in
+`project_queue.resource_locks` before retrying one affected heavy check at a time.
+Release promptly only for the matching run's confirmed exit (owning shell's final
+result or verified process-tree exit) or confirmed non-start. Late reports cannot
+release a newer hold. Continue lightweight work; preserve all checks and gates.
 
 ## Merge approval
 

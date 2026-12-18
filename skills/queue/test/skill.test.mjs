@@ -273,18 +273,12 @@ test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeu
   }
 });
 
-test("heavy retries wait for command exit and confirmed host pressure", () => {
-  const rules = coordination.replace(/\s+/g, " ");
-  assert.match(rules, /same host time out together.*CPU, memory and disk load.*individual failures/);
-  assert.match(rules, /`is_running=false` does not prove command exit.*terminal shell result for the original command or verify its process tree exited/);
-  assert.ok(rules.includes("Reattach to live commands and let them finish"));
-  assert.ok(rules.includes("each live or uncertain run as a host lock holder, even without a prior token"));
-  assert.ok(rules.includes("Hold each run until exit regardless of queue status"));
-  assert.match(rules, /If exit is unknown.*report command exit or make a bounded follow-up check even with sweeps off/);
-  assert.ok(rules.includes("release only the temporary retry lock promptly on confirmed exit"));
-  assert.ok(rules.includes("only after confirming the retry never started; hold if uncertain"));
-  assert.ok(rules.includes("Defer daemon shutdown, archiving and worktree removal while any affected check is live or its status is unknown"));
-  assert.match(rules, /While pressure persists.*all holders clear.*`project_queue\.resource_locks` before dispatching one affected heavy retry at a time.*independent lightweight work moving/);
+test("heavy retries require a free host and matching completion evidence", () => {
+  const rules = coordination.match(/## Heavy local checks\n([^#]+)/)?.[1].replace(/\s+/g, " ");
+  assert.match(rules, /hold capacity.*live or unknown.*bounded follow-up/i);
+  assert.match(rules, /measured pressure.*holders.*only the primary.*resource_locks.*one affected heavy/i);
+  assert.match(rules, /matching run.*exit.*confirmed non-start.*cannot release a newer hold/i);
+  assert.match(coordination, /Defer daemon shutdown[^.]*live or [^.]*unknown/);
 });
 
 test("tiered effort escalation, branch-size splitting, shared-resource locks, touched-path default, and WSL gating", async () => {
