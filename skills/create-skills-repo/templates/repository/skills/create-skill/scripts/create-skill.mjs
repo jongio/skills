@@ -33,7 +33,7 @@ Usage:
   create-skill art <name> --provider <provider> [options] --approve <token>
   create-skill register <name> --dry-run
   create-skill register <name> --approve <hash>
-  create-skill check <name>
+  create-skill check <name> [--require-art]
   create-skill fixture --input <fixture.json> --repo-root <path> --dry-run
   create-skill fixture --input <fixture.json> --repo-root <path> --approve <hash>
 
@@ -69,6 +69,7 @@ export function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (value === "--dry-run") args.dryRun = true;
+    else if (value === "--require-art") args.requireArt = true;
     else if (value === "--help" || value === "-h") args.help = true;
     else if (value.startsWith("--")) {
       const key = value.slice(2);
@@ -256,7 +257,7 @@ export async function run(argv, context = {}) {
   );
 
   if (command === "check") {
-    const result = checkSkill(profile, name);
+    const result = checkSkill(profile, name, { requireArt: args.requireArt === true });
     print(result, output);
     return result.ok ? 0 : 2;
   }

@@ -12,9 +12,11 @@ files directly.
 | OpenAI Images (`openai`) | Exact `https://api.openai.com` origin | `gpt-image-2` by default | Disabled | Zero |
 | Placeholder (`placeholder`) | Local deterministic encoder | `deterministic-local-v1` | Not applicable | Not applicable |
 
-Prefer Copilot's native `image_generation` tool when available; it requires no separate API keys
-or SDK installs in `create-skill` and flows through the same strict 1024x1024 PNG validator and
-provenance writer via `--provider copilot --input <repository-relative PNG>`.
+Use Copilot's native `image_generation` tool (`copilot`) by default for real catalog skills and
+thumbnail updates whenever available; it requires no separate API keys or SDK installs in
+`create-skill` and flows through the same strict 1024x1024 PNG validator and provenance writer via
+`--provider copilot --input <repository-relative PNG>`. Reserve the deterministic placeholder for
+initial offline scaffolding, `fixture` mode, or explicit `--provider placeholder` opt-outs.
 Azure uses `DefaultAzureCredential` and the Cognitive Services scope. OpenAI uses
 `OPENAI_API_KEY`. Credential values never enter action previews or provenance.
 
@@ -48,5 +50,9 @@ repair, conversion, retry, or provider fallback.
 ## Provenance
 
 When `docs/thumbnail-prompts.md` exists, each accepted image records its exact prompt, provider,
-model or method, endpoint origin when relevant, delivery description, and SHA-256 digest. Fields
-whose names suggest tokens, passwords, cookies, authorization, secrets, or API keys are rejected.
+model or method, endpoint origin when relevant, delivery description, and SHA-256 digest under a
+per-skill `## <skill-name> (<short-hash>)` section. Registration adds a section for every new skill
+even when another skill shares the same placeholder SHA-256, and replacing a skill's thumbnail via
+`create-skill art` updates that skill's existing section in place without leaving duplicate
+headings. Fields whose names suggest tokens, passwords, cookies, authorization, secrets, or API
+keys are rejected.

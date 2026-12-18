@@ -6,7 +6,9 @@ import {
   PNG_SIGNATURE,
   PNG_WIDTH,
   assertValidPng,
+  deterministicPlaceholderSha256,
   encodeDeterministicPlaceholderPng,
+  isDeterministicPlaceholderPng,
   validatePng,
 } from "../scripts/png.mjs";
 
@@ -45,6 +47,16 @@ test("deterministic placeholder is a strict 1024 PNG", () => {
   assert.equal(report.height, 1024);
   assert.deepEqual(report.chunks.map(({ type }) => type), ["IHDR", "IDAT", "IEND"]);
   assert.equal(assertValidPng(first), first);
+  assert.equal(isDeterministicPlaceholderPng(first), true);
+  assert.match(deterministicPlaceholderSha256(), /^[a-f0-9]{64}$/);
+  assert.equal(isDeterministicPlaceholderPng(Buffer.alloc(0)), false);
+  const distinctValid = Buffer.concat([
+    first.subarray(0, 33),
+    makeChunk("pHYs", Buffer.from([0, 0, 14, 196, 0, 0, 14, 196, 1])),
+    first.subarray(33),
+  ]);
+  validatePng(distinctValid);
+  assert.equal(isDeterministicPlaceholderPng(distinctValid), false);
 });
 
 test("validator rejects malformed structure and forbidden chunks", () => {

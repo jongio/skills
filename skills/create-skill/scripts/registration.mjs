@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { assertValidPng } from "./png.mjs";
+import { assertValidPng, isDeterministicPlaceholderPng } from "./png.mjs";
 import { renderSkillFiles, validateSkillName } from "./render.mjs";
 import { validateVersion } from "./versions.mjs";
 
@@ -168,6 +168,67 @@ function renderProvenance(manifest, prompt, provenance, digest) {
   }
   fields.push(`SHA-256: ${digest}`, "");
   return fields.join("\n");
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function upsertThumbnailProvenance(current, manifest, prompt, provenance, digest) {
+  const rendered = renderProvenance(manifest, prompt, provenance, digest);
+  const eol = current.includes("\r\n") ? "\r\n" : "\n";
+  const lines = current.split(/\r?\n/);
+  const headingPattern = new RegExp(`^#{2,3}\\s+${escapeRegExp(manifest.name)}(?:\\s|\\(|$)`);
+  const spans = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!headingPattern.test(lines[index])) continue;
+    let end = index + 1;
+    while (end < lines.length && !/^#{1,3}\s+/.test(lines[end])) end += 1;
+    spans.push({ start: index, end });
+    index = end - 1;
+  }
+
+  if (spans.length === 0) {
+    const trimmed = current.trimEnd();
+    const block = rendered.replace(/\n/g, eol);
+    return trimmed ? `${trimmed}${eol}${eol}${block}` : block;
+  }
+
+  if (spans.length === 1) {
+    const existingText = lines.slice(spans[0].start, spans[0].end).join("\n");
+    if (existingText.includes(`SHA-256: ${digest}`)) return current;
+  }
+
+  const replacementLines = rendered.trimEnd().split("\n");
+  const outputLines = [];
+  let cursor = 0;
+  for (let i = 0; i < spans.length; i += 1) {
+    const { start, end } = spans[i];
+    const chunk = lines.slice(cursor, start);
+    if (i === 0) {
+      while (chunk.length > 0 && chunk.at(-1) === "") chunk.pop();
+      outputLines.push(...chunk);
+      if (outputLines.length > 0) outputLines.push("");
+      outputLines.push(...replacementLines);
+    } else {
+      while (chunk.length > 0 && chunk[0] === "") chunk.shift();
+      while (chunk.length > 0 && chunk.at(-1) === "") chunk.pop();
+      if (chunk.length > 0) {
+        if (outputLines.length > 0) outputLines.push("");
+        outputLines.push(...chunk);
+      }
+    }
+    cursor = end;
+  }
+  const tail = lines.slice(cursor);
+  while (tail.length > 0 && tail[0] === "") tail.shift();
+  while (tail.length > 0 && tail.at(-1) === "") tail.pop();
+  if (tail.length > 0) {
+    if (outputLines.length > 0) outputLines.push("");
+    outputLines.push(...tail);
+  }
+  return `${outputLines.join(eol)}${eol}`;
 }
 
 function safeProvenance(value) {
@@ -332,16 +393,15 @@ export function buildRegistrationUpdates(profile, manifest, art) {
   if (profile.paths.thumbnailPrompts) {
     const current = readText(profile.paths.thumbnailPrompts);
     const digest = createHash("sha256").update(art.bytes).digest("hex");
-    if (!current.includes(`SHA-256: ${digest}`)) {
-      values.set(
-        profile.paths.thumbnailPrompts,
-        `${current.trimEnd()}\n\n${renderProvenance(
-          manifest,
-          art.prompt,
-          provenance,
-          digest,
-        )}`,
-      );
+    const updated = upsertThumbnailProvenance(
+      current,
+      manifest,
+      art.prompt,
+      provenance,
+      digest,
+    );
+    if (updated !== current) {
+      values.set(profile.paths.thumbnailPrompts, updated);
     }
   }
   addManagedStateUpdate(profile, values);
@@ -389,16 +449,15 @@ export function buildArtPlan(profile, manifest, art) {
   if (profile.paths.thumbnailPrompts) {
     const digest = createHash("sha256").update(bytes).digest("hex");
     const current = readText(profile.paths.thumbnailPrompts);
-    if (!current.includes(`SHA-256: ${digest}`)) {
-      values.set(
-        profile.paths.thumbnailPrompts,
-        `${current.trimEnd()}\n\n${renderProvenance(
-          manifest,
-          art.prompt,
-          provenance,
-          digest,
-        )}`,
-      );
+    const updated = upsertThumbnailProvenance(
+      current,
+      manifest,
+      art.prompt,
+      provenance,
+      digest,
+    );
+    if (updated !== current) {
+      values.set(profile.paths.thumbnailPrompts, updated);
     }
   }
   return makePlan(profile.root, values);
@@ -589,7 +648,7 @@ export function applyRepositoryPlan(root, planner) {
   });
 }
 
-export function checkSkill(profile, name) {
+export function checkSkill(profile, name, options = {}) {
   validateSkillName(name);
   const dir = join(profile.paths.skills, name);
   const required = [
@@ -605,9 +664,22 @@ export function checkSkill(profile, name) {
   const failures = required
     .filter((path) => !existsSync(join(dir, path)))
     .map((path) => `missing ${path}`);
+  const warnings = [];
+  let placeholder = false;
   if (existsSync(join(dir, "thumbnail.png"))) {
     try {
-      assertValidPng(readFileSync(join(dir, "thumbnail.png")));
+      const thumbBytes = readFileSync(join(dir, "thumbnail.png"));
+      assertValidPng(thumbBytes);
+      if (isDeterministicPlaceholderPng(thumbBytes)) {
+        placeholder = true;
+        const message =
+          `thumbnail.png is the deterministic placeholder; generate real art with create-skill art ${name} --provider copilot`;
+        if (options.requireArt === true) {
+          failures.push(message);
+        } else {
+          warnings.push(message);
+        }
+      }
     } catch (error) {
       failures.push(`thumbnail.png: ${error.message}`);
     }
@@ -634,5 +706,10 @@ export function checkSkill(profile, name) {
     const names = readdirSync(dir);
     if (!names.includes("test")) failures.push("missing test directory");
   }
-  return Object.freeze({ ok: failures.length === 0, failures: Object.freeze(failures) });
+  return Object.freeze({
+    ok: failures.length === 0,
+    failures: Object.freeze(failures),
+    warnings: Object.freeze(warnings),
+    placeholder,
+  });
 }

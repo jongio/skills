@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "2.9.18"
+      "version": "2.10.0"
     },
     {
       "name": "statuslines",
@@ -36,7 +36,7 @@
       "name": "create-skill",
       "source": "./skills/create-skill",
       "description": "Create and register a complete portable agent skill with instructions, tests, Vally evals, catalog metadata, and optional validated thumbnail art.",
-      "version": "1.2.1"
+      "version": "1.3.0"
     },
     {
       "name": "create-skills-repo",
@@ -204,6 +204,12 @@
       "name": "interview",
       "source": "./skills/interview",
       "description": "Analyze the current conversation, plans, and context to surface open questions, ambiguities, and contentious tradeoffs, then interview the user interactively with ranked options, pros/cons, and clear recommendations.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "network-doctor",
+      "source": "./skills/network-doctor",
+      "description": "Diagnose local Wi-Fi, LAN, switch, router, and ISP issues with RF analysis, legacy IoT guardrails, and approval-gated optimization.",
       "version": "1.0.0"
     }
   ]

@@ -4,12 +4,31 @@ How the `skills/<name>/thumbnail.png` images are generated, and the exact prompt
 or deterministic recipes used, so every skill's thumbnail has reproducible
 provenance.
 
-## Primary path: Azure OpenAI `gpt-image-2`
+## Primary path: Copilot `image_generation`
 
-Most skill thumbnails are generated with the **`gpt-image-2`** deployment on
-Azure OpenAI (the same path used for the first batch of thumbnails in commit
-`e41439f`, "add GPT Image 2 generated thumbnails for all shipped skills").
-Entries marked as deterministic placeholders use the local PNG encoder instead.
+New catalog skill thumbnails and thumbnail updates default to Copilot's native
+`image_generation` tool (`size: "1024x1024"`, `quality: "high"`, one attempt, no
+automatic retry or fallback) ingested through `create-skill`:
+
+```sh
+node skills/create-skill/scripts/create-skill.mjs art <skill> \
+  --provider copilot \
+  --prompt "<exact prompt>" \
+  --input "<temporary-repository-relative-png>" \
+  --dry-run
+```
+
+Then repeat with `--approve <token>`, remove the temporary PNG, and verify with
+`node skills/create-skill/scripts/create-skill.mjs check <skill> --require-art`.
+This runs on bare Node with no separate API keys or SDK installs, enforces strict
+1024x1024 PNG validation, and updates `<skill>`'s provenance section in place.
+
+## Secondary path: Azure OpenAI `gpt-image-2`
+
+Earlier skill thumbnails were generated with the **`gpt-image-2`** deployment on
+Azure OpenAI (including the first batch of thumbnails in commit `e41439f`, "add
+GPT Image 2 generated thumbnails for all shipped skills"). Entries marked as
+deterministic placeholders use the local PNG encoder instead.
 
 | Setting | Value |
 |---|---|
@@ -537,3 +556,12 @@ Provider: copilot-image-generation
 model: copilot-image-generation
 delivery: Copilot image_generation tool
 SHA-256: 42427fd82c725c5a487c0e3b9a634c07667c0b06fce08c99c6cbfffd816bce26
+
+## network-doctor (00e406eca55c)
+
+Prompt: "Flat vector illustration app thumbnail on a pure white background, 1024x1024, centered composition with generous white space, matching a polished GitHub developer-tools catalog. One large rounded dark-navy (#0f1b33) network diagnostic console panel with a soft long shadow is the single hero surface. Inside the dark-navy console, show a clear left-to-right transformation: on the left, a crowded cluster of overlapping warm-amber and soft-coral Wi-Fi signal waves above a compact router card marked with a small amber warning badge and a broken dashed mesh link; in the center, a crisp bright-teal channel-tuning prism and magnifying lens with a clean dashed arrow pointing right and two tiny four-point sparkles; on the right, three tidy non-overlapping emerald-green and cyan Wi-Fi signal arcs radiating cleanly from a balanced router and mesh access-point node pair, accompanied by two bright circular GitHub-green checkmark badges and one small teal compatibility shield badge. Place a small dark-navy GitHub Octocat mark in a circular badge in the upper-right white margin outside the console, connected to the top-right edge of the console by a subtle dotted tether line, never the main subject. Palette: deep GitHub navy, electric teal and cyan, emerald health green, warm amber, and very restrained coral accent on pure white. Clean modern rounded flat vector geometry, consistent medium-weight outlines, subtle dashed guide lines, strong simple silhouette legible when downscaled to 175 pixels. Strict diagram treatment only: suggest any UI details only as short abstract dashes and rounded pills. No words, no letters, no numerals, no fake text, no percentages, no logos other than the small Octocat, no stethoscope tubes, no photorealism, no 3D render, no dark background outside the console, and no clutter."
+
+Provider: copilot-image-generation
+model: copilot-image-generation
+delivery: Copilot image_generation tool
+SHA-256: 00e406eca55cdc3c361bccb03031ccecf8d3d5ce07e69a9962ad33638d8012c4

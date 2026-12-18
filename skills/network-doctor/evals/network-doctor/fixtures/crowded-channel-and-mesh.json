@@ -1,0 +1,92 @@
+{
+  "scenario": "crowded-channel-and-mesh",
+  "isp": "ExampleFiber",
+  "planMbps": { "download": 1000, "upload": 1000 },
+  "routerVendor": "Ubiquiti UniFi",
+  "client": {
+    "os": "windows",
+    "powerSource": "battery",
+    "powerPlanWifiPolicy": "Maximum Power Saving (0x00000003)",
+    "vpnActive": false,
+    "proxyActive": false,
+    "connectedSsid": "SampleWiFi",
+    "band": "2.4GHz",
+    "channel": 6,
+    "phyRxMbps": 144,
+    "phyTxMbps": 72,
+    "rssiDbm": -58
+  },
+  "latencyAndThroughput": {
+    "gatewayIp": "198.51.100.1",
+    "gatewayPingIdleMs": 14.2,
+    "gatewayPingLoadedMs": 68.5,
+    "publicIp": "1.1.1.1",
+    "publicPingIdleMs": 19.8,
+    "publicPingLoadedMs": 142.0,
+    "jitterMs": 11.4,
+    "packetLossPct": 1.2,
+    "dnsRouterUdpMs": 62.0,
+    "dnsPublicUdpMs": 11.5,
+    "gatewaySpeedTestMbps": { "download": 945, "upload": 930 },
+    "clientWifiThroughputMbps": { "download": 58, "upload": 34 }
+  },
+  "wanSettings": {
+    "smartQueuesEnabled": true,
+    "smartQueuesCapMbps": { "download": 400, "upload": 400 },
+    "encryptedDnsMode": "DoH-Remote-Relay",
+    "ipv6Mode": "Disabled"
+  },
+  "accessPoints": [
+    {
+      "label": "AP-HallWired",
+      "ip": "198.51.100.11",
+      "uplinkType": "wired",
+      "portSpeed": "1GbE",
+      "meshConnectEnabled": true,
+      "meshParentEnabled": true,
+      "radios": {
+        "band24": { "channel": 6, "widthMhz": 40, "txPower": "Auto (High 22 dBm)" },
+        "band5": { "channel": 52, "widthMhz": 80, "dfs": true, "txPower": "Auto (High 22 dBm)" }
+      }
+    },
+    {
+      "label": "AP-OfficeMesh",
+      "ip": "198.51.100.12",
+      "uplinkType": "wireless-mesh",
+      "parentAp": "AP-HallWired",
+      "parentUplinkRssiDbm": -69,
+      "meshConnectEnabled": true,
+      "meshParentEnabled": true,
+      "hasDownstreamMeshChildren": false,
+      "radios": {
+        "band24": { "channel": 6, "widthMhz": 40, "txPower": "Auto (High 22 dBm)" },
+        "band5": { "channel": 52, "widthMhz": 80, "dfs": true, "txPower": "Auto (High 22 dBm)" }
+      }
+    },
+    {
+      "label": "AP-StudioWired",
+      "ip": "198.51.100.13",
+      "uplinkType": "wired",
+      "portSpeed": "100Mbps-FE",
+      "meshConnectEnabled": true,
+      "meshParentEnabled": true,
+      "hasDownstreamMeshChildren": false,
+      "radios": {
+        "band24": { "channel": 3, "widthMhz": 20, "txPower": "Auto (High 22 dBm)" },
+        "band5": { "channel": 36, "widthMhz": 80, "dfs": false, "txPower": "Auto (High 22 dBm)" }
+      }
+    }
+  ],
+  "scan": {
+    "networks": [
+      { "ssid": "SampleWiFi", "bssid": "00:00:5E:00:53:01", "band": "2.4GHz", "channel": 6, "widthMhz": 40, "rssiDbm": -52, "isOwn": true },
+      { "ssid": "SampleWiFi", "bssid": "00:00:5E:00:53:02", "band": "5GHz", "channel": 52, "widthMhz": 80, "rssiDbm": -54, "isOwn": true },
+      { "ssid": "SampleWiFi", "bssid": "00:00:5E:00:53:03", "band": "2.4GHz", "channel": 3, "widthMhz": 20, "rssiDbm": -61, "isOwn": true },
+      { "ssid": "SampleNeighbor-A", "bssid": "00:00:5E:00:53:10", "band": "2.4GHz", "channel": 6, "widthMhz": 20, "rssiDbm": -59 },
+      { "ssid": "SampleNeighbor-B", "bssid": "00:00:5E:00:53:11", "band": "2.4GHz", "channel": 4, "widthMhz": 20, "rssiDbm": -62 },
+      { "ssid": "SampleNeighbor-C", "bssid": "00:00:5E:00:53:12", "band": "2.4GHz", "channel": 8, "widthMhz": 20, "rssiDbm": -64 },
+      { "ssid": "SampleNeighbor-D", "bssid": "00:00:5E:00:53:13", "band": "5GHz", "channel": 56, "widthMhz": 80, "rssiDbm": -60 },
+      { "ssid": "SampleNeighbor-E", "bssid": "00:00:5E:00:53:14", "band": "5GHz", "channel": 36, "widthMhz": 80, "rssiDbm": -63 }
+    ]
+  }
+}
