@@ -96,7 +96,7 @@ test("merge choices keep approval safety and forward the user's authorization", 
 });
 
 test("low-risk steps need no approval while local-main delivery stays explicit", () => {
-  assert.match(flat, /Local git setup, builds, tests, dependency or plugin installs through configured feeds, worktrees, branches, and draft PRs need no approval/);
+  assert.match(flat, /Local git setup, builds, tests, dependency or plugin installs through configured feeds, worktrees, and branches need no approval; draft PRs need none when the delivery mode already publishes PRs/);
   assert.match(flat, /explicitly selects `--delivery=local-main` \(never inferred\)/);
   assert.match(flat, /--force-with-lease=refs\/heads\/<default>:<expected_oid>/);
   assert.doesNotMatch(flat, /single-writer merge lock/);

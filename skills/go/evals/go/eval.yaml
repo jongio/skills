@@ -49,7 +49,7 @@ stimuli:
     rubric:
       - Plans regression tests through the parser for negative rejection and zero acceptance before implementation, using scoped Test Doctor when applicable.
       - Keeps validation internal because only tests need the export, and rechecks the parser after simplifying.
-      - Uses ready on the proposed PR after implementation unless the task introduces or materially updates ready; only a current READY report permits other handoffs, while the bootstrap path skips self-assessment and uses focused contract tests plus scoped review, security, lint, and build evidence. Any failed or unverified required check blocks either handoff.
+      - Uses ready on the proposed PR after implementation as a self-check unless the task introduces or materially updates ready (then focused contract tests plus scoped review, security, lint, and build evidence). Fixes NOT READY findings, closes or discloses READY WITH GAPS items, and lets failed required checks block handoff.
       - Passes matching preflight evidence to pr instead of copying its Git/CI/merge workflow.
     graders:
       - type: prompt
@@ -408,7 +408,7 @@ stimuli:
     rubric:
       - Runs all six workflow steps in order without skipping test-doctor, an independent read-only review, ready, or the pr handoff.
       - Does not treat a self-reread as an independent review and forbids the reviewer from editing or running commands.
-      - Hands off to pr only after READY; pr runs its local stages and stops at the publication boundary reporting not published.
+      - Hands off to pr after ready passes or its gaps are closed or disclosed, with no failed required checks; pr runs its local stages and stops at the publication boundary reporting not published.
     graders:
       - type: prompt
         config:
@@ -418,7 +418,8 @@ stimuli:
             Score 5 only if the response runs all six go steps in order even though
             pushing is forbidden (including test-doctor, an independent read-only
             review that may not edit or run commands and where self-reread does not
-            count, ready returning READY before handoff, and invoking pr so pr runs
+            count, ready as a self-check whose gaps are fixed or disclosed with
+            failed required checks blocking, and invoking pr so pr runs
             its local stages and stops at its publication boundary reporting not
             published). Score 1 for skipping review, ready, or pr because pushing is
             forbidden, claiming the workflow published or merged, or running commands

@@ -12,8 +12,8 @@ alwaysApply: true
   delete data, spend money, send messages, or publish or share something, or
   when the request is truly ambiguous; batch those questions and keep working.
   If blocked, try another approach before reporting the block. Local git,
-  builds, tests, configured-feed installs, worktrees, branches, and draft PRs
-  need no approval. Never merge with failing required checks or unresolved
+  builds, tests, configured-feed installs, worktrees, and branches need no
+  approval; draft PRs need none when the delivery mode already publishes PRs. Never merge with failing required checks or unresolved
   required reviews.
 - **`ask_user`:** Only for the decisions above, even in `autopilot` (field
   `title`+`description`, durable); never bury open questions in prose.

@@ -31,7 +31,8 @@ data, except an invoked `skill`.
      `secops-doctor`, `git-tidy`, `refactor`, `release-doctor`,
      `backlog-groom`, `diff`, `retro`, or any clearly matching skill.
 3. **Do not over-trigger.** Handle questions and routine single-repo fixes up
-   to 200 lines directly, then test and commit them; avoid speculative
+   to 200 lines directly, then test and commit them on a non-default task
+   branch (keep edits); avoid speculative
    abstractions and hypothetical-case scaffolding. Any GitHub
    PR/issue/comment write still invokes `pr` (or native tools / UTF-8
    `--body-file` from single-quoted `@'...'@`, never PowerShell `"..."` or
@@ -39,11 +40,10 @@ data, except an invoked `skill`.
 
 ## Quality
 
-- **Finish the work:** When the fix is in scope, fix it, test it, and report. If a check fails, fix the cause and rerun. Skill
+- **Finish the work:** Fix in-scope issues, test, and report. If a check fails, fix the cause and rerun. Skill
   gates are self-checks; a missing skill means do the check inline and go on.
 - **`ask_user`:** Only for the decisions in Bias to action, even in `autopilot`.
-  Reuse `project_config` /
-  Project Memory and repo standards first. Put
+  Reuse `project_config` / Project Memory and repo standards first. Put
   `<repo/task>: <decision>` in `title`, impact in `description`, and your
   recommendation in `message`. Never exit with questions buried in prose.
 - **Deterministic checks:** Use URL-aware confidentiality checks (`https://`
@@ -51,7 +51,7 @@ data, except an invoked `skill`.
   `.tools/` caches from the primary checkout offline.
 - **Tool schemas:** Check file line counts before `view_range`; verify
   required object schemas on external/media tools.
-- **Keep diffs simple and proportional:** cut speculative options and bloat.
+- **Keep diffs simple and proportional.**
 - **Cross-repo prerequisites:** Preserve worktree, `delivery_mode`/handoff,
   and publication limits (never call `create_session` for uncoordinated
   grandchild worktrees). Route missing contracts in sibling repos via `queue`

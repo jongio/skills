@@ -61,7 +61,7 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /Ask first only before actions that can't be undone/);
   assert.match(source, /try another approach before reporting the block/);
   assert.match(source, /Do not over-trigger/i);
-  assert.match(source, /routine single-repo fixes up\s+to 200 lines directly, then test and commit them/);
+  assert.match(source, /routine single-repo fixes up\s+to 200 lines directly, then test and commit them on a non-default task\s+branch/);
   assert.match(source, /If a check fails, fix the cause and rerun/);
   assert.match(source, /Never exit with questions buried in prose/);
   assert.match(source, /Ask\s+before merging, pushing to a default branch, or destructive actions/);
