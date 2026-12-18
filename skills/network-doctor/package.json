@@ -15,7 +15,7 @@
     "eval": "vally eval --eval-spec evals/network-doctor/eval.yaml --skill-dir ."
   },
   "devDependencies": {
-    "@microsoft/vally-cli": "0.22.0"
+    "@microsoft/vally-cli": "0.23.0"
   },
   "allowScripts": {
     "@vscode/deviceid": false,
