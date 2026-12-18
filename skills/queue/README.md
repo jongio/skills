@@ -18,6 +18,11 @@ owns the whole job, including the merge, and adds one line to the Project's
   `max_heavy_workers` (default 2).
 - `/queue status` reads the list and live sessions on request.
 
+When Project Setup enables [per-issue Triage](references/triage.md), Queue
+records decisions and claims each approved effect once. Issues default to Ask;
+notify-only repos stay read-only, and auto-go requires an explicitly
+pre-approved route. Deferred issues stay quiet until reopened.
+
 ## Use it
 
 ```text
