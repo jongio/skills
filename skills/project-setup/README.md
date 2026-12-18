@@ -12,76 +12,19 @@ and local multi-session workspaces.
   **`local-main`** (for early-stage personal projects that still enforce
   isolated worktrees, `ready` self-checks, required checks, and
   `git merge-tree` while merging directly into the local default branch), plus
-  independent **`issue_tracking`** (`off` default or `auto` to deduplicate,
-  create, link, and reconcile GitHub issues in each item's `target_repo`).
-- Configures supported models, effort and context by role in `model_routing_json`.
-  Routine workers default to medium effort; high-risk workers, coordinators and
-  architects default to high. Preserves overrides and flags architect drift.
-- Defaults `post_rebase_checks` to `touched-path` (failing closed to `full` on
-  overlapping files, schemas, manifests/lockfiles, shared contracts, or
-  unverified disjointness), gates `max_parallel_workers: auto` on host
-  CPU/RAM/disk plus WSL `/tmp` free space and VM memory headroom when
-  applicable, and tracks `reasoning_effort` and `resource_locks` on
-  `project_queue`.
-- Optionally wires a timed coordinator sweep (default `off`, relying on
-  `notify_on_idle: "always"` event wakeups strictly on bounded one-shot
-  workers while omitting `notify_on_idle` on all scheduled/recurring child
-  sessions created with `schedule` or owning a `save_session_automation`,
-  which report actionable findings, `QUEUE-ADD:`, or errors explicitly via
-  `send_session_message`, and keeping coordinators silent on `"was archived"`,
-  no-op `"finished processing"` / idle notifications, and user-facing
-  `"Child session needs your input."` notifications when no internal
-  `answer_session_input` routing, queue transition, merge action, or
-  independent sweep action is needed; opt-in 15-45m runs the
-  canonical
-  [manager-sweep.md](references/manager-sweep.md) checklist covering
-  overlap/velocity checks, live GitHub PR state reconciliation (including Merge
-  Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery, failed
-  `merge_group` CI monitoring alongside default-branch `push` runs, and
-  fix-ownership deduplication across active `project_queue` items, non-empty
-  open PRs ignoring 0-file draft placeholders, and assigned open issues before
-  queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) for idle
-  PR-mode workers, batched merge approvals per executor, one prompt per PR
-  head for human or workflow approval waits, and
-  release-hold verification
-  with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
-  cleanup while keeping research/review/doc-analysis/planning/audit sessions
-  open until the user asks, and flagging stale manual-only `queued` items
-  out-of-band via `execution: "coordinator_subagent"` on Persistent Projects or
-  a dedicated child session without `notify_on_idle`, never `inline: true` on
-  the main coordinator chat) and a dedicated `architect` automation child
-  (`off`, `1h` hourly, `daily`, or `weekly`, recommending `context_tier:
-  "long_context"` when supported and targeted per-file diffs for long-lived
-  multi-repo sessions) via `save_session_automation`, tracking default-branch
-  CI completion state (`last_ci_run_id`, `last_ci_status`,
-  `last_ci_conclusion`, `last_ci_checked_oid`), ref-pinned reads at
-  `audited_oid`, explicit `purpose: "handoff"` / `"error"` reporting, and
-  refreshing saved automation prompts on `/project-setup` re-runs via persisted
-  automation IDs.
-- Supports read-only execution velocity and bottleneck audits
-  ([velocity-audit.md](references/velocity-audit.md)) covering
-  `reasoning_effort` turn drag, `context_tier` pressure and cache slowdowns
-  relative to the session baseline, `post_rebase_checks` (`full` vs. `touched-path` on
-  disjoint rebases), queue/merge-lock/retry stalls, and default-branch CI
-  latency, over-triggering, and repeat job flakes (delegating deep fixes to
-  `ci-doctor` or queueing ratchets), proposing concrete tuning via `ask_user`
-  and recording exact UTC switch timestamps in `velocity_tuning_history_json` +
-  `project_config.updated_at` for measurable before/after comparison.
-- Initializes session SQLite `project_config` and `project_queue` tables (or
-  untracked `<git-common-dir>/project-state.json` on hosts without SQLite)
-  without modifying tracked repository files unless explicitly approved, and
-  enforces idempotent pre-spawn deduplication (persist `project_queue` rows
-  before `create_session`, check live `list_sessions_and_chats` /
-  `get_sessions_status` for an authoritative Project-scoped `Q-ID` match -
-  allowing non-empty `issue_ref`/`request_token` fallback only for the same
-  logical item while rejecting conflicting or terminal owners - to adopt
-  `owner_session_id` instead of duplicating, stamp the Project-scoped `Q-ID` in
-  discoverable child metadata at creation, persist `owner_session_id`
-  immediately after each spawn, and when migrating or re-queuing unfinished work
-  from non-child/pre-Project sessions, reuse healthy live sessions in place via
-  `send_session_message` when safe or output a concise manual-archive checklist
-  of superseded legacy session names/links whenever a fresh coordinated worktree
-  is spawned).
+  `merge_policy`, `issue_tracking`, PR reviewers, and worker defaults.
+- Configures supported models, effort and context by role in
+  `model_routing_json`, preserving overrides.
+- Limits heavy local work (native builds, emulators, VMs) by count with
+  `max_heavy_workers`.
+- Optionally schedules an `architect` child (`off`, `1h`, `daily`, or `weekly`)
+  that reports findings via `send_session_message` and stays silent when clean.
+- Initializes session SQLite `project_config` and a small `project_queue` list
+  (or untracked `<git-common-dir>/project-state.json`) without modifying
+  tracked repository files.
+
+Day-to-day work then runs through `queue`: one worker per item that builds,
+tests, fixes, and merges on its own while the coordinator stays quiet.
 
 ## Use it
 
