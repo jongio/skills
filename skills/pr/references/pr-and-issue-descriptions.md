@@ -159,16 +159,11 @@ Describe the proposed outcome and what the user could do differently.
 Add an optional `## Out of Scope` section when explicit exclusions prevent
 scope drift.
 
-## 4. Optional deterministic validation
+## 4. Title and Markdown validation
 
-When drafting a default-structure PR or issue body (in a repo without a custom
-template, or one matching the default headings), validate title hygiene,
-Markdown safety, and structure with `gh-post.mjs`:
+Check the sections against the repository template or the defaults above.
+Use `gh-post.mjs` to validate title hygiene and Markdown safety:
 
 ```sh
-node <skill-dir>/scripts/gh-post.mjs validate --title '<title>' --verify-sections pr --body-file <path>
-node <skill-dir>/scripts/gh-post.mjs validate --title '<title>' --verify-sections issue --body-file <path>
+node <skill-dir>/scripts/gh-post.mjs validate --title '<title>' --body-file <path>
 ```
-
-Omit `--verify-sections` when filling a repository-specific template that uses
-different headings.

@@ -17,7 +17,6 @@ const VALID_MODES = new Set([
   "issue-close",
 ]);
 const VALID_CLOSE_REASONS = new Set(["completed", "not_planned"]);
-const VALID_STRUCTURE_KINDS = new Set(["pr", "issue"]);
 const FORBIDDEN_INLINE_FLAGS = new Set(["--body", "-b", "--comment", "-c"]);
 
 const CONTROL_CHAR_NAMES = {
@@ -515,267 +514,6 @@ export function validateMarkdownBody(text, options = {}) {
   return { ok: errors.length === 0, errors };
 }
 
-const PR_CANONICAL_ORDER = [
-  "summary",
-  "why & user impact",
-  "changes",
-  "verification",
-  "reviewer notes",
-  "related issues",
-];
-const UNFILLED_PLACEHOLDER_RE =
-  /<(?:area or component|command|number|file|step (?:one|two|\d+)|expected behavior|observed behavior|verifiable condition[^>\n]*|concrete deliverable[^>\n]*)>/i;
-
-function stripHtmlComments(text) {
-  let out = "";
-  let pos = 0;
-  while (pos < text.length) {
-    const start = text.indexOf("<!--", pos);
-    if (start === -1) {
-      out += text.slice(pos);
-      break;
-    }
-    out += text.slice(pos, start);
-    const end = text.indexOf("-->", start + 4);
-    if (end === -1) break;
-    pos = end + 3;
-  }
-  return out;
-}
-
-function hasSubstantiveSectionContent(lines) {
-  const cleaned = stripHtmlComments(lines.join("\n"));
-  for (const rawLine of cleaned.split("\n")) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    if (/^(?:[-*+]|\d+[.)])(?:\s+\[[ xX]\])?$/.test(trimmed)) continue;
-    if (/^(?:`{3,}|~{3,})[A-Za-z0-9_-]*$/.test(trimmed)) continue;
-    return true;
-  }
-  return false;
-}
-
-export function validateDescriptionStructure(text, kind) {
-  if (!VALID_STRUCTURE_KINDS.has(kind)) {
-    throw new Error(`Invalid structure kind "${kind}". Expected "pr" or "issue".`);
-  }
-  const errors = [];
-  if (typeof text !== "string" || text.trim().length === 0) {
-    return {
-      ok: false,
-      errors: [{ code: "empty_body", message: "Markdown body must be a non-empty string." }],
-    };
-  }
-
-  const normalized = text.replace(/\r\n/g, "\n");
-  const lines = normalized.split("\n");
-  const sections = [];
-  let currentSection = null;
-  let currentH2 = null;
-  let fenceChar = "";
-  let fenceLength = 0;
-  let fenceQuoteDepth = 0;
-  let fenceMaxCloseIndent = 3;
-  let inHtmlComment = false;
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const lineNum = i + 1;
-    const container = parseFenceContainer(line);
-
-    if (fenceChar) {
-      const closeFence =
-        container.quoteDepth === fenceQuoteDepth && container.indent <= fenceMaxCloseIndent
-          ? container.rest.match(/^(`{3,}|~{3,})[ \t]*$/)
-          : null;
-      if (closeFence && closeFence[1][0] === fenceChar && closeFence[1].length >= fenceLength) {
-        fenceChar = "";
-        fenceLength = 0;
-        fenceQuoteDepth = 0;
-        fenceMaxCloseIndent = 3;
-      }
-      if (currentSection) currentSection.lines.push(line);
-      if (currentH2 && currentH2 !== currentSection) currentH2.lines.push(line);
-      continue;
-    }
-
-    const openFence = container.rest.match(/^((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/);
-    if (openFence && !(openFence[2][0] === "`" && openFence[3].includes("`"))) {
-      const markerLen = openFence[1] ? openFence[1].length : 0;
-      fenceChar = openFence[2][0];
-      fenceLength = openFence[2].length;
-      fenceQuoteDepth = container.quoteDepth;
-      fenceMaxCloseIndent = markerLen > 0 || container.indent >= 4 ? container.indent + markerLen + 3 : 3;
-      if (currentSection) currentSection.lines.push(line);
-      if (currentH2 && currentH2 !== currentSection) currentH2.lines.push(line);
-      continue;
-    }
-
-    let visibleLine = "";
-    let pos = 0;
-    let inlineTicks = 0;
-    while (pos < line.length) {
-      if (inHtmlComment) {
-        const closeIdx = line.indexOf("-->", pos);
-        if (closeIdx === -1) {
-          pos = line.length;
-        } else {
-          inHtmlComment = false;
-          pos = closeIdx + 3;
-        }
-      } else if (inlineTicks > 0) {
-        if (line[pos] === "`") {
-          let run = 1;
-          while (line[pos + run] === "`") run += 1;
-          visibleLine += line.slice(pos, pos + run);
-          if (run === inlineTicks) inlineTicks = 0;
-          pos += run;
-        } else {
-          visibleLine += line[pos];
-          pos += 1;
-        }
-      } else if (line[pos] === "`") {
-        let run = 1;
-        while (line[pos + run] === "`") run += 1;
-        inlineTicks = run;
-        visibleLine += line.slice(pos, pos + run);
-        pos += run;
-      } else if (line.startsWith("<!--", pos)) {
-        inHtmlComment = true;
-        pos += 4;
-      } else {
-        visibleLine += line[pos];
-        pos += 1;
-      }
-    }
-    if (visibleLine.trim().length === 0) continue;
-
-    const headingMatch = visibleLine.match(/^(#{1,3})[ \t]+(.+?)[ \t]*#*$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const title = headingMatch[2].trim();
-      if (level === 1) {
-        errors.push({
-          code: "h1_heading",
-          line: lineNum,
-          message: "Use ## section headings instead of # H1 headings in PR/issue descriptions.",
-          snippet: sanitizeSnippet(line, 0),
-        });
-      }
-      currentSection = { level, title, key: title.toLowerCase(), line: lineNum, lines: [] };
-      sections.push(currentSection);
-      if (level === 2) {
-        currentH2 = currentSection;
-      } else if (level === 1) {
-        currentH2 = null;
-      }
-      continue;
-    }
-
-    const proseToCheck = visibleLine.replace(/`([^`]*)`/g, (_match, inner) =>
-      UNFILLED_PLACEHOLDER_RE.test(inner.trim()) && /^<[^>\n]+>$/.test(inner.trim()) ? inner.trim() : " ",
-    );
-    const placeholderMatch = UNFILLED_PLACEHOLDER_RE.exec(proseToCheck);
-    if (placeholderMatch) {
-      errors.push({
-        code: "unfilled_placeholder",
-        line: lineNum,
-        message: `Unfilled template placeholder "${placeholderMatch[0]}" detected.`,
-        snippet: sanitizeSnippet(line, placeholderMatch.index),
-      });
-    }
-
-    if (currentSection) currentSection.lines.push(visibleLine);
-    if (currentH2 && currentH2 !== currentSection) currentH2.lines.push(visibleLine);
-  }
-
-  if (kind === "pr") {
-    const h2Sections = sections.filter((s) => s.level === 2);
-    const byKey = new Map();
-    for (const section of h2Sections) {
-      if (!byKey.has(section.key)) byKey.set(section.key, section);
-    }
-
-    for (const [requiredKey, displayTitle] of [
-      ["summary", "Summary"],
-      ["why & user impact", "Why & User Impact"],
-      ["changes", "Changes"],
-      ["verification", "Verification"],
-      ["related issues", "Related Issues"],
-    ]) {
-      const found = byKey.get(requiredKey);
-      if (!found) {
-        errors.push({
-          code: "missing_section",
-          message: `PR description is missing required "## ${displayTitle}" section.`,
-        });
-      } else if (!hasSubstantiveSectionContent(found.lines)) {
-        errors.push({
-          code: "empty_section",
-          line: found.line,
-          message: `PR section "## ${found.title}" must not be empty.`,
-        });
-      }
-    }
-
-    let lastOrderIndex = -1;
-    for (const section of h2Sections) {
-      const orderIndex = PR_CANONICAL_ORDER.indexOf(section.key);
-      if (orderIndex !== -1) {
-        if (orderIndex < lastOrderIndex) {
-          errors.push({
-            code: "heading_order",
-            line: section.line,
-            message: `PR section "## ${section.title}" is out of canonical order (Summary, Why & User Impact, Changes, Verification, Reviewer Notes, Related Issues).`,
-          });
-        }
-        lastOrderIndex = Math.max(lastOrderIndex, orderIndex);
-      }
-    }
-  } else {
-    const OPTIONAL_ISSUE_SECTIONS = new Set(["context / evidence", "out of scope"]);
-    const structuredSections = sections.filter((s) => s.level === 2 || s.level === 3);
-    if (structuredSections.length < 2) {
-      errors.push({
-        code: "missing_headings",
-        message: "Issue description must use at least two ## (or ###) section headings.",
-      });
-    } else {
-      const nonEmptyKeys = new Set();
-      for (const section of structuredSections) {
-        if (hasSubstantiveSectionContent(section.lines)) {
-          nonEmptyKeys.add(section.key);
-        } else if (!OPTIONAL_ISSUE_SECTIONS.has(section.key)) {
-          errors.push({
-            code: "empty_section",
-            line: section.line,
-            message: `Issue section "${"#".repeat(section.level)} ${section.title}" must not be empty.`,
-          });
-        }
-      }
-      const isBugShape =
-        nonEmptyKeys.has("summary") &&
-        nonEmptyKeys.has("steps to reproduce") &&
-        nonEmptyKeys.has("expected vs. actual") &&
-        nonEmptyKeys.has("acceptance criteria");
-      const isFeatureOrTaskShape =
-        nonEmptyKeys.has("problem") &&
-        nonEmptyKeys.has("goal") &&
-        nonEmptyKeys.has("proposed scope") &&
-        nonEmptyKeys.has("acceptance criteria");
-      if (!isBugShape && !isFeatureOrTaskShape) {
-        errors.push({
-          code: "missing_section",
-          message:
-            "Issue description must match Bug (Summary, Steps to Reproduce, Expected vs. Actual, Acceptance Criteria) or Feature/Task (Problem, Goal, Proposed Scope, Acceptance Criteria) structure.",
-        });
-      }
-    }
-  }
-
-  return { ok: errors.length === 0, errors };
-}
-
 export function validateTitle(title, options = {}) {
   const errors = [];
   if (typeof title !== "string" || title.trim().length === 0) {
@@ -834,7 +572,6 @@ export function parseGhPostArgs(argv, cwd = process.cwd()) {
     bodyStdin: false,
     dryRun: false,
     allowEscapedBackticks: false,
-    verifySections: "",
   };
 
   const nextValue = (i, flag) => {
@@ -897,13 +634,6 @@ export function parseGhPostArgs(argv, cwd = process.cwd()) {
       args.dryRun = true;
     } else if (token === "--allow-escaped-backticks") {
       args.allowEscapedBackticks = true;
-    } else if (token === "--verify-sections") {
-      const value = nextValue(i, token).trim().toLowerCase();
-      if (!VALID_STRUCTURE_KINDS.has(value)) {
-        throw new Error(`Invalid --verify-sections "${value}". Expected "pr" or "issue".`);
-      }
-      args.verifySections = value;
-      i += 1;
     } else {
       throw new Error(`Unknown option "${token}".`);
     }
@@ -966,10 +696,6 @@ export async function executeGhPost(args, bodyText, execFn) {
   if (hasBody || args.mode !== "issue-close") {
     const bodyResult = validateMarkdownBody(bodyText ?? "", validateOptions);
     if (!bodyResult.ok) errors.push(...bodyResult.errors);
-    if (args.verifySections && bodyResult.ok) {
-      const structureResult = validateDescriptionStructure(bodyText ?? "", args.verifySections);
-      if (!structureResult.ok) errors.push(...structureResult.errors);
-    }
   }
   if (args.title) {
     const titleResult = validateTitle(args.title, validateOptions);
@@ -1280,7 +1006,6 @@ function usageText() {
     "  --dry-run                  Validate without calling GitHub.",
     "  --title <text>             Check a title with the body (<= 72 characters, ASCII dashes); pr-body also sets it.",
     "  --allow-escaped-backticks  Allow literal \\` outside fenced code blocks (control chars still blocked).",
-    "  --verify-sections <kind>   Verify required default PR or issue sections are present and filled (pr or issue).",
   ].join("\n");
 }
 

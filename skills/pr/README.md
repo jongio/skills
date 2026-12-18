@@ -108,7 +108,6 @@ no template exists, `pr` uses the reviewer-first default structures in
 for issues). Use `gh-post.mjs validate --title '<title>' --body-file <path>`
 to check Markdown and titles (72 characters maximum, no en or em dashes,
 and no lone backslash on its own or after `=` that could signal a lost shell variable).
-Add `--verify-sections <pr|issue>` for default headings.
 
 ## Related issues after merge
 
