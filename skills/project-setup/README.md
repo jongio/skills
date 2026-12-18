@@ -14,16 +14,9 @@ and local multi-session workspaces.
   `git merge-tree` while merging directly into the local default branch), plus
   independent **`issue_tracking`** (`off` default or `auto` to deduplicate,
   create, link, and reconcile GitHub issues in each item's `target_repo`).
-- Prompts explicitly for structured `model_routing_json` entries: chosen
-  `model`, supported `reasoning_effort` levels from the live spawn schema
-  (defaulting `worker.reasoning_effort` to `medium` when supported while
-  keeping `coordinator` and `architect` at `high`, plus optional `worker_high`
-  at `high` for escalated high-risk tasks, populating all 4 roles by default
-  with unsupported fields dropped independently), and context window
-  (`context_tier`: `default` vs. `long_context`, when supported). Passes
-  `model_routing_json.architect` on `architect_automation` spawns and checks
-  `architect_session_id` for drift on re-runs/audits (proposing backfill or
-  re-spawn via `ask_user`).
+- Configures supported models, effort and context by role in `model_routing_json`.
+  Routine workers default to medium effort; high-risk workers, coordinators and
+  architects default to high. Preserves overrides and flags architect drift.
 - Defaults `post_rebase_checks` to `touched-path` (failing closed to `full` on
   overlapping files, schemas, manifests/lockfiles, shared contracts, or
   unverified disjointness), gates `max_parallel_workers: auto` on host
@@ -48,14 +41,8 @@ and local multi-session workspaces.
   fix-ownership deduplication across active `project_queue` items, non-empty
   open PRs ignoring 0-file draft placeholders, and assigned open issues before
   queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) for idle
-  PR-mode workers, `ready_to_merge` drain per authorized executor (batching multiple merge-ready PRs
-  into one structured `ask_user` merge card per sweep under default
-  `merge_policy=ask` and executing approved merges serially under the per-repo
-  single-writer merge lock or in order under GitHub Merge Queue, plus surfacing
-  a batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card
-  persisted in `project_queue.approval_prompted_head_oid` for otherwise
-  merge-ready PRs blocked only on human reviewer or external maintainer workflow
-  approval while staying silent on that same head once acknowledged) and
+  PR-mode workers, batched merge approvals per executor, one prompt per PR
+  head for human or workflow approval waits, and
   release-hold verification
   with held/blocked counts, `done`/`cancelled` unarchived code/PR straggler
   cleanup while keeping research/review/doc-analysis/planning/audit sessions
@@ -73,10 +60,8 @@ and local multi-session workspaces.
   automation IDs.
 - Supports read-only execution velocity and bottleneck audits
   ([velocity-audit.md](references/velocity-audit.md)) covering
-  `reasoning_effort` turn drag, `context_tier` compaction pressure and
-  pre-compaction context bloat / cache-hit decay in long-lived non-code or
-  scheduled sessions (proposing fresh-session rotation via `ask_user` while
-  preserving durable state), `post_rebase_checks` (`full` vs. `touched-path` on
+  `reasoning_effort` turn drag, `context_tier` pressure and cache slowdowns
+  relative to the session baseline, `post_rebase_checks` (`full` vs. `touched-path` on
   disjoint rebases), queue/merge-lock/retry stalls, and default-branch CI
   latency, over-triggering, and repeat job flakes (delegating deep fixes to
   `ci-doctor` or queueing ratchets), proposing concrete tuning via `ask_user`

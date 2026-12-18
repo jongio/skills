@@ -171,18 +171,14 @@ test("step 2 explicitly prompts for 1h architect cadence and model reasoning_eff
   assert.match(modelSection, /workers resuming from SQLite or file checkpoints \(omission can inherit/);
   assert.match(modelSection, /`long_context` for coordinators and architects even when scheduled/);
   assert.match(modelSection, /Preserve overrides and existing sessions/);
-  for (const phrase of [
-    "prompt explicitly for `model`",
-    "`reasoning_effort` (filtered to the chosen model's supported levels from the live spawn schema)",
-    "context window (`context_tier`: `default` vs. `long_context`, when supported)",
-    "alongside model selection rather than leaving them implicit",
-    "model_routing_json",
-  ]) {
-    assert.ok(
-      modelSection.includes(phrase),
-      `model_routing in Step 2 missing explicit prompt requirement: ${phrase}`,
-    );
+  assert.match(modelSection, /setup and re-runs.*prompt.*\{ model, reasoning_effort, context_tier \}.*model_routing_json/);
+  assert.match(modelSection, /live spawn schema.*Omit unsupported fields independently/);
+  for (const role of ["worker", "worker_high", "coordinator", "architect"]) {
+    const effort = role === "worker" ? "medium" : "high";
+    assert.ok(modelSection.includes(`\`${role}\`: \`${effort}\``), `Missing ${role} default`);
   }
+  assert.match(archSection, /model_routing_json\.architect/);
+  assert.match(velocityAudit, /architect_session_id.*model_routing_json\.architect.*ask_user/s);
 });
 
 test("evals cover PR default setup, local-main personal setup, re-run preservation, velocity audit, and manager_sweep", () => {
@@ -319,16 +315,13 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
   }
 });
 
-test("scheduled merges preserve executor authority and approval scope", () => {
-  const rules = managerSweep.replace(/\s+/g, " ");
-  assert.match(rules, /pre-merge handoff returns control .*explicit hold stops/);
-  assert.match(rules, /authorized executor .*ask once .*card answer.*same session/);
-  assert.match(rules, /batching rule per executor; never pool approvals across sessions/);
-  assert.match(rules, /`relay_user_message` only for eligible direct user messages.*grant no permission/);
-  assert.match(rules, /selected Q-IDs, repos, PRs or branches, exact heads, target, strategy and approved actions/);
-  assert.match(rules, /Hold on conflicting, changed or unverifiable scope/);
-  assert.match(rules, /`local-main`.*base OID and `local_push_policy`.*separate push approval/);
-  assert.doesNotMatch(skill, /using `relay_user_message` for approval/);
+test("merge consent belongs to the executor and excludes push consent", () => {
+  const rules = managerSweep.split("## Merge approval")[1].split("## Worker recovery")[0].replace(/\s+/g, " ");
+  assert.match(rules, /explicit hold blocks .*`merge_policy=auto`.*until released/);
+  assert.match(rules, /authorized executor.*only that session.*`ask_user`.*act on its answer/);
+  assert.match(rules, /relays grant no permission/);
+  assert.match(rules, /each merge or retry.*single-writer.*readiness, approval.*exact heads.*Hold changed/);
+  assert.match(rules, /Merge Queue in `pr`.*`local-main`.*base OID.*`ask` requires separate push consent/);
 });
 
 test("scheduled recovery respects cross-repo holds even after dependencies clear", () => {
@@ -409,23 +402,13 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
   );
 });
 
-test("manager_sweep isolates confirmed model failures and preserves a single worker", () => {
-  const rules = managerSweep.replace(/\s+/g, " ");
-  for (const rule of [
-    "On every sweep, wakeup and merge handoff, inspect `last_error` and interruption",
-    "Group only errors explicitly confirming an unavailable model",
-    "New spawn defaults leave existing workers unchanged",
-    "Never retry or re-prompt on an unchanged failure",
-    "Reconcile completed operations without replay; hold unknown outcomes",
-    "manually switch the existing worker, authorize replacement, or hold",
-    "Preserve edits, durable state and schedules; transfer ownership only after the old writer is stopped",
-    "pending messages and scheduled runs cannot create a second writer",
-    "Exclude only that owner from pre-spawn adoption",
-    "In `pr` mode recheck live PR and Merge Queue state",
-    "in `local-main` recheck the base OID, required checks and push policy",
-  ]) {
-    assert.ok(rules.includes(rule), `Missing manager recovery rule: ${rule}`);
-  }
+test("recovery requires a confirmed failure, a single writer and fresh progress", () => {
+  const rules = managerSweep.split("## Worker recovery")[1].split("## 1.")[0].replace(/\s+/g, " ");
+  assert.match(rules, /last_error.*only confirmed unavailable.*interruption alone is inconclusive/);
+  assert.match(rules, /Never replay.*hold unknown outcomes/);
+  assert.match(rules, /Do not retry or re-prompt unchanged.*one `ask_user`.*switch.*authorize replacement or hold/);
+  assert.match(rules, /stop the old writer.*messages or schedules.*only that owner.*excluded from adoption/);
+  assert.match(rules, /Require fresh worker progress.*before retrying.*acceptance is insufficient/);
 });
 
 test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode workers", () => {
@@ -445,7 +428,6 @@ test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode
     "When `state` is `MERGED` or `CLOSED`, check `git status` and compare local `HEAD` against the PR's `headRefOid` before marking the row terminal",
     "if unpushed local commits diverge from `headRefOid`, keep the row non-terminal and confirm via `ask_user` before marking terminal or archiving",
     "confirmed `cancelled` closed PR whose `headRefOid` matches the child's exact `HEAD` OID",
-    "Stay silent when an idle PR worker is legitimately waiting on an external maintainer workflow approval or review",
   ]) {
     assert.ok(
       normalizedSweep.includes(phrase),
@@ -470,7 +452,6 @@ test("tiered effort defaults, touched-path default, queue columns, and WSL healt
   const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
 
   for (const phrase of [
-    "Default `worker.reasoning_effort` to `medium` when supported, keep `coordinator` and `architect` at `high`, and support optional `worker_high` at `high`",
     "`post_rebase_checks` defaults to `touched-path`",
     "failing closed to `full` for overlapping files, schemas, manifests/lockfiles, shared contracts, or unverified disjointness",
     "resource_locks TEXT DEFAULT '[]'",
@@ -487,8 +468,6 @@ test("tiered effort defaults, touched-path default, queue columns, and WSL healt
   }
 
   for (const phrase of [
-    "defaulting `worker.reasoning_effort` to `medium`",
-    "optional `worker_high`",
     "Defaults `post_rebase_checks` to `touched-path`",
     "WSL `/tmp` free space and VM memory headroom",
     "`reasoning_effort` and `resource_locks`",
@@ -790,40 +769,11 @@ test("legacy/pre-Project session reuse or manual-archive checklist in SKILL.md, 
   }
 });
 
-test("batched ready-PR merge approval under default merge_policy=ask in SKILL.md, manager-sweep.md, and README.md", () => {
-  const normalizedSkill = skill.replace(/\s+/g, " ");
-  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
-  const normalizedReadme = readme.replace(/\s+/g, " ");
-
-  for (const phrase of [
-    "`merge_policy` defaults to `ask` (`auto` unattended)",
-    "under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green, reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time",
-    "execute approved merges serially under the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and re-verify/rebase when `<default>` advances",
-  ]) {
-    assert.ok(
-      normalizedSkill.includes(phrase),
-      `SKILL.md missing batched ready-PR merge contract: ${phrase}`,
-    );
-  }
-
-  for (const phrase of [
-    "Batched ready-PR merge approval (`merge_policy=ask`):",
-    "Keep `merge_policy=ask` as the default",
-    "When multiple `ready_to_merge` PRs are green, reviewed/approved (per the current-head expected review and feedback disposition rules above), and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time (multi-select or approve-all with a concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge order)",
-    "After user confirmation, execute approved merges serially under the per-repo single-writer merge lock (or enqueue them in order when GitHub Merge Queue serializes merges), preserving exact-head pinning (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent branches when `<default>` (`main`) advances",
-  ]) {
-    assert.ok(
-      normalizedSweep.includes(phrase),
-      `manager-sweep.md missing batched ready-PR merge contract: ${phrase}`,
-    );
-  }
-
-  assert.ok(
-    normalizedReadme.includes(
-      "batching multiple merge-ready PRs into one structured `ask_user` merge card per sweep under default `merge_policy=ask` and executing approved merges serially under the per-repo single-writer merge lock or in order under GitHub Merge Queue",
-    ),
-    "README.md missing batched ready-PR merge approval note",
-  );
+test("batch ready PRs per executor and recheck remaining heads", () => {
+  const card = managerSweep.split("**Merge card")[1].split(/\n\s*- /)[0].replace(/\s+/g, " ");
+  assert.match(card, /merge_policy=ask.*default.*ready_to_merge.*one `ask_user` per executor/);
+  assert.match(card, /multi-select or approve-all.*merge order/);
+  assert.match(card, /serially.*enqueue in order.*--match-head-commit.*re-verify\/rebase/);
 });
 
 test("scopes notify_on_idle to one-shot workers, omits on all scheduled children, and stays silent on no-op notices", () => {
@@ -885,49 +835,13 @@ test("ratchet: SKILL.md retains local-main framing, Completion Challenge quality
   }
 });
 
-test("batched once-per-(pr, headRefOid) approval-blocker ask_user checkpoint in SKILL.md, manager-sweep.md, and README.md", () => {
-  const normalizedSkill = skill.replace(/\s+/g, " ");
-  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
-  const normalizedReadme = readme.replace(/\s+/g, " ");
-
-  for (const phrase of [
-    "approval_prompted_head_oid TEXT DEFAULT ''",
-    "`approval_prompted_head_oid`",
-    "surfacing a single batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card (persisted in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready PRs blocked only on human reviewer or external maintainer workflow approval and staying silent on that same head once acknowledged",
-  ]) {
-    assert.ok(
-      normalizedSkill.includes(phrase),
-      `SKILL.md missing approval-blocker checkpoint contract: ${phrase}`,
-    );
-  }
-
-  for (const phrase of [
-    "Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:",
-    "Across both idle and active `in_progress`/`ready_to_merge` PR-mode workers (read-only, without interrupting active watchers)",
-    "CI green or `action_required` with completed clean Copilot review",
-    "blocked ONLY on pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an external maintainer workflow gate (`action_required`)",
-    "project_queue.approval_prompted_head_oid",
-    "PRAGMA table_info(project_queue)",
-    "ALTER TABLE project_queue ADD COLUMN",
-    "preserving the canonical 2-table schema",
-    "surface a single batched `ask_user` card listing each item's `Q-ID`, PR link, short head SHA, CI/Copilot status, and exact missing approval",
-    "`Keep waiting silently on this head until approved or changed`",
-    "`Re-request / ping reviewer(s)`",
-    "`Handle manually`",
-    "Persist `<pr_number>:<headRefOid>` in `project_queue.approval_prompted_head_oid` once prompted/acknowledged so subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval arrives (triggering merge / Merge Queue), new feedback or CI failure appears, or a new `headRefOid` is pushed",
-  ]) {
-    assert.ok(
-      normalizedSweep.includes(phrase),
-      `manager-sweep.md missing approval-blocker checkpoint contract: ${phrase}`,
-    );
-  }
-
-  assert.ok(
-    normalizedReadme.includes(
-      "batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card persisted in `project_queue.approval_prompted_head_oid`",
-    ),
-    "README.md missing approval-blocker checkpoint note",
-  );
+test("batch new external waits by PR and head, including when sweeps are off", () => {
+  assert.match(skill, /approval_prompted_head_oid TEXT DEFAULT ''/);
+  const waits = managerSweep.split("**Approval blockers:**")[1].split(/\n\s*- /)[0].replace(/\s+/g, " ");
+  assert.match(waits, /idle and active.*send_session_message.*once per PR\/head.*manager_sweep=off/);
+  assert.match(waits, /non-draft, non-queued.*clean on this head.*REVIEW_REQUIRED.*action_required/);
+  assert.match(waits, /approval_prompted_head_oid.*unmatched `<pr_number>:<headRefOid>`.*one `ask_user`/);
+  assert.match(waits, /silent wait, ping or manual.*Save each key.*stay silent.*never authorizes a merge/);
 });
 
 test("queued repository tasks default to writable isolated worktrees and forbid default read-only or chat-only spawns", () => {
@@ -946,41 +860,6 @@ test("queued repository tasks default to writable isolated worktrees and forbid 
   assert.doesNotMatch(skill, /read-only-first gate/i);
 });
 
-test("4-role model_routing_json defaults, architect_automation spawn wiring, and drift check", () => {
-  const normalizedSkill = skill.replace(/\s+/g, " ");
-  const normalizedReadme = readme.replace(/\s+/g, " ");
-  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
-
-  for (const phrase of [
-    "Populate all 4 roles by default on initial setup and re-runs in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`, each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently)",
-    'explicitly passing `model_routing_json.architect` as structured `{ model, reasoning_effort, context_tier }` with `reasoning_effort: "high"` when supported and dropping unsupported fields',
-    "verify whether live `architect_session_id` matches `model_routing_json.architect` and propose backfill/re-spawn via `ask_user` if drifted",
-  ]) {
-    assert.ok(
-      normalizedSkill.includes(phrase),
-      `SKILL.md missing 4-role model_routing_json / architect spawn contract: ${phrase}`,
-    );
-  }
-
-  for (const phrase of [
-    "populating all 4 roles by default with unsupported fields dropped independently",
-    "Passes `model_routing_json.architect` on `architect_automation` spawns",
-    "checks `architect_session_id` for drift on re-runs/audits (proposing backfill or re-spawn via `ask_user`)",
-  ]) {
-    assert.ok(
-      normalizedReadme.includes(phrase),
-      `README.md missing 4-role model_routing_json / architect spawn note: ${phrase}`,
-    );
-  }
-
-  assert.ok(
-    normalizedVelocity.includes(
-      "verify whether live `architect_session_id` matches `model_routing_json.architect` and propose backfill or re-spawn via `ask_user` if drifted",
-    ),
-    "velocity-audit.md missing architect_session_id drift check for audits",
-  );
-});
-
 test("velocity audit distinguishes checkpoint-backed workers from scheduled leadership roles", () => {
   const guidance = velocityAudit.split("## Signals to Inspect")[0].replace(/\s+/g, " ");
   assert.match(guidance, /new recurring non-code workers .*resume from durable SQLite or file checkpoints/);
@@ -990,36 +869,8 @@ test("velocity audit distinguishes checkpoint-backed workers from scheduled lead
   assert.match(guidance, /Honor explicit overrides and leave existing sessions, config, and schedules unchanged/);
 });
 
-test("pre-compaction context bloat and cache-hit decay audit in velocity-audit.md, manager-sweep.md, and README.md", () => {
-  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
-  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
-  const normalizedReadme = readme.replace(/\s+/g, " ");
-
-  for (const phrase of [
-    "pre-compaction bloat",
-    "falling prompt cache-hit ratio",
-    "rising per-turn latency relative to the session's baseline",
-    "recommend rotating to a fresh session via `ask_user` while preserving durable state (`project_config`, `project_queue`, Project Memory, and persisted automation IDs)",
-  ]) {
-    assert.ok(
-      normalizedVelocity.includes(phrase),
-      `velocity-audit.md missing pre-compaction bloat / cache-hit decay guidance: ${phrase}`,
-    );
-  }
-
-  for (const phrase of [
-    "pre-compaction context bloat and cache-hit decay in long-lived non-code/scheduled sessions (recommending fresh session rotation via `ask_user` while preserving durable state)",
-  ]) {
-    assert.ok(
-      normalizedSweep.includes(phrase),
-      `manager-sweep.md missing pre-compaction bloat reference: ${phrase}`,
-    );
-  }
-
-  assert.ok(
-    normalizedReadme.includes(
-      "pre-compaction context bloat / cache-hit decay in long-lived non-code or scheduled sessions (proposing fresh-session rotation via `ask_user` while preserving durable state)",
-    ),
-    "README.md missing pre-compaction bloat note",
-  );
+test("use the session baseline before proposing rotation", () => {
+  const audit = velocityAudit.replace(/\s+/g, " ");
+  assert.match(audit, /before .*compaction.*input.*cache-hit.*latency.*baseline/);
+  assert.match(audit, /sustained slowdowns.*fresh session.*ask_user.*project_config.*project_queue.*Project Memory.*automation IDs/);
 });

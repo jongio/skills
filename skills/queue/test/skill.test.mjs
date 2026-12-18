@@ -123,15 +123,13 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   }
 });
 
-test("merge approval stays with the authorized executor across handoffs", () => {
-  const rules = coordination.replace(/\s+/g, " ");
-  assert.match(rules, /pre-merge handoff returns control .*explicit hold stops/);
-  assert.match(rules, /authorized executor .*ask once .*card answer.*same session/);
-  assert.match(rules, /batching rule per executor; never pool approvals across sessions/);
-  assert.match(rules, /`relay_user_message` only for eligible direct user messages.*grant no permission/);
-  assert.match(rules, /selected Q-IDs, repos, PRs or branches, exact heads, target, strategy and approved actions/);
-  assert.match(rules, /Hold on conflicting, changed or unverifiable scope/);
-  assert.match(rules, /`local-main`.*base OID and `local_push_policy`.*separate push approval/);
+test("merge consent belongs to the executor and excludes push consent", () => {
+  const rules = coordination.split("## Merge approval")[1].split("## Worker recovery")[0].replace(/\s+/g, " ");
+  assert.match(rules, /explicit hold blocks .*`merge_policy=auto`.*until released/);
+  assert.match(rules, /authorized executor.*only that session.*`ask_user`.*act on its answer/);
+  assert.match(rules, /relays grant no permission/);
+  assert.match(rules, /each merge or retry.*single-writer.*readiness, approval.*exact heads.*Hold changed/);
+  assert.match(rules, /Merge Queue in `pr`.*`local-main`.*base OID.*`ask` requires separate push consent/);
 });
 
 test("a relayed go cannot release a deferred batch or expand a one-item exception", () => {
@@ -231,21 +229,13 @@ test("workflow covers done straggler archiving, research/audit retention, releas
   );
 });
 
-test("unavailable models gate worker retries without replaying completed operations", () => {
-  const rules = coordination.replace(/\s+/g, " ");
-  for (const rule of [
-    "inspect `last_error` and interruption",
-    "Never retry or re-prompt on an unchanged failure",
-    "Reconcile completed operations without replay; hold unknown outcomes",
-    "Drain independent work first, then batch unresolved decisions in one `ask_user`",
-    "Exclude only that owner from pre-spawn adoption",
-    "require fresh worker progress after the change; message acceptance alone does not prove recovery",
-    "verify the exact head, current approval and per-repo single-writer lock",
-    "In `pr` mode recheck live PR and Merge Queue state",
-    "in `local-main` recheck the base OID, required checks and push policy",
-  ]) {
-    assert.ok(rules.includes(rule), `Missing worker recovery rule: ${rule}`);
-  }
+test("recovery requires a confirmed failure, a single writer and fresh progress", () => {
+  const rules = coordination.split("## Worker recovery")[1].split("## 1.")[0].replace(/\s+/g, " ");
+  assert.match(rules, /last_error.*only confirmed unavailable.*interruption alone is inconclusive/);
+  assert.match(rules, /Never replay.*hold unknown outcomes/);
+  assert.match(rules, /Do not retry or re-prompt unchanged.*one `ask_user`.*switch.*authorize replacement or hold/);
+  assert.match(rules, /stop the old writer.*messages or schedules.*only that owner.*excluded from adoption/);
+  assert.match(rules, /Require fresh worker progress.*before retrying.*acceptance is insufficient/);
 });
 
 test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeups and manager_sweep", () => {
@@ -267,7 +257,6 @@ test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeu
     "Only when all clear, `isDraft` is `false`, and no active release-hold blocks it, advance to the merge gate (`ask_user` under `merge_policy=ask` or single-writer merge lock under `merge_policy=auto`)",
     "On `MERGED` or `CLOSED`, verify clean `git status` and `HEAD == headRefOid` before reconciling `done` or `cancelled` and archiving under the 3-part gate (if unpushed local commits diverge, keep non-terminal and confirm via `ask_user`)",
     "confirmed `cancelled` closed PR matching exact `HEAD` OID with zero unpushed local commits",
-    "Stay silent on clean external waits",
   ]) {
     assert.ok(normalizedCoord.includes(phrase), `coordination.md missing queue live PR reconciliation contract: ${phrase}`);
   }
@@ -442,41 +431,11 @@ test("workflow reuses healthy legacy/pre-Project sessions or emits manual-archiv
   }
 });
 
-test("workflow batches multiple ready_to_merge PRs into one ask_user merge card under default merge_policy=ask", async () => {
-  const normalized = skill.replace(/\s+/g, " ");
-  const normalizedCoord = coordination.replace(/\s+/g, " ");
-  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
-    .replace(/\r\n/g, "\n")
-    .replace(/\s+/g, " ");
-
-  for (const phrase of [
-    "under default `merge_policy=ask`, batch multiple green, reviewed/approved, merge-ready PRs in the same sweep or completion wakeup into one structured `ask_user` merge card per sweep - multi-select or approve-all with `Q-ID`, PR link, CI/review status, and merge order",
-    "execute approved merges serially under the per-repo single-writer merge lock or enqueue in order under GitHub Merge Queue with exact-head pinning and re-verify/rebase when `<default>` advances",
-  ]) {
-    assert.ok(
-      normalized.includes(phrase),
-      `SKILL.md missing batched ready-PR merge contract: ${phrase}`,
-    );
-  }
-
-  for (const phrase of [
-    "Batched ready-PR merge approval (`merge_policy=ask`):",
-    "Keep `merge_policy=ask` as the default",
-    "When multiple `ready_to_merge` PRs are green, reviewed/approved (per current-head expected review and feedback disposition rules), and merge-ready in the same sweep or completion wakeup, batch them into one structured `ask_user` merge card per sweep instead of prompting one PR at a time (multi-select or approve-all with a concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge order)",
-    "After user confirmation, execute approved merges serially under the per-repo single-writer merge lock (or enqueue them in order when GitHub Merge Queue serializes merges), preserving exact-head pinning (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing subsequent branches when `<default>` (`main`) advances",
-  ]) {
-    assert.ok(
-      normalizedCoord.includes(phrase),
-      `coordination.md missing batched ready-PR merge contract: ${phrase}`,
-    );
-  }
-
-  assert.ok(
-    readme.includes(
-      "batched ready-PR merge approval (one structured `ask_user` merge card per sweep under default `merge_policy=ask` with serial single-writer execution or ordered Merge Queue admission)",
-    ),
-    "README.md missing batched ready-PR merge approval note",
-  );
+test("batch ready PRs per executor and recheck remaining heads", () => {
+  const card = coordination.split("**Merge card")[1].split(/\n\s*- /)[0].replace(/\s+/g, " ");
+  assert.match(card, /merge_policy=ask.*default.*ready_to_merge.*one `ask_user` per executor/);
+  assert.match(card, /multi-select or approve-all.*merge order/);
+  assert.match(card, /serially.*enqueue in order.*--match-head-commit.*re-verify\/rebase/);
 });
 
 test("scopes notify_on_idle to one-shot workers, omits on all scheduled children, and stays silent on no-op notices", async () => {
@@ -520,50 +479,13 @@ test("scopes notify_on_idle to one-shot workers, omits on all scheduled children
   }
 });
 
-test("workflow surfaces batched once-per-(pr, headRefOid) approval-blocker ask_user checkpoints and stays silent once acknowledged", async () => {
-  const normalized = skill.replace(/\s+/g, " ");
-  const normalizedCoord = coordination.replace(/\s+/g, " ");
-  const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))
-    .replace(/\r\n/g, "\n")
-    .replace(/\s+/g, " ");
-
-  for (const phrase of [
-    "`approval_prompted_head_oid`",
-    "surfacing a single batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card (persisted in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready PRs blocked only on human reviewer or external maintainer workflow approval and staying silent on that same head once acknowledged",
-  ]) {
-    assert.ok(
-      normalized.includes(phrase),
-      `SKILL.md missing approval-blocker checkpoint contract: ${phrase}`,
-    );
-  }
-
-  for (const phrase of [
-    "Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:",
-    "Across both idle and active `in_progress`/`ready_to_merge` PR-mode workers (read-only, without interrupting active watchers)",
-    "CI green or `action_required` with completed clean Copilot review",
-    "blocked ONLY on pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an external maintainer workflow gate (`action_required`)",
-    "project_queue.approval_prompted_head_oid",
-    "PRAGMA table_info(project_queue)",
-    "ALTER TABLE project_queue ADD COLUMN",
-    "preserving the canonical 2-table schema",
-    "surface a single batched `ask_user` card listing each item's `Q-ID`, PR link, short head SHA, CI/Copilot status, and exact missing approval",
-    "`Keep waiting silently on this head until approved or changed`",
-    "`Re-request / ping reviewer(s)`",
-    "`Handle manually`",
-    "Persist `<pr_number>:<headRefOid>` in `project_queue.approval_prompted_head_oid` once prompted/acknowledged so subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval arrives (triggering merge / Merge Queue), new feedback or CI failure appears, or a new `headRefOid` is pushed",
-  ]) {
-    assert.ok(
-      normalizedCoord.includes(phrase),
-      `coordination.md missing approval-blocker checkpoint contract: ${phrase}`,
-    );
-  }
-
-  assert.ok(
-    readme.includes(
-      "batched once-per-`(pr, headRefOid)` approval-blocker `ask_user` checkpoints (persisted in `project_queue.approval_prompted_head_oid` so subsequent sweeps stay silent on the same head once acknowledged)",
-    ),
-    "README.md missing approval-blocker checkpoint note",
-  );
+test("batch new external waits by PR and head, including when sweeps are off", () => {
+  assert.match(skill, /approval_prompted_head_oid/);
+  const waits = coordination.split("**Approval blockers:**")[1].split(/\n\s*- /)[0].replace(/\s+/g, " ");
+  assert.match(waits, /idle and active.*send_session_message.*once per PR\/head.*manager_sweep=off/);
+  assert.match(waits, /non-draft, non-queued.*clean on this head.*REVIEW_REQUIRED.*action_required/);
+  assert.match(waits, /approval_prompted_head_oid.*unmatched `<pr_number>:<headRefOid>`.*one `ask_user`/);
+  assert.match(waits, /silent wait, ping or manual.*Save each key.*stay silent.*never authorizes a merge/);
 });
 
 test("queued repository tasks default to writable isolated worktrees and forbid default read-only or chat-only spawns", () => {
