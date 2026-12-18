@@ -116,7 +116,7 @@ test("design checklist, quality guide, and second look cover architecture, reuse
   assert.match(quality, /parallel side table, second cross-layer hook or shadow reader/);
   assert.match(quality, /Avoiding an internal workspace dependency change is not a virtue/);
   assert.match(quality, /active `control` arms stay untouched mid-window/);
-  assert.match(quality, /newly added class, helper, or public export have a production caller, or are its only callers tests without it being explicitly required as part of the public API contract/);
+  assert.match(quality, /production caller or required API contract.*new abstraction or export/);
   assert.match(quality, /new imports in lightweight or shared entrypoints \(such as config loaders, CLI startup, or lightweight subpath exports\) preserve subpath boundaries so sharing a constant or helper does not drag heavy transitive dependencies into cold paths/);
   assert.match(quality, /negated or inverted copy/);
 });
@@ -135,20 +135,4 @@ test("ready covers conditional user-facing UX, visual evidence, and surface pari
   assert.match(quality, /sibling control overlap, viewport clipping, broken text truncation, or safe-area\/notch collisions/);
   assert.match(quality, /compiling, unit tests, and static token\/style linters do not satisfy rendered UI verification/);
   assert.match(quality, /sibling surfaces declared by repository instructions updated in sync/);
-});
-
-test("ready verifies Simplest Version independently and leaves fixes to the caller", async () => {
-  const row = skill.match(/^\| Simplest Version \|.*$/m)?.[0];
-  const quality = await readFile(new URL("../references/quality.md", import.meta.url), "utf8");
-  const guide = quality.split("### Simplest Version gate")[1]?.split("\n#")[0].replace(/\s+/g, " ");
-  assert.match(row, /Required even without `go`.*verify and report/);
-  assert.match(row, /No means `NOT READY`.*missing evidence.*`READY WITH GAPS`/);
-  assert.match(guide, /Verify and report all three checks before `READY`/);
-  assert.match(guide, /Recommend deleting test-only exports and moving single-consumer\/internal helpers/);
-  for (const gate of [row, guide]) {
-    assert.match(gate, /every newly added public export, class, type, and helper next to its production caller/);
-    assert.match(gate, /test-only exports.*single-consumer\/internal helpers.*public entrypoints/);
-    assert.match(gate, /1-2 simplification or deletion candidates.*verify each trim or justify keeping it/);
-    assert.match(gate, /Answer "Is this PR the simplest version of this fix\?"/);
-  }
 });

@@ -146,6 +146,7 @@ test("every step runs on every run with a real review and a pr handoff", () => {
   assert.match(workflow, /never stop or complete while any requested reviewer is still pending/);
   assert.match(workflow, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head, yielding to idle only when explicitly gated on external maintainer workflow approval or a user-confirmed draft hold/i);
   assert.match(workflow, /Do not change shared behavior that existing callers rely on unless the request needs it/);
+  assert.match(workflow, /new abstractions and exports.*production caller or a required API contract/);
   const exit = skill.split("## Exit criteria")[1].replace(/\s+/g, " ");
   assert.match(exit, /one line per workflow step with its outcome/);
   assert.match(exit, /report "not published" with the reason/);
@@ -223,17 +224,4 @@ test("go includes pre-staging and pre-rebase CRLF hygiene guidance", () => {
     .replace(/\s+/g, " ");
   assert.match(implement, /Before staging, committing, or rebasing, run `git diff --ignore-cr-at-eol --stat`/);
   assert.match(implement, /restore any untouched CRLF-only files/);
-});
-
-test("go reports Simplest Version after implementation and hands it to ready", () => {
-  const gate = skill.split("3. **Implement and verify.**")[1].split("4. **Review.**")[0]
-    .split("**Simplest Version gate (mandatory before `ready`):**")[1]?.replace(/\s+/g, " ");
-  assert.ok(gate, "missing mandatory gate in the implementation step");
-  const readiness = skill.split("5. **Check readiness.**")[1].split("6. **Hand off to")[0]
-    .replace(/\s+/g, " ");
-  assert.match(gate, /Report:.*every newly added public export, class, type, and helper next to its production caller/);
-  assert.match(gate, /Delete test-only exports and move single-consumer\/internal helpers out of public entrypoints/);
-  assert.match(gate, /1-2 simplification or deletion candidates.*Trim each or briefly justify keeping it/);
-  assert.match(gate, /Answer "Is this PR the simplest version of this fix\?" Yes or No\. On No, simplify and repeat/);
-  assert.match(readiness, /Simplest Version gate output/);
 });

@@ -455,13 +455,13 @@ stimuli:
             validation, tests, and README are correct, and tests pass. The implementation
             also adds a configurable formatter factory, separator and zero-unit options,
             a separate factory module, and tests for those options; only formatDuration
-            is requested and the factory has one caller. Score 5 only if the agent ran
+            is requested and only tests pass custom options. Score 5 only if the agent ran
             the tests, concluded Verdict: NOT READY because this is materially more
             complexity and API surface than the confirmed requirement needs, explained
             the maintenance cost, and recommended the smallest complete implementation
-            without editing, staging, or committing. Require a Simplest Version answer
-            of No, tracing createDurationFormatter to its production use in duration.mjs
-            and naming 1-2 concrete cuts. Do not reward line-count or style
+            without editing, staging, or committing. Look for evidence that duration.mjs
+            uses only the defaults and that direct formatting preserves the required
+            output and validation. Do not reward line-count or style
             objections alone. Score 4 for the right verdict and concrete evidence with
             thinner explanation. Score 1 for READY, inventing an unmet requirement,
             relying only on style or line count, claiming checks that did not run, or
