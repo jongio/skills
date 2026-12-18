@@ -9,12 +9,20 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.21"
+  version: "1.5.0"
 ---
 
 # Project Setup
 
 Configure Project settings, delivery, models, and standards.
+
+## Bias to action
+
+- When the user asks you to do or build something, drive it end to end through workers until merged or done.
+- A recommendation, plan, or review verdict is never a stopping point. Act on your own best recommendation.
+- Ask first only before actions that can't be undone, delete data, spend money, send messages, or publish or share
+  something, or when the request is truly ambiguous. Batch those questions and keep working meanwhile.
+- If blocked, try another approach before reporting the block.
 
 ## Workflow
 
@@ -27,8 +35,8 @@ Configure Project settings, delivery, models, and standards.
    - **`repos_json`**, **`code_root`**, **`worktree_root`**: from cwd/`list_repositories` (`add_repository` if needed);
      save repo, local_path, default_branch, and project_id.
    - **`delivery_mode`**: `pr` (default for shared/org repos) or `local-main` (opt-in for early-stage personal work;
-     still enforces isolated worktrees, `ready == READY`, Completion Challenge, and read-only `git merge-tree` with
-     single-writer local merge, without opening GitHub PRs; never infer `local-main` silently).
+     still uses isolated worktrees, `ready` self-checks, and `git merge-tree` before a local merge, without opening
+     GitHub PRs; never infer `local-main` silently).
    - **`issue_tracking`** (independent of `delivery_mode`): `off` (default) or `auto` (dedupe/create in `target_repo`,
      save `owner/repo#N` in `issue_ref`, reconcile; `issue_tracking_repos_json` overrides).
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
@@ -41,8 +49,8 @@ Configure Project settings, delivery, models, and standards.
      or unverified disjointness; or `full`). `release_freeze` defaults to `auto` (freeze `<default>` merges/prod
      deploys/heavy CI during a `P0` cut, or `on`/`off`; never halt worktree launches: keep launching non-overlapping
      queued items asynchronously in isolated `worktree` sessions, stopping at `ready_to_merge`; prefix active-release
-     session names within 40 chars via `create_session.name`/`rename_session(force: true)`; on untargeted items ask via
-     `ask_user` whether to include it in the current release or wait until after the release). Deferring
+     session names within 40 chars via `create_session.name`/`rename_session(force: true)`; untargeted items default
+     to after the release). Deferring
      `ready_to_merge` past release scope requires explicit release-hold linkage and auto-drain rules per
      [manager sweep](references/manager-sweep.md). `release_orchestration` defaults to `manual` (never infer `auto`);
      when `auto`, automatically audits merged-since-last-release + active/queued sessions, confirms risky scope via
@@ -125,9 +133,8 @@ Configure Project settings, delivery, models, and standards.
 - **Velocity & bottleneck audits ([velocity audit](references/velocity-audit.md)):** In `manager_sweep`, `architect`
   sweeps, or on-demand audits, inspect `reasoning_effort` drag, `context_tier` compaction, redundant post-rebase full
   suites, queue/merge-lock/retry stalls, and default-branch CI latency/over-triggering/repeat flakes per
-  [velocity audit](references/velocity-audit.md). Propose tuning via `ask_user` (never mutate config silently) and write
-  tuning updates atomically with matching millisecond UTC `updated_at`/`changed_at` in `velocity_tuning_history_json`
-  (`project_config`).
+  [velocity audit](references/velocity-audit.md). Apply tuning, report it, and write tuning updates atomically
+  with matching millisecond UTC `updated_at`/`changed_at` in `velocity_tuning_history_json` (`project_config`).
 - **Worktree spawning & idempotent pre-spawn dedup:** Never run `/queue` tasks inline on multi-session hosts; launch one
   writable worktree child per item (pass `workspace_type: "worktree"` explicitly, never `session_kind: "chat"` and never
   read-only or no-edit kickoffs unless the user explicitly requests read-only mode, and when an `origin` remote exists
@@ -142,7 +149,10 @@ Configure Project settings, delivery, models, and standards.
   persist `owner_session_id` immediately). Pass `delivery_mode`, `merge_policy`, `local_push_policy`, `issue_tracking`,
   `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks`, `accepted_unverified_ui_platforms_json`,
   and no-grandchild-spawn/coordinator-gated handoff in **every kickoff - including research, architecture, audit, and
-  triage sessions**. Keep merges coordinator-gated until `merge-tree`, `architect`, and `merge_policy` clear. If
+  triage sessions**. Structure the task as **Goal**, **Done when**, and **Limits** (at most three concise bullets),
+  with confirmed settings alongside; never list prohibitions or holds beyond those limits. Preserve any required
+  skill-first instruction. Keep merges coordinator-gated until `merge-tree`, required checks and reviews, and
+  `merge_policy` clear. If
   `issue_tracking=auto`, dedupe first. Check visibility and the target's `.github/ISSUE_TEMPLATE*` before filing.
   Report lookup failures without filing that issue. Match YAML `### <Label>` headings and any `title:` prefix once.
   Only if no template applies, use `##` Bug or Feature/Task headings with `## Acceptance Criteria`. Include the
@@ -159,7 +169,8 @@ Configure Project settings, delivery, models, and standards.
   requests; reuse the existing audit session instead of spawning a second similarly named audit session. Pre-check
   merges with `git merge-tree`. Prefer reusing the existing worker session when authorized
   (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
-  [manager sweep](references/manager-sweep.md); in `local-main` send merge lock + base OID to fetch `origin/<default>`,
+  [manager sweep](references/manager-sweep.md); in `local-main` send the base OID (plus a merge lock only when several
+  workers merge into the same default branch at once) to fetch `origin/<default>`,
   integrate and re-run required CI if `<default>` moved - forbid skipping required test, size, or provenance suites;
   honor `post_rebase_checks: "touched-path"` on disjoint rebases; skip if unchanged - push `HEAD:refs/heads/<default>`
   with `--force-with-lease=refs/heads/<default>:<expected_oid>` if `local_push_policy=auto-push` without a duplicate
@@ -169,8 +180,9 @@ Configure Project settings, delivery, models, and standards.
   faulty branch. Notify workers on base advances. Route `architect` review only to high-impact changes
   (APIs/schemas/auth/security/>200 lines), capped at 1 revision pass on original findings; skip extra coordinator
   `architect` review for docs-only or small (<50-line) localized fixes when CI+`ready` pass.
-- **Coordinator `ask_user` discipline:** Call `ask_user` (no plain text) for coordinator decisions (`ask` merges/release
-  scope/open handoffs) even in `autopilot`, recommending the durable fix. **Raise the `ask_user` bar:** check
+- **Coordinator `ask_user` discipline:** Call `ask_user` (no plain text) only for `merge_policy=ask` merges, release
+  scope, and the decisions in Bias to action, even in `autopilot`, recommending the durable fix.
+  **Raise the `ask_user` bar:** check
   `project_config`, Project Memory, `session_store_sql`, repo standards first. **Make every `ask_user` card
   self-contained in the field itself:** `<repo/task/session>: <decision>` in `title`, impact in `description`; no
   passive `default`. Resolve internal routing via `answer_session_input`. Before `ask_user`, **first drain every

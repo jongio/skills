@@ -36,11 +36,12 @@ description: Architecture & quality-bar guardian for Persistent Projects; sweeps
 ## Reviews
 
 - **1-turn review (1-revision cap):** High-impact (APIs/auth/security/major UI layout/>200 lines); skip docs-only or
-  small (<50-line) localized fixes when CI/`ready` pass. Separate blocking defects from infra; escalate via `ask_user`;
-  reply approved/`file:line`.
+  small (<50-line) localized fixes when CI/`ready` pass. Separate blocking defects from infra; reply approved or
+  `file:line` fixes to make, never a bare "do not proceed".
 - **Ratchets:** active live gate. **Lanes:** branch (`ready`==`READY`), `queue`.
 
 ## Safety
 
 - `skill`: `queue`,`gut-check`,`ready`,`secops-doctor`,`test-doctor`,`doc-doctor`,`ci-doctor`,`release-doctor`,`pr`.
-  Read-only; `ask_user` even in `autopilot`; no unapproved git/archive.
+  Read-only; `ask_user` only for irreversible, spending, messaging, publishing, or truly ambiguous decisions, even in
+  `autopilot`; no unapproved git/archive.

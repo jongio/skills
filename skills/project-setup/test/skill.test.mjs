@@ -129,7 +129,7 @@ test("workflow covers delivery_mode, project_config/project_queue, automations, 
     "release_orchestration",
     "active_release_scope",
     "automatically audits merged-since-last-release",
-    "include it in the current release or wait until after the release",
+    "untargeted items default to after the release",
     "delivery-mode drift",
   ]) {
     assert.ok(normalized.includes(phrase), `missing required guidance: ${phrase}`);
@@ -237,7 +237,7 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
     "[velocity audit](references/velocity-audit.md)",
     "Velocity & bottleneck audits",
     "write tuning updates atomically with matching millisecond UTC `updated_at`/`changed_at` in `velocity_tuning_history_json` (`project_config`)",
-    "never mutate config silently",
+    "Apply tuning, report it",
   ]) {
     assert.ok(normalizedSkill.includes(phrase), `SKILL.md missing velocity contract: ${phrase}`);
   }
@@ -821,7 +821,7 @@ test("ratchet: SKILL.md retains local-main framing, Completion Challenge quality
 
   for (const phrase of [
     "`pr` (default for shared/org repos) or `local-main` (opt-in for early-stage personal work",
-    "isolated worktrees, `ready == READY`, Completion Challenge, and read-only `git merge-tree`",
+    "isolated worktrees, `ready` self-checks, and `git merge-tree`",
     "without opening GitHub PRs",
     "session-only persistence",
     "Disclose that `project_config` and `project_queue` are persisted in session-only storage",

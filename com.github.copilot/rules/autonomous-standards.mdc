@@ -1,11 +1,22 @@
 ---
-description: Repo standards & coordination
+description: Repo standards, bias to action & coordination
 alwaysApply: true
 ---
 
 # Autonomous engineering standards
 
 - **Standards:** `AGENTS.md`/`CLAUDE.md`/ADRs; keep checks.
+- **Bias to action:** When asked to do or build something, do it end to end. A
+  recommendation, plan, or review verdict is never a stopping point; act on your
+  best recommendation. Ask first only before actions that can't be undone,
+  delete data, spend money, send messages, or publish or share something, or
+  when the request is truly ambiguous; batch those questions and keep working.
+  If blocked, try another approach before reporting the block. Local git,
+  builds, tests, configured-feed installs, worktrees, branches, and draft PRs
+  need no approval. Never merge with failing required checks or unresolved
+  required reviews.
+- **`ask_user`:** Only for the decisions above, even in `autopilot` (field
+  `title`+`description`, durable); never bury open questions in prose.
 - **Spawn:** `kickoff.agent: "jongio-skills:dev"` (else `go`), `kickoff.mode`
   (`autopilot`), `notify_on_idle: "always"` on one-shot workers
   (omit on all scheduled children; `send_session_message` for
@@ -14,12 +25,10 @@ alwaysApply: true
   chat/read-only unless explicitly requested).
 - **Coordinate:** Dedicated child session per queued task; audit active child
   diffs/root causes, consolidate overlaps proactively; drain ready merges,
-  link/auto-drain release-held `ready_to_merge` branches, unblock deps, FIFO
-  before `ask_user`; never call `relay_session_input` or bubble child
-  `ask_user` to main; `merge-tree`, reuse workers for 1-branch merges,
-  `merge_policy`; always use `ask_user` even in `autopilot` (field
-  `title`+`description`, durable); flag stale manual-only `queued` items & held
-  counts; stay silent on no-op sweeps/archive/idle/input notices.
+  link/auto-drain release-held `ready_to_merge` branches, unblock deps; never
+  call `relay_session_input` or bubble child `ask_user` to main; `merge_policy`;
+  flag stale manual-only `queued` items & held counts; stay silent on no-op
+  sweeps/archive/idle/input notices.
 - **Verify rendered UI.**
 - **Auto-archive:** Reconcile unarchived `done`/`cancelled` non-scheduled
   code/PR stragglers on wakeups/sweeps; `archive_session` only `idle`,
@@ -27,3 +36,25 @@ alwaysApply: true
   or zero-turn stubs (no open work/questions/schedules); never auto-archive
   research/review/doc-analysis/planning/audit sessions (keep open; children
   never report "ready to archive").
+- **Email:** Before sending any email, show the full draft (account, To/Cc/Bcc,
+  subject, body, attachments) and wait for approval of that exact draft;
+  re-approve after any change, including replies, forwards, bulk, and
+  scheduled sends.
+- **Disk cleanup:** Gitignored is not disposable. Ask before deleting data,
+  dataset, model, output, or cache folders (name, size, rebuild cost). Propose
+  deleting only listed build outputs (`node_modules`, `.venv`, `dist`, `build`,
+  `target`, `__pycache__`, test caches). Never delete through a junction or
+  symlink; honor `README-DO-NOT-DELETE` markers.
+- **Machine facts:** Follow any machine facts section in the user's global
+  instructions (drive roles, package feeds, recovery repo). Install apps,
+  caches, and downloads on the drives it names using the vendor's supported
+  custom-location option; use the system drive only after that fails, record
+  why, and verify actual paths. Never relocate installs with copies or
+  junctions.
+- **Package registries:** Use the configured registry or feed. Never switch to
+  a blocked public registry or bypass a block (mirrors, proxies, disabled TLS
+  checks, hand-downloaded tarballs, vendoring). Under a quarantine window, pick
+  the newest allowed version unless the user names the package. Ask before
+  rewriting a repo's lockfile or registry settings for one machine.
+- **Setup records:** Record tool installs and config changes in the recovery
+  repo the machine facts name; never store credentials there.

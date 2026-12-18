@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.18"
+  version: "1.3.0"
 ---
 
 # Queue
@@ -17,13 +17,21 @@ metadata:
 Add tasks, bugs, UX catches, or ratchets to the coordinated queue in one turn.
 Portable across Copilot App, CLI, and Codex.
 
+## Bias to action
+
+- When the user asks you to do or build something, drive it end to end: queue, launch, and keep it moving.
+- A recommendation, plan, or review verdict is never a stopping point. Act on your own best recommendation.
+- Ask first only before actions that can't be undone, delete data, spend money, send messages, or publish or share
+  something, or when the request is truly ambiguous. Batch those questions and keep working meanwhile.
+- If blocked, try another approach before reporting the block.
+
 ## Workflow
 
 **User scope comes first.** Record explicit deferrals and manual-only scope in `project_queue.description` on each
 affected row. Recheck matching work across repos before intake dispatch, retry, resume, dependency promotion and
 scheduled launches. Apply the [scope gate](references/coordination.md#user-scope) before all launch rules below:
-a generic `go` or sender guidance cannot expand user intent. Hold unclear matches for scoped `ask_user` confirmation;
-release only what the user explicitly authorizes and keep unrelated work moving.
+a generic `go` or sender guidance cannot expand user intent. Ask once about truly ambiguous matches and keep
+unrelated work moving.
 
 1. **Normalize the item(s).** Split unrelated compound requests and cross-repo deliverables into separate per-repo
    records (`target_repo` each) with explicit upstream -> downstream `depends_on` edges. **Intake branch-size split:**
@@ -86,15 +94,15 @@ release only what the user explicitly authorizes and keep unrelated work moving.
      merges, prod deploys, and heavy CI contention until shipped. **Never halt non-overlapping worktree launches during
      a freeze:** keep launching non-overlapping queued items in isolated `worktree` sessions (stopping at
      `ready_to_merge`). **Prefix active-release session names:** prefix release-cut sessions within 40 chars via
-     `create_session.name` or `rename_session(force: true)`. For untargeted items during a freeze, ask via `ask_user`
-     whether to include it in the current release or wait until after the release. Follow the explicit release-hold
+     `create_session.name` or `rename_session(force: true)`. Untargeted items during a freeze default to after the
+     release; note that in the one-line reply. Follow the explicit release-hold
      linkage, auto-drain, and `release_orchestration=auto` rules in
      [coordination reference](references/coordination.md).
    - Treat repo rules (`AGENTS.md`, ADRs, sibling parity) as standing scope; when parallel items touch a shared sibling
      surface (site, docs, screenshots), add one downstream `depends_on` item instead of asking for a one-time
      exception. Flag recurring queue/merge-lock serialization, broad `predicted_surfaces`, or spinning retry/polling
-     loops to the coordinator's velocity audit so tuning proposals (`ask_user` + exact UTC switch timestamp in
-     `project_config`) can clear the bottleneck.
+     loops to the coordinator's velocity audit, which applies the tuning (exact UTC switch timestamp in
+     `project_config`) and reports it.
 
 3. **Persist and immediately launch a dedicated child session.**
    - **Never run queued tasks inline in a multi-session coordinator (when `create_session` is available).** On
@@ -167,7 +175,9 @@ backlog down to zero:
   on verified disjoint rebases, failing closed to full suites for overlapping files, schemas, manifests/lockfiles,
   shared contracts, or unverified disjointness; or `full`), `accepted_unverified_ui_platforms_json`, and the
   no-grandchild-spawn / coordinator-gated handoff rule from `project_config` in **every worker kickoff - including
-  research, architecture, audit, and triage sessions**. When `issue_tracking` resolves to `auto` (checking
+  research, architecture, audit, and triage sessions**. Structure the task as **Goal**, **Done when**, and
+  **Limits** (at most three concise bullets), with confirmed settings alongside; never list prohibitions or holds
+  beyond those limits. Preserve any required skill-first instruction. When `issue_tracking` resolves to `auto` (checking
   `target_repo` in `issue_tracking_repos_json` first, then falling back to global `issue_tracking`) on live intake
   (never scenario-only previews), preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or
   `architect` sweep message, or search open issues first to deduplicate and reuse any matching issue; otherwise create
@@ -178,15 +188,14 @@ backlog down to zero:
   only verified, shareable context for why it matters and show current vs. proposed steps for workflow changes; post via
   `create_issue` or `--body-file`), persist `owner/repo#N` in `project_queue.issue_ref`, and reconcile (`Fixes #N`,
   pushed SHA, or `--reason "not planned"`). Keep merge execution
-  coordinator-gated (never pass `--merge=auto`: reuse that same worker session only when authorized;
-  keep card approval with its executor under the per-repo single-writer lock
-  once `merge-tree`, required `architect` review, and `merge_policy` clear; in `pr` mode follow the
-  `--match-head-commit` merge-lock rule without `--delete-branch` in
-  [coordination reference](references/coordination.md)). Use URL-aware
+  coordinator-gated (never pass `--merge=auto`; reuse that same worker session when authorized once `merge-tree`,
+  required checks and reviews, and `merge_policy` clear; in `pr` mode use `--match-head-commit` without
+  `--delete-branch`). Use the per-repo single-writer lock only when several workers merge into the same default branch
+  at once; single-writer and local work needs no lock or hold handshake. Use URL-aware
   confidentiality checks and read-only reuse of hash-verified local `.tools/` caches when offline.
-- Every worker stops and calls `ask_user` on unanswered user/product/scope questions even in `autopilot`, putting
-  `<repo or task ID / session>: <specific decision>` in each field's `title`, impact in `description`, and
-  options/recommendation in `ask_user.message` (fix clear in-scope review bugs directly; during batch merges fix
+- Workers call `ask_user` only for the decisions in Bias to action, even in `autopilot`, and keep working meanwhile,
+  putting `<repo or task ID / session>: <specific decision>` in each field's `title`, impact in `description`, and
+  their recommendation in `ask_user.message` (fix clear in-scope review bugs directly; during batch merges fix
   localized defects or drop the faulty branch back to its worker). The coordinator resolves internal routing prompts via
   `answer_session_input`, drains ready merges/launches before its own `ask_user`, and **never calls
   `relay_session_input` or bubbles a child session's `ask_user` up to the main coordinator** (each child asks the user

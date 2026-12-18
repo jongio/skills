@@ -14,22 +14,15 @@ install:
 Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.
 
 Requires `gut-check`, `test-doctor`, and `pr`, plus `doc-doctor` and `ready` for review and PR preflight; install those skills too, or choose the full collection above.
-Before running `test-doctor` or editing code, `go` invokes `gut-check` on the
-planned design or pre-existing branch commits to check entry-point fit,
-deferred-slice API debt, real-world signal quality, and sunk-cost bias. For
-public-surface, UX, or deferred-slice changes, `go` also runs a bounded
-read-only `rubber-duck` plan review; small reversible internal fixes fast-path
-without extra friction. Material design concerns stop for user confirmation
-before tests or edits begin.
-Before review, `go` trims abstractions and exports that no production caller
-or API contract needs.
-Before handing off to `pr`, `go` normally invokes `ready` on the whole proposed
-PR with the original goal, check results, and a request for a second look.
-When the task introduces or materially updates `ready`, `go` does not invoke
-the new skill on itself; it uses focused contract tests and scoped review,
-security, lint, and build evidence instead, then passes the bootstrap exception
-and evidence to `pr`. Any failed or unverified required check blocks either
-handoff. Otherwise, only `READY` permits handoff.
+`go` drives the request end to end. It treats a plan, recommendation, or
+review verdict as a step to act on and asks only before irreversible, costly,
+messaging, or publishing actions, or when the request is truly ambiguous.
+For larger or high-risk designs it runs `gut-check` and applies its
+recommendation. It plans, adds regression tests with `test-doctor`, implements
+the change, gets an independent review, and fixes what the review finds.
+Before handoff it runs `ready` as a quick self-check and fixes confirmed
+findings. Failed required tests, lint, or builds block handoff until fixed.
+The default merge mode still waits for your approval.
 
 Only `pr` invokes `doc-doctor` for the documentation pass; `go` does not
 duplicate it.

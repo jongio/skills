@@ -109,7 +109,7 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
     "Prefix active-release session names:",
     "rename_session(force: true)",
     "release_orchestration=auto",
-    "include it in the current release or wait until after the release",
+    "Untargeted items during a freeze default to after the",
     "preserve any verified `issue_ref` already supplied by an incoming `QUEUE-ADD:` or `architect` sweep message",
     "delivery-mode drift",
     "post_rebase_checks",
@@ -339,7 +339,7 @@ test("coordinator pr-mode merge-lock instructions forbid --delete-branch", () =>
 
   assert.ok(
     normalized.includes(
-      "in `pr` mode follow the `--match-head-commit` merge-lock rule without `--delete-branch` in [coordination reference](references/coordination.md)",
+      "in `pr` mode use `--match-head-commit` without `--delete-branch`",
     ),
     "SKILL.md missing pr-mode merge-lock --delete-branch pointer",
   );

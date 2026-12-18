@@ -3,12 +3,12 @@ name: ready
 description: >-
   Check whether a change is ready to commit or submit for review, with evidence for each required check. Use for /ready, is this done, pre-commit checks, or pre-PR readiness. Not for implementing fixes (go), repository setup (repo-ready), or submitting and merging changes (pr).
 metadata:
-  version: "1.1.3"
+  version: "1.2.0"
 ---
 
 # Ready
 
-Answer "is this change ready?" against the original request. Review only; do not finish the work on the caller's behalf. No prior `go` session, PR, or spec file is required.
+Answer "is this change ready?" against the original request. Review only; do not finish the work on the caller's behalf. No prior `go` session, PR, or spec file is required. The verdict guides the caller's fixes; it never blocks a direct user request.
 
 ## Workflow
 
@@ -34,8 +34,8 @@ Answer "is this change ready?" against the original request. Review only; do not
 
 Lead with the verdict and exact scope, then the goal, base and HEAD IDs, content manifest, checklist, commands/results and the first blocker or missing evidence. Recommend the smallest fix; don't apply it.
 
-- **NOT READY**: a required item failed or an acceptance criterion is unmet.
-- **READY WITH GAPS**: no known failure, but required evidence is missing, stale or unconfirmed. This blocks handoff; it is not a passing verdict.
+- **NOT READY**: a required item failed or an acceptance criterion is unmet. The caller fixes it and reruns the affected checks.
+- **READY WITH GAPS**: no known failure, but required evidence is missing, stale or unconfirmed. Not a passing verdict: the caller closes the gaps it can, discloses the rest, and continues.
 - **READY**: every applicable requirement passed with current evidence, including the second look. Justify `N/A`; never use it for a check that could not run.
 
 ## Safety
