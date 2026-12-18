@@ -20,6 +20,9 @@ scope, and existing changes.
   send messages, or publish or share something, or when the request is truly
   ambiguous. Batch those questions and keep working meanwhile.
 - If blocked, try another approach before reporting the block.
+- A pre-existing failure unrelated to the task never blocks the requested
+  change. Build and test the change first; fix a small unrelated failure in a
+  separate commit, or report it at the merge step.
 
 ## Worktree
 
