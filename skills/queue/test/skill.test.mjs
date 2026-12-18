@@ -48,7 +48,7 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   assert.match(flat, /Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request/);
   assert.match(flat, /Stay silent after each kickoff/);
   assert.match(flat, /when two workers edit the same files: tell one to go first/);
-  assert.match(flat, /Limit heavy local work by count/);
+  assert.match(flat, /`max_heavy_workers` \(default 2\)[\s\S]*`waiting`/);
   assert.match(flat, /`\/queue status` \(optional, on request only\)/);
   for (const removed of [/manager_sweep/, /release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);

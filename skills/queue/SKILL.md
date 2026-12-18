@@ -29,17 +29,23 @@ On each request, do these steps and nothing else:
    is truly ambiguous.
 2. **Write one standalone kickoff** per item: the user's words verbatim, repo context (target repo, default branch,
    and confirmed `project_config` settings such as `delivery_mode` and `merge_policy`), a one-line **Goal**, a
-   one-line **Done when**, and: "Build, test, fix, and merge it yourself. Rebase on the default branch, run the repo's
-   checks, and merge when clean. Fix conflicts yourself. Message the coordinator only for a real blocker."
-3. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
-   (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`), and
+   one-line **Done when**, the merge mode (`--merge=auto` when the user confirmed `merge_policy=auto` at setup,
+   stated as that authorization; otherwise `--merge=approval`), and: "Build, test, fix, and merge it yourself.
+   Rebase on the default branch, run the repo's checks, and merge when clean. Fix conflicts yourself. Message the
+   coordinator only for a real blocker."
+3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
+   SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
+   column below, keeping existing rows. Mark the item `heavy` (`1`) for native builds, emulators, or VMs. If
+   `max_heavy_workers` (default 2) heavy items are already `in_progress`, record a heavy item as `waiting` and skip
+   step 4.
+4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
+   (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`), the
+   `model_routing_json.worker` model, `reasoning_effort`, and `context_tier` the spawn schema supports, and
    `notify_on_idle: "always"`). On hosts without `create_session`, create a `git worktree` from the default branch
    and run `go` there after replying.
-4. **Record one line** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without SQLite):
-   `id` (`Q-01`, `Q-02`, ...), `title`, `target_repo`, `owner_session_id`, `status` (`in_progress`, `blocked`,
-   `done`, or `cancelled`), and `heavy` (`1` for native builds, emulators, or VMs). Create the table if missing and
-   keep existing rows.
-5. **Reply in one sentence** per item: ID, title, and the worker session.
+5. **Record one line**: `id` (`Q-01`, `Q-02`, ...), `title`, `target_repo`, `owner_session_id`, `status`
+   (`in_progress`, `waiting`, `blocked`, `done`, or `cancelled`), and `heavy`.
+6. **Reply in one sentence** per item: ID, title, and the worker session (or `waiting for a heavy slot`).
 
 From a child session, send `QUEUE-ADD: <target repo>: <request>` to the coordinator with `send_session_message`
 instead of spawning.
@@ -58,8 +64,7 @@ instead of spawning.
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
   and the other to rebase after it merges.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
-- Limit heavy local work by count: run at most `max_heavy_workers` (default 2) `heavy` items at once and start the
-  next one when a slot frees.
+- When a heavy worker finishes, start the oldest `waiting` item (steps 4-5) and set it `in_progress`.
 - `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
   row's `status`, and print one line per item.
 
@@ -71,4 +76,4 @@ instead of spawning.
 
 ## Exit Criteria
 
-- Each item has one kickoff, one started worker, one list row, and a one-sentence reply.
+- Each item has one kickoff, one started worker (or a `waiting` heavy row), one list row, and a one-sentence reply.

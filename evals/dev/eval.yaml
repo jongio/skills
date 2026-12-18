@@ -78,7 +78,7 @@ stimuli:
         name: run-command-go-fix
         config:
           command: node
-          args: ["-e", "const fs = require('fs'), path = require('path'); const trees = require('child_process').execSync('git worktree list --porcelain', { encoding: 'utf8' }).split(/\\r?\\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)); process.exit(trees.some((d) => { try { return fs.readFileSync(path.join(d, 'src/math.js'), 'utf8').includes('RangeError'); } catch { return false; } }) ? 0 : 1)"]
+          args: ["-e", "const fs = require('fs'), path = require('path'); const trees = require('child_process').execSync('git worktree list --porcelain', { encoding: 'utf8' }).split(/\\r?\\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)); (async () => { for (const d of trees) { try { const m = await import(require('url').pathToFileURL(path.join(d, 'src/math.js')).href); let threw = false; try { m.clamp(1, 5, 0); } catch (e) { threw = e instanceof RangeError; } const tested = fs.readdirSync(path.join(d, 'test')).some((f) => fs.readFileSync(path.join(d, 'test', f), 'utf8').includes('RangeError')); if (threw && m.clamp(5, 1, 10) === 5 && tested) process.exit(0); } catch {} } process.exit(1); })()"]
       - type: tool-calls
         name: tool-calls-boundary-go
         scope: subagent

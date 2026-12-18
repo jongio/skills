@@ -53,8 +53,8 @@ per item that builds, tests, fixes, and merges on its own.
    - **Host-unavailable UI platforms (no live runner):** accept `Not verified` in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask`).
    - **`architect_automation`**: `off` (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`. Spawn the
-     `architect` child without `notify_on_idle`; it reports findings or `QUEUE-ADD:` via `send_session_message` and
-     stays silent when clean.
+     `architect` child with the `model_routing_json.architect` fields the spawn schema supports and without
+     `notify_on_idle`; it reports findings or `QUEUE-ADD:` via `send_session_message` and stays silent when clean.
    - **`session_board`**: `on-request` (default) or `auto`; open with `input: { scope: "fleet" }`.
 
 3. **Persist state.**

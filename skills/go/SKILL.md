@@ -44,7 +44,8 @@ without approval.
 ## Merge choice
 
 Default to `--merge=approval`. Accept `--merge=auto` only when explicitly
-requested, including equivalent plain language. If choices conflict, ask
+requested, including equivalent plain language or a `queue` kickoff that
+passes the user's confirmed `merge_policy=auto`. If choices conflict, ask
 before merging and keep working until then. Standing policies and reviewer
 approvals do not override approval mode. Auto mode skips only the final merge
 prompt. Default to squash merge and delete the PR branch after merge unless the
@@ -118,9 +119,9 @@ only for the decisions listed in Bias to action.
    requested reviewer or required CI check on the current head is pending.
    When the user or `project_config` explicitly selects
    `--delivery=local-main` (never inferred), run `pr` with publication disabled
-   so it still commits on this branch, then send the verified base/head OID to
-   the coordinator with `send_session_message` (or return it to the caller).
-   When asked to integrate, fetch `origin/<default>` when an `origin` remote
+   so it still commits on this branch, then integrate it yourself once the
+   merge mode allows (auto, or the user approves). Fetch `origin/<default>`
+   when an `origin` remote
    exists (local-only repositories use local `<default>`). If `<default>` moved,
    merge it into this branch and rerun required checks on the combined tree.
    Then fast-forward local `<default>` without touching dirty work and, with a
