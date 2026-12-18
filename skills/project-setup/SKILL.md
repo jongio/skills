@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.20"
+  version: "1.4.21"
 ---
 
 # Project Setup
@@ -67,7 +67,8 @@ Configure Project settings, delivery, models, and standards.
        runs [manager sweep](references/manager-sweep.md), staying silent with zero noise on clean no-op sweeps). Never
        schedule `manager_sweep` inline (`inline: true` or directly on the main coordinator): run via `execution:
        "coordinator_subagent"` (or a dedicated child without `notify_on_idle`), messaging the coordinator via
-       `send_session_message` only on findings/actions.
+       `send_session_message` only on findings/actions. Start sweeps and coordinator wakeups with the
+       [worker inventory](references/manager-sweep.md#worker-inventory).
      - `architect_automation`: prompt with explicit cadence choices `off` (default), `1h` (hourly, `every_minutes: 60`),
        `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`, passing the supported fields of
        `model_routing_json.architect`; omit `notify_on_idle` on all

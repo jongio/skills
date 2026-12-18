@@ -479,6 +479,16 @@ test("scopes notify_on_idle to one-shot workers, omits on all scheduled children
   }
 });
 
+test("queue inventories workers before filtering and reports changes on the same head", () => {
+  assert.match(skill, /worker inventory/);
+  const inventory = coordination.split("## Worker inventory")[1]?.split("\n## ")[0].replace(/\s+/g, " ") ?? "";
+  assert.match(inventory, /before status filters.*creator_session_id` or `coordinating_creator_session_id`.*primary.*both ways.*owner_session_id/);
+  assert.match(inventory, /current snapshot.*report.*once.*Never read another session's SQLite/);
+  assert.match(inventory, /blocked or idle.*no PR.*zero.*status --porcelain --untracked-files=all/);
+  assert.match(inventory, /same `HEAD`.*same path and status.*local content fingerprints.*untracked.*unknown/);
+  assert.match(inventory, /changed drift once.*next blocker.*silent.*read-only and stop/);
+});
+
 test("batch new external waits by PR and head, including when sweeps are off", () => {
   assert.match(skill, /approval_prompted_head_oid/);
   const waits = coordination.split("**Approval blockers:**")[1].split(/\n\s*- /)[0].replace(/\s+/g, " ");

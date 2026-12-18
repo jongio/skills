@@ -33,6 +33,35 @@ Record only the user's specific exception and recheck normal readiness gates.
 For example, if the user deferred `Q-01` and `Q-02`, authorizing `Q-01` alone
 leaves `Q-02` held; unrelated `Q-03` remains eligible.
 
+## Worker inventory
+
+On primary wakeups and scheduled sweeps, skip excluded scopes entirely. Before
+inspecting workers, confirm scope and holds from the primary's canonical queue.
+An observer without access needs an explicitly handed-off minimal current snapshot
+(primary ID, scope, holds, owners, status, last evidence and blockers); otherwise
+report the gap to the primary once and stop. Never read another session's SQLite,
+create a shadow queue or infer permission from a snapshot.
+
+Run this inventory before status filters. Combine `list_sessions_and_chats` and
+`get_sessions_status` by session ID. Match `creator_session_id` or
+`coordinating_creator_session_id` to the primary, then join both ways with
+`owner_session_id`. Flag unqueued children and missing or conflicting owners;
+retain renamed workers. Never adopt same-repo peers or infer ownership from names.
+
+For each permitted blocked or idle worktree, even with no PR or a cached count
+of zero, run `git --no-optional-locks -C <worktree> status --porcelain --untracked-files=all`.
+Compare staged, unstaged and untracked paths, actual `HEAD` and live PR state
+against the last report. A diff alone misses untracked files. If unavailable,
+mark evidence unknown. On the same `HEAD`, detect edits at the same path and status
+by comparing compact local content fingerprints of permitted changed files (index
+and worktree, including untracked files). Treat unavailable fingerprints as unknown;
+never transmit file contents.
+
+Observers send new or changed drift once to the primary via `send_session_message`
+with the worker, evidence and next blocker. Keep unchanged waits silent.
+Observers remain read-only and stop here even when nothing changed.
+The primary records changes and preserves holds and all recovery, approval and archive gates.
+
 ## Merge approval
 
 A handoff returns control to the coordinator. An explicit hold blocks even

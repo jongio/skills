@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.17"
+  version: "1.2.18"
 ---
 
 # Queue
@@ -111,6 +111,7 @@ SQLite; do not duplicate into `todos`; before reading or writing `resource_locks
 every intake (including `QUEUE-ADD` batches), worker completion, error, or `manager_sweep`, assertively drive the
 backlog down to zero:
 
+- Start wakeups and sweeps with the [worker inventory](references/coordination.md#worker-inventory).
 - Promote `blocked` rows whose `depends_on` are all `done`/`cancelled` to `queued` (dropping speculative same-repo
   holds while keeping concrete file, contract, and outage/upstream holds).
 - Inspect idle non-archived `in_progress` worktrees for unhanded-off commits or delivery-mode drift, and for idle
