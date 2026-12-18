@@ -730,6 +730,16 @@ test("generated distribution-manifests test enforces Agent Skills v1 SKILL.md fr
 
   for (const [label, mutated, pattern] of [
     [
+      "duplicate key",
+      original.replace("metadata:\n", "'name': example-skill\nmetadata:\n"),
+      /duplicate top-level frontmatter key: name/,
+    ],
+    [
+      "blank description",
+      "---\nname: example-skill\ndescription: >-\n  \n---\n",
+      /frontmatter description must not be empty/,
+    ],
+    [
       "argument-hint",
       original.replace("metadata:\n", "argument-hint: <target>\nmetadata:\n"),
       /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,

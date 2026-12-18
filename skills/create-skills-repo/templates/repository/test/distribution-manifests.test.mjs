@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -20,29 +21,32 @@ const allowedSkillFrontmatterKeys = new Set([
   "allowed-tools",
 ]);
 
-function parseFrontmatterScalar(rawValue, label) {
-  const value = rawValue.trim();
-  if (value.startsWith('"')) {
-    const match = value.match(/^"(?:[^"\\]|\\.)*"/);
-    assert.ok(match, `${label} has an unterminated double-quoted YAML scalar`);
-    const trailing = value.slice(match[0].length).trim();
-    assert.ok(
-      trailing === "" || trailing.startsWith("#"),
-      `${label} has invalid trailing content after its YAML scalar`,
-    );
-    return JSON.parse(match[0]).trim();
+const require = createRequire(new URL("../.github/tools/vally/package.json", import.meta.url));
+const yaml = existsSync(path.join(root, ".github/tools/vally/node_modules/yaml")) ? require("yaml") : null;
+
+// Fresh scaffolds can check the generated field layout before installing Vally.
+function standaloneFields(header, label) {
+  const fields = new Map();
+  let key;
+  for (const line of header.split("\n")) {
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    if (/^\s|^-(?:\s|$)/.test(line)) {
+      assert.ok(key, `${label} frontmatter must be a YAML mapping`);
+      fields.set(key, `${fields.get(key)} ${line.trim()}`);
+      continue;
+    }
+    const field = line.match(/^(["']?)(.+?)\1\s*:(?:\s(.*)|$)/);
+    assert.ok(field, `${label} malformed frontmatter field: ${line}`);
+    key = field[2];
+    assert.ok(!fields.has(key), `${label} has duplicate top-level frontmatter key: ${key}`);
+    fields.set(key, (field[3] ?? "").replace(/(?:^|\s+)#.*$/, "").trim());
   }
-  if (value.startsWith("'")) {
-    const match = value.match(/^'(?:[^']|'')*'/);
-    assert.ok(match, `${label} has an unterminated single-quoted YAML scalar`);
-    const trailing = value.slice(match[0].length).trim();
-    assert.ok(
-      trailing === "" || trailing.startsWith("#"),
-      `${label} has invalid trailing content after its YAML scalar`,
-    );
-    return match[0].slice(1, -1).replaceAll("''", "'").trim();
+  for (const name of ["name", "description"]) {
+    if (!fields.has(name)) continue;
+    const value = fields.get(name).trim().replace(/^(["'])(.*)\1$/, "$2");
+    fields.set(name, /^[>|][+\-\d]*$/.test(value) ? "" : value);
   }
-  return value.replace(/(?:^|\s+)#.*$/, "").trim();
+  return fields;
 }
 
 function assertValidSkillFrontmatter(source, skillName) {
@@ -50,105 +54,23 @@ function assertValidSkillFrontmatter(source, skillName) {
   const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const match = normalized.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
   assert.ok(match, `${label} must start with valid YAML frontmatter`);
-
-  const lines = match[1].split("\n");
-  const entries = new Map();
-  let currentKey = null;
-
-  for (const line of lines) {
-    if (line.trim() === "" || /^#/.test(line)) {
-      continue;
-    }
-    if (/^[ \t]+/.test(line)) {
-      assert.ok(
-        currentKey !== null,
-        `${label} has indented content before any top-level key`,
-      );
-      entries.get(currentKey).continuations.push(line);
-      continue;
-    }
-    if (/^-(?:\s|$)/.test(line)) {
-      assert.ok(
-        currentKey !== null,
-        `${label} frontmatter must be a YAML mapping`,
-      );
-      entries.get(currentKey).continuations.push(line);
-      continue;
-    }
-    const keyMatch = line.match(
-      /^(?:"([^"]+)"|'([^']+)'|([^\s:#][^:#]*?))\s*:(?:\s(.*)|$)/,
+  const entries = yaml
+    ? yaml.parse(match[1], { mapAsMap: true, maxAliasCount: 0 })
+    : standaloneFields(match[1], label);
+  assert.ok(entries instanceof Map, `${label} frontmatter must be a YAML mapping`);
+  for (const key of entries.keys()) {
+    assert.ok(
+      allowedSkillFrontmatterKeys.has(key),
+      `${label} uses non-spec Agent Skills v1 top-level frontmatter keys: ${key}`,
     );
-    assert.ok(keyMatch, `${label} has malformed YAML frontmatter line: ${line}`);
-    const key = keyMatch[1] ?? keyMatch[2] ?? keyMatch[3].trim();
-    assert.equal(
-      entries.has(key),
-      false,
-      `${label} has duplicate top-level frontmatter key: ${key}`,
-    );
-    entries.set(key, { rawValue: keyMatch[4] ?? "", continuations: [] });
-    currentKey = key;
   }
-
-  const unsupportedKeys = [...entries.keys()].filter(
-    (key) => !allowedSkillFrontmatterKeys.has(key),
-  );
-  assert.deepEqual(
-    unsupportedKeys,
-    [],
-    `${label} uses non-spec Agent Skills v1 top-level frontmatter keys: ${unsupportedKeys.join(", ")}`,
-  );
-
   assert.ok(entries.has("name"), `${label} frontmatter must define name`);
-  const nameEntry = entries.get("name");
-  assert.equal(
-    nameEntry.continuations.filter((line) => !line.trim().startsWith("#")).length,
-    0,
-    `${label} frontmatter name must be a single-line scalar`,
-  );
-  assert.equal(
-    parseFrontmatterScalar(nameEntry.rawValue, `${label} name`),
-    skillName,
-    `${label} frontmatter name must match its directory`,
-  );
-
+  assert.equal(entries.get("name"), skillName, `${label} frontmatter name must match its directory`);
+  assert.ok(entries.has("description"), `${label} frontmatter must define description`);
+  const description = entries.get("description");
   assert.ok(
-    entries.has("description"),
-    `${label} frontmatter must define description`,
-  );
-  const descriptionEntry = entries.get("description");
-  const descriptionHeader = descriptionEntry.rawValue
-    .trim()
-    .replace(/(?:^|\s+)#.*$/, "")
-    .trim();
-  let description;
-  if (/^[>|](?:[+-][1-9]?|[1-9][+-]?)?$/.test(descriptionHeader)) {
-    description = descriptionEntry.continuations
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .join(" ");
-  } else if (descriptionHeader === "") {
-    description = descriptionEntry.continuations
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith("#"))
-      .join(" ");
-  } else {
-    const descriptionSource =
-      descriptionEntry.continuations.length > 0
-        ? [
-            descriptionEntry.rawValue.trim(),
-            ...descriptionEntry.continuations.map((line) => line.trim()),
-          ]
-            .filter(Boolean)
-            .join(" ")
-        : descriptionEntry.rawValue;
-    description = parseFrontmatterScalar(
-      descriptionSource,
-      `${label} description`,
-    );
-  }
-  assert.ok(
-    description.length > 0,
-    `${label} frontmatter description must not be empty`,
+    typeof description === "string" && description.trim(),
+    `${label} frontmatter description must not be empty or a non-string`,
   );
 }
 

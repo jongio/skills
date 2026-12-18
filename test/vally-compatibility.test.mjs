@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { glob, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { Writable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,6 +16,159 @@ const {
   normalizeScore,
   resolveGradePass,
 } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
+
+const allowedSkillFrontmatterKeys = new Set([
+  "name",
+  "description",
+  "license",
+  "compatibility",
+  "metadata",
+  "allowed-tools",
+]);
+
+function assertValidSkillFrontmatter(source, skillName) {
+  const label = `skills/${skillName}/SKILL.md`;
+  const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const match = normalized.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+  assert.ok(match, `${label} must start with valid YAML frontmatter`);
+  const entries = yaml.parse(match[1], { mapAsMap: true, maxAliasCount: 0 });
+  assert.ok(entries instanceof Map, `${label} frontmatter must be a YAML mapping`);
+  for (const key of entries.keys()) {
+    assert.ok(
+      allowedSkillFrontmatterKeys.has(key),
+      `${label} uses non-spec Agent Skills v1 top-level frontmatter keys: ${key}`,
+    );
+  }
+  assert.ok(entries.has("name"), `${label} frontmatter must define name`);
+  assert.equal(entries.get("name"), skillName, `${label} frontmatter name must match its directory`);
+  assert.ok(entries.has("description"), `${label} frontmatter must define description`);
+  const description = entries.get("description");
+  assert.ok(
+    typeof description === "string" && description.trim(),
+    `${label} frontmatter description must not be empty or a non-string`,
+  );
+}
+
+test("every SKILL.md uses only Agent Skills v1 top-level frontmatter keys", async () => {
+  const skills = fileURLToPath(new URL("../skills/", import.meta.url));
+  const files = await Array.fromAsync(glob("*/SKILL.md", { cwd: skills }));
+  assert.ok(files.length > 0, "expected at least one canonical skill");
+  for (const file of files) {
+    assertValidSkillFrontmatter(await readFile(join(skills, file), "utf8"), dirname(file));
+  }
+
+  assert.doesNotThrow(() =>
+    assertValidSkillFrontmatter(
+      [
+        "\uFEFF---  ",
+        "name: sample-skill",
+        'description: Use when the user says "check status"',
+        "license: MIT",
+        "compatibility: Requires Node.js 20+",
+        "metadata:",
+        '  version: "1.0.0"',
+        "allowed-tools:",
+        "- Read",
+        "---  ",
+        "",
+      ].join("\n"),
+      "sample-skill",
+    ),
+  );
+
+  assert.doesNotThrow(() =>
+    assertValidSkillFrontmatter(
+      [
+        "---",
+        "name: sample-skill",
+        'description: "Use when reviewing',
+        '  a pull request."',
+        "---",
+        "",
+      ].join("\n"),
+      "sample-skill",
+    ),
+  );
+
+  for (const [label, invalidSource, pattern] of [
+    [
+      "unfinished description",
+      "---\nname: sample-skill\ndescription: [unfinished\n---\n",
+      /YAMLParseError/,
+    ],
+    [
+      "unfinished nested metadata",
+      "---\nname: sample-skill\ndescription: Valid.\nmetadata:\n  tags: [unfinished\n---\n",
+      /YAMLParseError/,
+    ],
+    [
+      "list description",
+      "---\nname: sample-skill\ndescription: [item]\n---\n",
+      /frontmatter description must not be empty/,
+    ],
+    [
+      "argument-hint",
+      "---\nname: sample-skill\ndescription: Valid.\nargument-hint: <target>\n---\n",
+      /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,
+    ],
+    [
+      "quoted key with trailing space",
+      '---\nname: sample-skill\ndescription: Valid.\n"license ": MIT\n---\n',
+      /non-spec Agent Skills v1 top-level frontmatter keys: license /,
+    ],
+    [
+      "comment-only description",
+      "---\nname: sample-skill\ndescription: # TODO\n---\n",
+      /frontmatter description must not be empty/,
+    ],
+    [
+      "user-invocable",
+      "---\nname: sample-skill\ndescription: Valid.\nuser-invocable: true\n---\n",
+      /non-spec Agent Skills v1 top-level frontmatter keys: user-invocable/,
+    ],
+    [
+      "disable-model-invocation",
+      "---\nname: sample-skill\ndescription: Valid.\ndisable-model-invocation: true\n---\n",
+      /non-spec Agent Skills v1 top-level frontmatter keys: disable-model-invocation/,
+    ],
+    [
+      "quoted non-spec key",
+      '---\nname: sample-skill\ndescription: Valid.\n"argument-hint": <target>\n---\n',
+      /non-spec Agent Skills v1 top-level frontmatter keys: argument-hint/,
+    ],
+    [
+      "duplicate top-level key",
+      "---\nname: sample-skill\ndescription: First.\ndescription: Second.\n---\n",
+      /Map keys must be unique/,
+    ],
+    [
+      "mismatched name",
+      "---\nname: other-skill\ndescription: Valid.\n---\n",
+      /frontmatter name must match its directory/,
+    ],
+    [
+      "multiline name continuation",
+      "---\nname: sample-skill\n  extra\ndescription: Valid.\n---\n",
+      /frontmatter name must match its directory/,
+    ],
+    [
+      "missing description",
+      "---\nname: sample-skill\n---\n",
+      /frontmatter must define description/,
+    ],
+    [
+      "empty description",
+      "---\nname: sample-skill\ndescription: >-\n---\n",
+      /frontmatter description must not be empty/,
+    ],
+  ]) {
+    assert.throws(
+      () => assertValidSkillFrontmatter(invalidSource, "sample-skill"),
+      pattern,
+      `expected ${label} to be rejected`,
+    );
+  }
+});
 
 test("go, gut-check, pr, and ready evals parse when YAML alias resolution is disabled", async () => {
   for (const skill of ["go", "gut-check", "pr", "ready"]) {
