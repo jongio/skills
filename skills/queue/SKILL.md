@@ -36,8 +36,8 @@ On each request, do these steps and nothing else:
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
    column below, keeping existing rows. Mark the item `heavy` (`1`) for native builds, emulators, or VMs. If
-   `max_heavy_workers` (default 2) heavy items are already `in_progress`, record a heavy item as `queued` and skip
-   step 4.
+   `max_heavy_workers` (default 2) heavy items are already `in_progress`, record a heavy item as `queued` with its
+   kickoff in `description` and skip step 4.
 4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
    (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`), the
    `model_routing_json.worker` model, `reasoning_effort`, and `context_tier` the spawn schema supports, and
@@ -62,7 +62,7 @@ instead of spawning.
 
 - Stay silent after each kickoff and on idle, archive, and status notifications.
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
-  and the other to rebase after it merges.
+  and the other to rebase after it merges. When the first merges, tell the second to continue.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
 - When a heavy worker finishes, start the oldest `queued` heavy item (steps 4-5) and set it `in_progress`.
 - `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
