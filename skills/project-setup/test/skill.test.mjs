@@ -319,6 +319,15 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
   }
 });
 
+test("scheduled recovery respects cross-repo holds even after dependencies clear", () => {
+  const gate = managerSweep.split("**Worker recovery")[0].replace(/\s+/g, " ");
+  assert.match(gate, /`project_queue.description` .*across repos/);
+  assert.match(gate, /before intake dispatch, retry, resume, dependency promotion and scheduled launches/);
+  assert.match(gate, /hold ambiguous matches for scoped `ask_user` confirmation/i);
+  assert.match(gate, /Release only the work the user explicitly authorizes/);
+  assert.match(gate, /keep unrelated work moving/);
+});
+
 test("manager_sweep checklist, done straggler archiving, post-disposition audits, and release-hold auto-drain", () => {
   const normalizedSkill = skill.replace(/\s+/g, " ");
   const normalizedSweep = managerSweep.replace(/\s+/g, " ");

@@ -19,6 +19,14 @@ created with `schedule` or owning a `save_session_automation`, not just
 `architect` and `manager_sweep`) and require them to report actionable
 findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
 
+**User scope comes first.** Read deferrals, manual-only scope and exceptions
+in `project_queue.description` for matching goals across repos before intake
+dispatch, retry, resume, dependency promotion and scheduled launches. Check
+renamed or split work too. A generic `go`, sender guidance, cleared dependencies
+or worker recovery cannot lift a hold. Hold ambiguous matches for scoped
+`ask_user` confirmation. Release only the work the user explicitly authorizes;
+record that exception, preserve existing edits and keep unrelated work moving.
+
 ## 1. Overlap and Execution Velocity Checks
 
 - Inspect active child worktrees read-only (`git -C <worktree> status
