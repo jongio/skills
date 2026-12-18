@@ -6,7 +6,7 @@ body:
     id: summary
     attributes:
       label: Summary
-      description: 1-2 sentences describing the defect and its impact.
+      description: What were you trying to do, what went wrong, and how did it affect you?
     validations:
       required: true
   - type: textarea

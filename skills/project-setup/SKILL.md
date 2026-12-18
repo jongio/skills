@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.13"
+  version: "1.4.19"
 ---
 
 # Project Setup
@@ -34,7 +34,8 @@ Configure Project settings, delivery, models, and standards.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
    - **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`merge_policy`**, **`release_freeze`**, **`release_orchestration`**, & **`post_rebase_checks`**: `merge_policy`
-     defaults to `ask` (`auto` unattended); under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green,
+     defaults to `ask` (`auto` unattended). Group by executor:
+     under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green,
      reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured
      `ask_user` merge card per sweep instead of prompting one PR at a time, then execute approved merges serially under
      the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and
@@ -59,9 +60,14 @@ Configure Project settings, delivery, models, and standards.
    - **`model_routing`**: inspect spawn schema; prompt explicitly for `model`, `reasoning_effort` (filtered to the
      chosen model's supported levels from the live spawn schema), and context window (`context_tier`: `default` vs.
      `long_context`, when supported) alongside model selection rather than leaving them implicit; store objects in
-     `model_routing_json` (no strings), dropping unsupported fields. Default `worker.reasoning_effort` to `medium` when
-     supported, keep `coordinator` and `architect` at `high`, and support optional `worker_high` at `high` for
-     high-risk tasks. Advise pinning the coordinator itself to one steady model.
+     `model_routing_json` (no strings), dropping unsupported fields independently per role. Default
+     `worker.reasoning_effort` to `medium` when supported, keep `coordinator` and `architect` at `high`, and support
+     optional `worker_high` at `high` for high-risk tasks. Populate all 4 roles by default on initial setup and re-runs
+     in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`,
+     each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently). Advise pinning
+     the coordinator itself to one steady model. When supported, recommend explicit `context_tier: "default"` for new
+     recurring non-code workers resuming from SQLite or file checkpoints (omission can inherit the parent tier) and
+     `long_context` for coordinators and architects even when scheduled. Preserve overrides and existing sessions.
    - **Host-unavailable UI platforms (no live runner):** Ask once to accept `Not verified` in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask`).
    - **Optional schedules & board** (`off` / `on-request` default):
@@ -71,7 +77,9 @@ Configure Project settings, delivery, models, and standards.
        "coordinator_subagent"` (or a dedicated child without `notify_on_idle`), messaging the coordinator via
        `send_session_message` only on findings/actions.
      - `architect_automation`: prompt with explicit cadence choices `off` (default), `1h` (hourly, `every_minutes: 60`),
-       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`; omit `notify_on_idle` on all
+       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`, explicitly passing
+       `model_routing_json.architect` as structured `{ model, reasoning_effort, context_tier }` with
+       `reasoning_effort: "high"` when supported and dropping unsupported fields; omit `notify_on_idle` on all
        scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation` - not just
        `architect` and `manager_sweep` - and require them to report actionable findings, `QUEUE-ADD:`, or errors
        explicitly via `send_session_message`; recommend `context_tier: "long_context"` when supported + targeted
@@ -110,7 +118,9 @@ Configure Project settings, delivery, models, and standards.
      `architect_automation_id`) with `save_session_automation` (`clear: true` if `off`; migrate legacy inline
      `manager_sweep` off the main session; on `/project-setup` re-runs, refresh existing `architect_automation` and
      `manager_sweep` prompts via persisted automation IDs so upgraded sweep contracts take effect, noting when a fresh
-     session is needed for updated agent/skill definitions). Ask before editing tracked files.
+     session is needed for updated agent/skill definitions; also verify whether live `architect_session_id` matches
+     `model_routing_json.architect` and propose backfill/re-spawn via `ask_user` if drifted). Ask before editing
+     tracked files.
 
 ### Standing coordination rules
 
@@ -141,9 +151,11 @@ Configure Project settings, delivery, models, and standards.
   `issue_ref`, `pr_copilot_review`, `pr_reviewers_json`, `post_rebase_checks`, `accepted_unverified_ui_platforms_json`,
   and no-grandchild-spawn/coordinator-gated handoff in **every kickoff - including research, architecture, audit, and
   triage sessions**. Keep merges coordinator-gated until `merge-tree`, `architect`, and `merge_policy` clear. If
-  `issue_tracking=auto`, dedupe/create structured issues (check visibility; follow `.github/ISSUE_TEMPLATE*` first,
-  else use `##` Bug or Feature/Task headings with `## Acceptance Criteria`), save `issue_ref`, reconcile (`Fixes #N`,
-  SHA, or `--reason "not planned"`).
+  `issue_tracking=auto`, dedupe first. Check visibility and the target's `.github/ISSUE_TEMPLATE*` before filing.
+  Report lookup failures without filing that issue. Match YAML `### <Label>` headings and any `title:` prefix once.
+  Only if no template applies, use `##` Bug or Feature/Task headings with `## Acceptance Criteria`. Include the
+  verified trigger if known and current vs. proposed steps for workflow changes. Save `issue_ref` and reconcile
+  (`Fixes #N`, SHA, or `--reason "not planned"`).
 - **Cross-repo delivery:** Keep isolated worktrees and approval limits; route missing upstream prerequisites to an
   existing owning-repo worker or one new worktree (avoiding duplicate launches; never ask the user just to route repos),
   record `depends_on`, and verify the integrated cross-repo outcome before marking downstream `done`.
@@ -153,14 +165,15 @@ Configure Project settings, delivery, models, and standards.
   read-only or no-edit kickoffs by default)** so the session can confirm tradeoffs via `ask_user` and implement
   directly in the same worktree; reserve read-only / no-edit restrictions strictly for explicit user read-only
   requests; reuse the existing audit session instead of spawning a second similarly named audit session. Pre-check
-  merges with `git merge-tree`. Enforce single-writer serialization by **reusing the existing worker session** for
-  single-branch merges (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
+  merges with `git merge-tree`. Prefer reusing the existing worker session when authorized
+  (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
   [manager sweep](references/manager-sweep.md); in `local-main` send merge lock + base OID to fetch `origin/<default>`,
   integrate and re-run required CI if `<default>` moved - forbid skipping required test, size, or provenance suites;
   honor `post_rebase_checks: "touched-path"` on disjoint rebases; skip if unchanged - push `HEAD:refs/heads/<default>`
   with `--force-with-lease=refs/heads/<default>:<expected_oid>` if `local_push_policy=auto-push` without a duplicate
-  `ask_user` prompt when `merge_policy=auto`, using `relay_user_message` for approval, and fast-forward clean local
-  `<default>`). Use merge session only for 2+ batch merges/unavailable worker; fix localized defects or exclude the
+  `ask_user` prompt when `merge_policy=auto`, then fast-forward clean local `<default>`).
+  `relay_user_message` proves source only.
+  Use merge session only for 2+ batch merges/unavailable worker; fix localized defects or exclude the
   faulty branch. Notify workers on base advances. Route `architect` review only to high-impact changes
   (APIs/schemas/auth/security/>200 lines), capped at 1 revision pass on original findings; skip extra coordinator
   `architect` review for docs-only or small (<50-line) localized fixes when CI+`ready` pass.

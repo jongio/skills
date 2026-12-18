@@ -90,13 +90,13 @@
       "name": "pr",
       "source": "./skills/pr",
       "description": "A concise checklist workflow for taking changes from local commit and preflight checks through PR submission, review resolution, CI monitoring, and merge.",
-      "version": "1.4.6"
+      "version": "1.4.8"
     },
     {
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.4.3"
+      "version": "1.4.5"
     },
     {
       "name": "retro",
@@ -114,7 +114,7 @@
       "name": "backlog-groom",
       "source": "./skills/backlog-groom",
       "description": "Groom GitHub backlogs across issue and source repositories, with or without Projects, using scoped evidence and approved changes.",
-      "version": "1.1.1"
+      "version": "1.1.2"
     },
     {
       "name": "refactor",
@@ -180,7 +180,7 @@
       "name": "ready",
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
-      "version": "1.1.1"
+      "version": "1.1.2"
     },
     {
       "name": "gut-check",
@@ -192,13 +192,13 @@
       "name": "project-setup",
       "source": "./skills/project-setup",
       "description": "Configure coordinated Project settings, delivery mode (pr vs. local-main), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview.",
-      "version": "1.4.13"
+      "version": "1.4.19"
     },
     {
       "name": "queue",
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
-      "version": "1.2.12"
+      "version": "1.2.16"
     },
     {
       "name": "interview",

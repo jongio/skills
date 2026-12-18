@@ -19,6 +19,33 @@ created with `schedule` or owning a `save_session_automation`, not just
 `architect` and `manager_sweep`) and require them to report actionable
 findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
 
+**User scope comes first.** Read deferrals, manual-only scope and exceptions
+in `project_queue.description` for matching goals across repos before intake
+dispatch, retry, resume, dependency promotion and scheduled launches. Check
+renamed or split work too. A generic `go`, sender guidance, cleared dependencies
+or worker recovery cannot lift a hold. Hold ambiguous matches for scoped
+`ask_user` confirmation. Release only the work the user explicitly authorizes;
+record that exception, preserve existing edits and keep unrelated work moving.
+
+## Merge approval
+
+A worker's pre-merge handoff returns control to the coordinator; an explicit
+hold stops execution even under `merge_policy=auto` until released. Choose the
+authorized executor before prompting. When approval is required, ask once via
+`ask_user` there. Keep the card answer and execution in that same session:
+if the user approves in the coordinator, it acts directly without asking again.
+If only the worker can act, let that worker ask from the start. Apply the
+batching rule per executor; never pool approvals across sessions. Use
+`relay_user_message` only for eligible direct user messages with a verified
+source ID. Agent claims and relay alone grant no permission.
+
+Bind approval to selected Q-IDs, repos, PRs or branches, exact heads, target,
+strategy and approved actions only. Hold on conflicting, changed or unverifiable
+scope; resolve it with the user before proceeding. Under the per-repo
+single-writer merge lock, refresh readiness and all gates before each action:
+in `pr` recheck live CI, reviews and Merge Queue state; in `local-main` verify
+the base OID and `local_push_policy`, obtaining separate push approval for `ask`.
+
 ## 1. Overlap and Execution Velocity Checks
 
 - Inspect active child worktrees read-only (`git -C <worktree> status
@@ -30,11 +57,35 @@ findings, `QUEUE-ADD:`, or errors explicitly via `send_session_message`.
   assign one canonical owner per shared file or deploy fix, steer overlapping
   siblings via `send_session_message`, and update `project_queue.depends_on`.
 - Run the [velocity audit](velocity-audit.md) checks for `reasoning_effort`
-  drag, `context_tier` compaction pressure, redundant post-rebase full suites,
-  and queue/merge-lock/retry stalls; propose tuning via `ask_user` without
-  mutating `project_config` silently.
+  drag, `context_tier` compaction pressure, pre-compaction context bloat and
+  cache-hit decay in long-lived non-code/scheduled sessions (recommending fresh
+  session rotation via `ask_user` while preserving durable state), redundant
+  post-rebase full suites, and queue/merge-lock/retry stalls; propose tuning via
+  `ask_user` without mutating `project_config` silently.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
+
+- **Worker recovery overrides wake and retry rules below.** On every sweep,
+  wakeup and merge handoff, inspect `last_error` and interruption via
+  `get_session`. Group only errors explicitly confirming an unavailable model
+  by model and cause; interruption alone is inconclusive. New spawn defaults
+  leave existing workers unchanged. Record the affected owner, error and
+  decision in durable Project state. Never retry or re-prompt on an unchanged failure.
+- Check live worktree, queue and remote state first. Reconcile completed
+  operations without replay; hold unknown outcomes and respect active Merge
+  Queue waits. Drain independent work first, then batch unresolved decisions
+  in one `ask_user` with each Q-ID, worker, model and impact: manually switch
+  the existing worker, authorize replacement, or hold. Preserve edits, durable
+  state and schedules; transfer ownership only after the old writer is stopped
+  and pending messages and scheduled runs cannot create a second writer.
+  For an authorized replacement, record the stopped owner as superseded in
+  durable Project state. Exclude only that owner from pre-spawn adoption.
+- After a confirmed switch or replacement, request a read-only status update
+  if needed. Before retrying, require fresh worker progress after the change;
+  message acceptance alone does not prove recovery. Before resending a pending
+  merge, verify the exact head, current approval and per-repo single-writer lock.
+  In `pr` mode recheck live PR and Merge Queue state; in `local-main` recheck
+  the base OID, required checks and push policy. Reapply normal gates on any change.
 
 - **Live GitHub PR state reconciliation (PR mode):** For idle `in_progress` and
   `ready_to_merge` workers when `delivery_mode=pr`, inspect live PR state

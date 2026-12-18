@@ -1,6 +1,7 @@
 # Construction questions
 
-Use these questions in ready's readiness pass when a change's code quality could
+The [Simplest Version gate](#simplest-version-gate) is mandatory.
+Use the other questions in ready's readiness pass when a change's code quality could
 affect whether it is done. Each question should lead to a concrete finding with
 evidence or be skipped. They are contextual heuristics: the task's requirements,
 existing contracts and the language's conventions decide conflicts. Do not turn
@@ -67,6 +68,18 @@ Default to code and tests as simple as possible while meeting all requirements:
 - What can be safely simplified or deleted while keeping every reliability
   guarantee intact? Challenge unnecessary complexity instead of defaulting to
   adding more defensive code.
+
+### Simplest Version gate
+
+Verify and report all three checks before `READY`, even without a `go` handoff:
+
+- List every newly added public export, class, type, and helper next to its
+  production caller (or `none` for no additions). Cite a required external API
+  contract when the consumer is outside the repo. Recommend deleting test-only
+  exports and moving single-consumer/internal helpers out of public entrypoints.
+- Name 1-2 simplification or deletion candidates and verify each trim or justify keeping it.
+- Answer "Is this PR the simplest version of this fix?" Explain any No with
+  the smallest recommended fix. Leave edits to the caller.
 
 ## State and failure
 

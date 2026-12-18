@@ -123,6 +123,27 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   }
 });
 
+test("merge approval stays with the authorized executor across handoffs", () => {
+  const rules = coordination.replace(/\s+/g, " ");
+  assert.match(rules, /pre-merge handoff returns control .*explicit hold stops/);
+  assert.match(rules, /authorized executor .*ask once .*card answer.*same session/);
+  assert.match(rules, /batching rule per executor; never pool approvals across sessions/);
+  assert.match(rules, /`relay_user_message` only for eligible direct user messages.*grant no permission/);
+  assert.match(rules, /selected Q-IDs, repos, PRs or branches, exact heads, target, strategy and approved actions/);
+  assert.match(rules, /Hold on conflicting, changed or unverifiable scope/);
+  assert.match(rules, /`local-main`.*base OID and `local_push_policy`.*separate push approval/);
+});
+
+test("a relayed go cannot release a deferred batch or expand a one-item exception", () => {
+  const intake = body.split("2. **Check overlap")[0].replace(/\s+/g, " ");
+  assert.match(intake, /explicit deferrals and manual-only scope in `project_queue.description`/);
+  assert.match(intake, /before intake dispatch, retry, resume, dependency promotion and scheduled launches/);
+  const rules = coordination.replace(/\s+/g, " ");
+  assert.match(rules, /generic `go` or broader sender guidance cannot lift a hold/);
+  assert.match(rules, /`Q-01` alone leaves `Q-02` held/);
+  assert.match(rules, /unrelated `Q-03` remains eligible/);
+});
+
 test("evals cover overlap holding, ratchet tagging, child-session handoff, cross-repo routing, and release-hold/audit lifecycle", () => {
   for (const name of [
     "queue-overlapping-ux-regression-with-ratchet",
@@ -208,6 +229,23 @@ test("workflow covers done straggler archiving, research/audit retention, releas
     /zero-edit dispositioned/i,
     "queue coordination.md must not allow auto-archiving zero-edit dispositioned sessions",
   );
+});
+
+test("unavailable models gate worker retries without replaying completed operations", () => {
+  const rules = coordination.replace(/\s+/g, " ");
+  for (const rule of [
+    "inspect `last_error` and interruption",
+    "Never retry or re-prompt on an unchanged failure",
+    "Reconcile completed operations without replay; hold unknown outcomes",
+    "Drain independent work first, then batch unresolved decisions in one `ask_user`",
+    "Exclude only that owner from pre-spawn adoption",
+    "require fresh worker progress after the change; message acceptance alone does not prove recovery",
+    "verify the exact head, current approval and per-repo single-writer lock",
+    "In `pr` mode recheck live PR and Merge Queue state",
+    "in `local-main` recheck the base OID, required checks and push policy",
+  ]) {
+    assert.ok(rules.includes(rule), `Missing worker recovery rule: ${rule}`);
+  }
 });
 
 test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeups and manager_sweep", () => {

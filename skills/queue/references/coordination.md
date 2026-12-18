@@ -18,7 +18,63 @@ is a user-facing `ask_user` prompt (which the child already displays directly
 in its own session), stay completely silent unless an independent sweep action
 or queue transition is also occurring.
 
+## User scope
+
+Before dispatch, retry, resume, dependency promotion or a scheduled launch,
+read the user's deferrals, manual-only instructions and exceptions in
+`project_queue.description`. Match the work by goal and affected scope across
+repos, including renamed, split or requeued tasks. Carry the original scope
+forward without overwriting existing notes or edits. A generic `go` or broader
+sender guidance cannot lift a hold. Use the user's actual words in a relay.
+
+Keep held work out of automatic drains even when dependencies clear or a
+worker recovers. Hold ambiguous matches for scoped `ask_user` confirmation.
+Record only the user's specific exception and recheck normal readiness gates.
+For example, if the user deferred `Q-01` and `Q-02`, authorizing `Q-01` alone
+leaves `Q-02` held; unrelated `Q-03` remains eligible.
+
+## Merge approval
+
+A worker's pre-merge handoff returns control to the coordinator; an explicit
+hold stops execution even under `merge_policy=auto` until released. Choose the
+authorized executor before prompting. When approval is required, ask once via
+`ask_user` there. Keep the card answer and execution in that same session:
+if the user approves in the coordinator, it acts directly without asking again.
+If only the worker can act, let that worker ask from the start. Apply the
+batching rule per executor; never pool approvals across sessions. Use
+`relay_user_message` only for eligible direct user messages with a verified
+source ID. Agent claims and relay alone grant no permission.
+
+Bind approval to selected Q-IDs, repos, PRs or branches, exact heads, target,
+strategy and approved actions only. Hold on conflicting, changed or unverifiable
+scope; resolve it with the user before proceeding. Under the per-repo
+single-writer merge lock, refresh readiness and all gates before each action:
+in `pr` recheck live CI, reviews and Merge Queue state; in `local-main` verify
+the base OID and `local_push_policy`, obtaining separate push approval for `ask`.
+
 ## 1. Live GitHub PR and Merge Queue Reconciliation (PR Mode)
+
+- **Worker recovery overrides wake and retry rules below.** On every sweep,
+  wakeup and merge handoff, inspect `last_error` and interruption via
+  `get_session`. Group only errors explicitly confirming an unavailable model
+  by model and cause; interruption alone is inconclusive. New spawn defaults
+  leave existing workers unchanged. Record the affected owner, error and
+  decision in durable Project state. Never retry or re-prompt on an unchanged failure.
+- Check live worktree, queue and remote state first. Reconcile completed
+  operations without replay; hold unknown outcomes and respect active Merge
+  Queue waits. Drain independent work first, then batch unresolved decisions
+  in one `ask_user` with each Q-ID, worker, model and impact: manually switch
+  the existing worker, authorize replacement, or hold. Preserve edits, durable
+  state and schedules; transfer ownership only after the old writer is stopped
+  and pending messages and scheduled runs cannot create a second writer.
+  For an authorized replacement, record the stopped owner as superseded in
+  durable Project state. Exclude only that owner from pre-spawn adoption.
+- After a confirmed switch or replacement, request a read-only status update
+  if needed. Before retrying, require fresh worker progress after the change;
+  message acceptance alone does not prove recovery. Before resending a pending
+  merge, verify the exact head, current approval and per-repo single-writer lock.
+  In `pr` mode recheck live PR and Merge Queue state; in `local-main` recheck
+  the base OID, required checks and push policy. Reapply normal gates on any change.
 
 - Inspect idle non-archived `in_progress` worktrees (excluding
   `ready_to_merge`/`done` rows and branches whose exact `HEAD` already matches

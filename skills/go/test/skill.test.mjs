@@ -177,6 +177,13 @@ test("session board and progress updates remain opt-in and visible", () => {
   assert.match(board, /empty\s+`assistant\.message`/);
 });
 
+test("shell waits respect progress deadlines and preserve active commands", () => {
+  const updates = skill.split("## Session board and updates")[1].split("## Safety")[0].replace(/\s+/g, " ");
+  assert.match(updates, /smaller of the live tool's wait limit and the time remaining until the next 60-second progress update/);
+  assert.match(updates, /`read_powershell` takes `delay` in seconds/);
+  assert.match(updates, /If the delay is rejected, retry the read with a valid delay and the same active `shellId`\. Never restart the active command/);
+});
+
 test("published usage preserves the install command and workflow boundaries", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/go.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
@@ -216,4 +223,17 @@ test("go includes pre-staging and pre-rebase CRLF hygiene guidance", () => {
     .replace(/\s+/g, " ");
   assert.match(implement, /Before staging, committing, or rebasing, run `git diff --ignore-cr-at-eol --stat`/);
   assert.match(implement, /restore any untouched CRLF-only files/);
+});
+
+test("go reports Simplest Version after implementation and hands it to ready", () => {
+  const gate = skill.split("3. **Implement and verify.**")[1].split("4. **Review.**")[0]
+    .split("**Simplest Version gate (mandatory before `ready`):**")[1]?.replace(/\s+/g, " ");
+  assert.ok(gate, "missing mandatory gate in the implementation step");
+  const readiness = skill.split("5. **Check readiness.**")[1].split("6. **Hand off to")[0]
+    .replace(/\s+/g, " ");
+  assert.match(gate, /Report:.*every newly added public export, class, type, and helper next to its production caller/);
+  assert.match(gate, /Delete test-only exports and move single-consumer\/internal helpers out of public entrypoints/);
+  assert.match(gate, /1-2 simplification or deletion candidates.*Trim each or briefly justify keeping it/);
+  assert.match(gate, /Answer "Is this PR the simplest version of this fix\?" Yes or No\. On No, simplify and repeat/);
+  assert.match(readiness, /Simplest Version gate output/);
 });

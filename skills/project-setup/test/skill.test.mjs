@@ -167,6 +167,10 @@ test("step 2 explicitly prompts for 1h architect cadence and model reasoning_eff
   const modelMatch = step2.match(/\*\*`model_routing`\*\*[\s\S]*?(?=- \*\*Host-unavailable UI platforms)/);
   assert.ok(modelMatch, "missing model_routing guidance in Step 2");
   const modelSection = modelMatch[0];
+  assert.match(modelSection, /When supported, recommend explicit `context_tier: "default"` for new recurring non-code/);
+  assert.match(modelSection, /workers resuming from SQLite or file checkpoints \(omission can inherit/);
+  assert.match(modelSection, /`long_context` for coordinators and architects even when scheduled/);
+  assert.match(modelSection, /Preserve overrides and existing sessions/);
   for (const phrase of [
     "prompt explicitly for `model`",
     "`reasoning_effort` (filtered to the chosen model's supported levels from the live spawn schema)",
@@ -315,6 +319,27 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
   }
 });
 
+test("scheduled merges preserve executor authority and approval scope", () => {
+  const rules = managerSweep.replace(/\s+/g, " ");
+  assert.match(rules, /pre-merge handoff returns control .*explicit hold stops/);
+  assert.match(rules, /authorized executor .*ask once .*card answer.*same session/);
+  assert.match(rules, /batching rule per executor; never pool approvals across sessions/);
+  assert.match(rules, /`relay_user_message` only for eligible direct user messages.*grant no permission/);
+  assert.match(rules, /selected Q-IDs, repos, PRs or branches, exact heads, target, strategy and approved actions/);
+  assert.match(rules, /Hold on conflicting, changed or unverifiable scope/);
+  assert.match(rules, /`local-main`.*base OID and `local_push_policy`.*separate push approval/);
+  assert.doesNotMatch(skill, /using `relay_user_message` for approval/);
+});
+
+test("scheduled recovery respects cross-repo holds even after dependencies clear", () => {
+  const gate = managerSweep.split("**Worker recovery")[0].replace(/\s+/g, " ");
+  assert.match(gate, /`project_queue.description` .*across repos/);
+  assert.match(gate, /before intake dispatch, retry, resume, dependency promotion and scheduled launches/);
+  assert.match(gate, /hold ambiguous matches for scoped `ask_user` confirmation/i);
+  assert.match(gate, /Release only the work the user explicitly authorizes/);
+  assert.match(gate, /keep unrelated work moving/);
+});
+
 test("manager_sweep checklist, done straggler archiving, post-disposition audits, and release-hold auto-drain", () => {
   const normalizedSkill = skill.replace(/\s+/g, " ");
   const normalizedSweep = managerSweep.replace(/\s+/g, " ");
@@ -382,6 +407,25 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
     /zero-edit dispositioned/i,
     "manager-sweep.md must not allow auto-archiving zero-edit dispositioned sessions",
   );
+});
+
+test("manager_sweep isolates confirmed model failures and preserves a single worker", () => {
+  const rules = managerSweep.replace(/\s+/g, " ");
+  for (const rule of [
+    "On every sweep, wakeup and merge handoff, inspect `last_error` and interruption",
+    "Group only errors explicitly confirming an unavailable model",
+    "New spawn defaults leave existing workers unchanged",
+    "Never retry or re-prompt on an unchanged failure",
+    "Reconcile completed operations without replay; hold unknown outcomes",
+    "manually switch the existing worker, authorize replacement, or hold",
+    "Preserve edits, durable state and schedules; transfer ownership only after the old writer is stopped",
+    "pending messages and scheduled runs cannot create a second writer",
+    "Exclude only that owner from pre-spawn adoption",
+    "In `pr` mode recheck live PR and Merge Queue state",
+    "in `local-main` recheck the base OID, required checks and push policy",
+  ]) {
+    assert.ok(rules.includes(rule), `Missing manager recovery rule: ${rule}`);
+  }
 });
 
 test("manager_sweep and SKILL.md reconcile live GitHub PR state for idle PR-mode workers", () => {
@@ -900,4 +944,82 @@ test("queued repository tasks default to writable isolated worktrees and forbid 
     );
   }
   assert.doesNotMatch(skill, /read-only-first gate/i);
+});
+
+test("4-role model_routing_json defaults, architect_automation spawn wiring, and drift check", () => {
+  const normalizedSkill = skill.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "Populate all 4 roles by default on initial setup and re-runs in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`, each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently)",
+    'explicitly passing `model_routing_json.architect` as structured `{ model, reasoning_effort, context_tier }` with `reasoning_effort: "high"` when supported and dropping unsupported fields',
+    "verify whether live `architect_session_id` matches `model_routing_json.architect` and propose backfill/re-spawn via `ask_user` if drifted",
+  ]) {
+    assert.ok(
+      normalizedSkill.includes(phrase),
+      `SKILL.md missing 4-role model_routing_json / architect spawn contract: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "populating all 4 roles by default with unsupported fields dropped independently",
+    "Passes `model_routing_json.architect` on `architect_automation` spawns",
+    "checks `architect_session_id` for drift on re-runs/audits (proposing backfill or re-spawn via `ask_user`)",
+  ]) {
+    assert.ok(
+      normalizedReadme.includes(phrase),
+      `README.md missing 4-role model_routing_json / architect spawn note: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedVelocity.includes(
+      "verify whether live `architect_session_id` matches `model_routing_json.architect` and propose backfill or re-spawn via `ask_user` if drifted",
+    ),
+    "velocity-audit.md missing architect_session_id drift check for audits",
+  );
+});
+
+test("velocity audit distinguishes checkpoint-backed workers from scheduled leadership roles", () => {
+  const guidance = velocityAudit.split("## Signals to Inspect")[0].replace(/\s+/g, " ");
+  assert.match(guidance, /new recurring non-code workers .*resume from durable SQLite or file checkpoints/);
+  assert.match(guidance, /checkpoints, recommend explicit `context_tier: "default"` when supported/);
+  assert.match(guidance, /Omitting `context_tier` can inherit the creator's tier/);
+  assert.match(guidance, /coordinators and architects, even when scheduled, recommend `long_context` when supported/);
+  assert.match(guidance, /Honor explicit overrides and leave existing sessions, config, and schedules unchanged/);
+});
+
+test("pre-compaction context bloat and cache-hit decay audit in velocity-audit.md, manager-sweep.md, and README.md", () => {
+  const normalizedVelocity = velocityAudit.replace(/\s+/g, " ");
+  const normalizedSweep = managerSweep.replace(/\s+/g, " ");
+  const normalizedReadme = readme.replace(/\s+/g, " ");
+
+  for (const phrase of [
+    "pre-compaction bloat",
+    "falling prompt cache-hit ratio",
+    "rising per-turn latency relative to the session's baseline",
+    "recommend rotating to a fresh session via `ask_user` while preserving durable state (`project_config`, `project_queue`, Project Memory, and persisted automation IDs)",
+  ]) {
+    assert.ok(
+      normalizedVelocity.includes(phrase),
+      `velocity-audit.md missing pre-compaction bloat / cache-hit decay guidance: ${phrase}`,
+    );
+  }
+
+  for (const phrase of [
+    "pre-compaction context bloat and cache-hit decay in long-lived non-code/scheduled sessions (recommending fresh session rotation via `ask_user` while preserving durable state)",
+  ]) {
+    assert.ok(
+      normalizedSweep.includes(phrase),
+      `manager-sweep.md missing pre-compaction bloat reference: ${phrase}`,
+    );
+  }
+
+  assert.ok(
+    normalizedReadme.includes(
+      "pre-compaction context bloat / cache-hit decay in long-lived non-code or scheduled sessions (proposing fresh-session rotation via `ask_user` while preserving durable state)",
+    ),
+    "README.md missing pre-compaction bloat note",
+  );
 });
