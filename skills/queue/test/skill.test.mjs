@@ -273,6 +273,16 @@ test("workflow reconciles live GitHub PR state for idle PR-mode workers on wakeu
   }
 });
 
+test("heavy retries wait for command exit and confirmed host pressure", () => {
+  const rules = coordination.replace(/\s+/g, " ");
+  assert.match(rules, /same host time out together.*CPU, memory and disk load.*individual failures/);
+  assert.match(rules, /`is_running=false` does not prove command exit.*shell result.*process identity and log progress/);
+  assert.ok(rules.includes("Reattach to live commands and let them finish"));
+  assert.ok(rules.includes("Keep the lock and wait if status is unknown"));
+  assert.ok(rules.includes("release only the temporary retry lock promptly on confirmed exit"));
+  assert.match(rules, /While pressure persists.*`project_queue\.resource_locks`.*one affected heavy retry at a time.*independent lightweight work moving/);
+});
+
 test("tiered effort escalation, branch-size splitting, shared-resource locks, touched-path default, and WSL gating", async () => {
   const normalized = skill.replace(/\s+/g, " ");
   const readme = (await readFile(new URL("../README.md", import.meta.url), "utf8"))

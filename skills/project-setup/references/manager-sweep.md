@@ -62,6 +62,16 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
   session rotation via `ask_user` while preserving durable state), redundant
   post-rebase full suites, and queue/merge-lock/retry stalls; propose tuning via
   `ask_user` without mutating `project_config` silently.
+- When heavy checks across worktrees on the same host time out together, inspect
+  CPU, memory and disk load and isolate individual failures before attributing
+  timeouts to contention. Before retrying or freeing capacity, verify each run:
+  agent idle or `is_running=false` does not prove command exit. Use the owning
+  worker's shell result or verified process identity and log progress. Reattach
+  to live commands and let them finish. Keep the lock and wait if status is
+  unknown; release only the temporary retry lock promptly on confirmed exit.
+  While pressure persists, use a shared host token in `project_queue.resource_locks`
+  for one affected heavy retry at a time. Keep independent lightweight work moving.
+  Preserve every required check, launch and rebase rule, deferral and approval gate.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
 

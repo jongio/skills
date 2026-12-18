@@ -33,6 +33,20 @@ Record only the user's specific exception and recheck normal readiness gates.
 For example, if the user deferred `Q-01` and `Q-02`, authorizing `Q-01` alone
 leaves `Q-02` held; unrelated `Q-03` remains eligible.
 
+## Heavy local checks
+
+When heavy checks across worktrees on the same host time out together, inspect
+CPU, memory and disk load and isolate individual failures before attributing
+timeouts to contention. Before retrying or freeing capacity, verify each run:
+agent idle or `is_running=false` does not prove command exit. Use the owning
+worker's shell result or verified process identity and log progress. Reattach
+to live commands and let them finish. Keep the lock and wait if status is
+unknown; release only the temporary retry lock promptly on confirmed exit.
+
+While pressure persists, use a shared host token in `project_queue.resource_locks`
+for one affected heavy retry at a time. Keep independent lightweight work moving.
+Preserve every required check, launch and rebase rule, deferral and approval gate.
+
 ## Merge approval
 
 A worker's pre-merge handoff returns control to the coordinator; an explicit
