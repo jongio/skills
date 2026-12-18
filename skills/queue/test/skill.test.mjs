@@ -486,7 +486,8 @@ test("queue inventories workers before filtering and reports changes on the same
   assert.match(inventory, /current snapshot.*report.*once.*Never read another session's SQLite/);
   assert.match(inventory, /blocked or idle.*no PR.*zero.*status --porcelain --untracked-files=all/);
   assert.match(inventory, /same `HEAD`.*same path and status.*local content fingerprints.*untracked.*unknown/);
-  assert.match(inventory, /changed drift once.*next blocker.*silent.*read-only and stop/);
+  assert.match(inventory, /no inventory drift.*finish all applicable read-only checks.*manual-only items without workers/);
+  assert.match(inventory, /changed drift.*findings once.*next blocker.*silent.*Stop before any mutation/);
 });
 
 test("batch new external waits by PR and head, including when sweeps are off", () => {

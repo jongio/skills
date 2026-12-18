@@ -51,9 +51,11 @@ by comparing compact local content fingerprints of permitted changed files (inde
 and worktree, including untracked files). Treat unavailable fingerprints as unknown;
 never transmit file contents.
 
-Observers send new or changed drift once to the primary via `send_session_message`
-with the worker, evidence and next blocker. Keep unchanged waits silent.
-Observers remain read-only and stop here even when nothing changed.
+Observers remain read-only. Even with no inventory drift, finish all applicable
+read-only checks below, including stale manual-only items without workers.
+Send new or changed drift and actionable findings once to the primary via
+`send_session_message` with the item or worker, evidence and next blocker.
+Keep unchanged waits silent. Stop before any mutation.
 The primary records changes and preserves holds and all recovery, approval and archive gates.
 
 ## Merge approval
