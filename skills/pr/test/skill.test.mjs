@@ -51,7 +51,7 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(skill, /same worktree, base, changeset, and scope/);
   assert.match(normalizedSkill, /manifest.*staged, unstaged, and untracked paths/);
   assert.match(normalizedSkill, /Git modes, entry types, and object IDs/);
-  assert.match(skill, /Only `READY` passes/);
+  assert.match(normalizedSkill, /On `READY WITH GAPS`, close the gaps you can, disclose the rest in the PR body, and continue; failed required checks still block/);
   assert.match(normalizedSkill, /Doc-only edits invalidate the readiness manifest, so refresh `ready` and any affected doc checks without repeating unchanged code review or unrelated tests/);
   assert.match(skill, /change to `ready` itself/);
   assert.match(normalizedSkill, /Invoke `doc-doctor` for the documentation review/);
@@ -64,7 +64,7 @@ test("preflight gates readiness before commit and preserves evidence identity", 
   assert.match(normalizedManifest, /Rerun `ready` on the whole PR, base through the staged index, before committing/);
   assert.match(normalizedManifest, /introduces or materially updates `ready` itself, rerun its Stage 2 bootstrap checks/);
   assert.match(normalizedSkill, /If on the default or base branch or detached, create a dedicated PR branch; never commit or push directly to the default or base branch/);
-  assert.match(normalizedSkill, /Fix confirmed in-scope defects and recheck; stop on unresolved gaps/);
+  assert.match(normalizedSkill, /On `NOT READY`, fix confirmed in-scope defects and recheck/);
   assert.match(normalizedSkill, /\[GitHub auto-merge guard\]\(references\/review-and-monitoring\.md#github-auto-merge-guard\) before preflight, before every push, and while monitoring/);
   assert.match(normalizedSkill, /\[session progress\]\(references\/session-progress\.md\)/);
 });

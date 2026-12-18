@@ -1,6 +1,6 @@
 # Execution Velocity and Bottleneck Audit
 
-Run this read-only audit during scheduled `manager_sweep` or `architect` sweeps
+Run this audit during scheduled `manager_sweep` or `architect` sweeps
 and on-demand velocity checks ("why are workers slow", "run a velocity audit").
 Stay silent when active sessions are healthy and no material bottleneck exists.
 
@@ -50,13 +50,12 @@ brittle state machines:
    concrete optimization/ratchet item (`ratchet=true`), staying silent when CI
    is green and within normal duration.
 
-## Recommendations via `ask_user`
+## Apply and report tuning
 
-Never mutate `model_routing_json`, `post_rebase_checks`, or concurrency
-defaults silently. When evidence confirms a material slowdown, present concrete
-tuning choices via a self-contained `ask_user` card (`<repo/project>: <tuning
-decision>` in `title`, observed evidence and impact in `description`, options
-and durable recommendation in `message`):
+When evidence confirms a material slowdown, apply reversible tuning below and
+report it; never mutate config silently. Use a self-contained `ask_user` card
+only for changes that raise cost or risk (more parallel workers, higher
+`reasoning_effort`, or rotating a long-lived session):
 
 - **Tier `reasoning_effort` by workload:** Default routine worker
   `reasoning_effort` to `medium` when supported while keeping `high` for
@@ -68,8 +67,8 @@ and durable recommendation in `message`):
   `context_tier: "long_context"` (when supported) and targeted per-file diffs
   over dumping full raw patches for long-lived multi-repo `architect_automation`
   sessions. When a long-lived non-code or scheduled session shows pre-compaction
-  bloat with sustained slowdowns, recommend rotating to a fresh session via
-  `ask_user` while preserving durable state (`project_config`, `project_queue`,
+  bloat with sustained slowdowns, rotate to a fresh session only after
+  `ask_user`, preserving durable state (`project_config`, `project_queue`,
   Project Memory, and persisted automation IDs).
 - **Tune `post_rebase_checks`:** Use `touched-path` (default) over `full` for
   non-overlapping rebases, keeping full runs whenever shared contracts,
@@ -85,7 +84,7 @@ and durable recommendation in `message`):
 ## Measurable Switches (`project_config`)
 
 Keep tuning state on the canonical `project_config` table (avoid ad-hoc side
-tables). Whenever an approved tuning change is applied (`model_routing_json`,
+tables). Whenever a tuning change is applied (`model_routing_json`,
 `post_rebase_checks`, `max_parallel_workers`, or sweep settings):
 
 1. Write the updated key and its `velocity_tuning_history_json` record together

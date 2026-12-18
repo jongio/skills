@@ -102,8 +102,8 @@ after the switch or replacement before retrying; message acceptance is insuffici
 - Consolidate concrete file, contract, or shared-outage collisions proactively:
   assign one canonical owner per shared file or deploy fix, steer overlapping
   siblings via `send_session_message`, and update `project_queue.depends_on`.
-- Run the [velocity audit](velocity-audit.md). Propose evidence-backed
-  changes via `ask_user`; keep healthy sweeps silent.
+- Run the [velocity audit](velocity-audit.md). Apply evidence-backed
+  reversible tuning and report it; keep healthy sweeps silent.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
 

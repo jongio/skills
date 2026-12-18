@@ -119,10 +119,11 @@ only for the decisions listed in Bias to action.
    `--delivery=local-main` (never inferred), run `pr` with publication disabled
    so it still commits on this branch, then send the verified base/head OID to
    the coordinator with `send_session_message` (or return it to the caller).
-   When asked to integrate, fetch `origin/<default>`, rerun required checks on
-   the merged tree if `<default>` moved, push with
+   When asked to integrate, fast-forward local `<default>` without touching dirty
+   work. With an `origin` remote, first fetch `origin/<default>`, rerun required
+   checks on the merged tree if it moved, and push with
    `--force-with-lease=refs/heads/<default>:<expected_oid>` per the configured
-   push policy, and fast-forward local `<default>` without touching dirty work.
+   push policy; local-only repositories skip the fetch and push.
 
 ## Session board and updates
 
