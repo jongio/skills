@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.4.4"
+  version: "1.4.5"
 ---
 
 # Go
@@ -262,6 +262,11 @@ and acceptance criteria. While monitoring a PR, send visible progress updates
 and a timestamped PR status table on watcher launch, relaunch, and every
 poll/wait. Never rely on hidden `<thought>` text or send an empty
 `assistant.message`.
+
+Cap each shell wait at the smaller of the live tool's wait limit and the time
+remaining until the next 60-second progress update. `read_powershell` takes
+`delay` in seconds. If the delay is rejected, retry the read with a valid
+delay and the same active `shellId`. Never restart the active command.
 
 ## Safety
 

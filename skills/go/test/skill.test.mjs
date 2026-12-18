@@ -177,6 +177,13 @@ test("session board and progress updates remain opt-in and visible", () => {
   assert.match(board, /empty\s+`assistant\.message`/);
 });
 
+test("shell waits respect progress deadlines and preserve active commands", () => {
+  const updates = skill.split("## Session board and updates")[1].split("## Safety")[0].replace(/\s+/g, " ");
+  assert.match(updates, /smaller of the live tool's wait limit and the time remaining until the next 60-second progress update/);
+  assert.match(updates, /`read_powershell` takes `delay` in seconds/);
+  assert.match(updates, /If the delay is rejected, retry the read with a valid delay and the same active `shellId`\. Never restart the active command/);
+});
+
 test("published usage preserves the install command and workflow boundaries", async () => {
   for (const file of ["../README.md", "../../../site/src/content/skills/go.md"]) {
     const text = (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");

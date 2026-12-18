@@ -128,6 +128,12 @@ on every monitoring poll/wait. Distinguish active checks, external CI/review
 waits, and approval blockers. Wall-clock wait is not active execution; never
 invent an ETA.
 
+While actively monitoring, cap each shell wait at the smaller of the live
+tool's wait limit and the time remaining until the next 60-second progress
+update. `read_powershell` takes `delay` in seconds. If the delay is rejected,
+retry the read with a valid delay and the same active `shellId`. Never restart
+the active watcher. A rejected read is not a watcher exit or chunk timeout.
+
 ## Base and CI changes
 
 Recheck base policy while monitoring and before merge. Do not chase base
