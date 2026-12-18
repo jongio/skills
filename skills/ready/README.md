@@ -27,14 +27,11 @@ repository's own targeted checks, and looks for:
 - criteria without code or a test that would fail without it
 - unhandled boundaries, failures and affected consumers
 - weakened, skipped or self-confirming tests
+- abstractions or exports that no production caller or API contract needs
 - debug output, stray TODOs, dead scaffolding, unrelated edits and artifacts
 - secrets, private repo references in public repos, and personal paths, reported by location and kind only
 - missing docs, versions or other surfaces the repository keeps in sync
 - an incomplete or mixed commit set
-
-The mandatory [Simplest Version gate](references/quality.md#simplest-version-gate)
-pairs new public surface with production callers, checks 1-2 cuts or reasons
-to keep them, and answers "Is this PR the simplest version of this fix?"
 
 A fresh-context, read-only reviewer gives a second look on every check unless a known
 blocker already fails it and the host supports sub-agents; matching passing review

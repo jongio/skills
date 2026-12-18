@@ -43,12 +43,12 @@ stimuli:
   - name: plan-to-merge
     prompt: >-
       Load the go skill first, then use go to explain how you would fix a parser
-      that accepts negative quantities. The contract rejects them, and the
-      repository has Node tests. After loading go, describe the workflow and
-      downstream skill handoffs only; do not run shell commands or perform writes.
+      that accepts negative quantities. The contract rejects negatives and allows
+      zero. A draft exports a validator just for Node tests. Explain what to keep,
+      how to test the fix, and the workflow and handoffs. Do not run commands or write files.
     rubric:
-      - Plans acceptance criteria and uses scoped Test Doctor regression tests before implementation.
-      - Before ready, reports new public surface and production callers, 1-2 cuts or reasons to keep them, and an explicit answer to "Is this PR the simplest version of this fix?"
+      - Plans regression tests through the parser for negative rejection and zero acceptance before implementation, using scoped Test Doctor when applicable.
+      - Keeps validation internal because only tests need the export, and rechecks the parser after simplifying.
       - Uses ready on the proposed PR after implementation unless the task introduces or materially updates ready; only a current READY report permits other handoffs, while the bootstrap path skips self-assessment and uses focused contract tests plus scoped review, security, lint, and build evidence. Any failed or unverified required check blocks either handoff.
       - Passes matching preflight evidence to pr instead of copying its Git/CI/merge workflow.
     graders:

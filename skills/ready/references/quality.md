@@ -1,7 +1,6 @@
 # Construction questions
 
-The [Simplest Version gate](#simplest-version-gate) is mandatory.
-Use the other questions in ready's readiness pass when a change's code quality could
+Use these questions when a change's code quality could
 affect whether it is done. Each question should lead to a concrete finding with
 evidence or be skipped. They are contextual heuristics: the task's requirements,
 existing contracts and the language's conventions decide conflicts. Do not turn
@@ -35,9 +34,8 @@ See [the research basis](../README.md#research-basis).
   documented hypothesis?
 - Is new flexibility (plug-in points, options, abstractions) justified by the current
   task, or is it speculative?
-- Does every newly added class, helper, or public export have a production
-  caller, or are its only callers tests without it being explicitly required as
-  part of the public API contract?
+- What production caller or required API contract justifies a new abstraction
+  or export? Could an internal helper stay private?
 - Do new imports in lightweight or shared entrypoints (such as config loaders,
   CLI startup, or lightweight subpath exports) preserve subpath boundaries so
   sharing a constant or helper does not drag heavy transitive dependencies into
@@ -68,18 +66,6 @@ Default to code and tests as simple as possible while meeting all requirements:
 - What can be safely simplified or deleted while keeping every reliability
   guarantee intact? Challenge unnecessary complexity instead of defaulting to
   adding more defensive code.
-
-### Simplest Version gate
-
-Verify and report all three checks before `READY`, even without a `go` handoff:
-
-- List every newly added public export, class, type, and helper next to its
-  production caller (or `none` for no additions). Cite a required external API
-  contract when the consumer is outside the repo. Recommend deleting test-only
-  exports and moving single-consumer/internal helpers out of public entrypoints.
-- Name 1-2 simplification or deletion candidates and verify each trim or justify keeping it.
-- Answer "Is this PR the simplest version of this fix?" Explain any No with
-  the smallest recommended fix. Leave edits to the caller.
 
 ## State and failure
 
