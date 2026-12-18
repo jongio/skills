@@ -19,7 +19,8 @@ Persist the confirmed configuration in `project_config.triage_policy_json`:
 ```
 
 1. **Preview first.** Show a bounded recent open-issue sample: links, titles, authors, owners, proposed routes and decisions,
-   rationale, exclusions, and incomplete evidence. Use Backlog Groom inbound checks read-only. Report the scope and cap.
+   rationale, exclusions, and incomplete evidence. Use only the duplicate and existing-fix evidence criteria from
+   Backlog Groom. Do not invoke its full workflow. Report the scope and cap.
    No decision records, GitHub writes, sessions, or schedules during preview. Confirm the preview and policy before saving.
 2. **Reuse one Triage child.** Reconcile `triage_session_id` with live sessions before creating; save the ID. Create it idle.
    Use the following monitor instructions for manual runs and the automation prompt, with the confirmed repo scope:

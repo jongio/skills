@@ -4,8 +4,10 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
 `QUEUE-ADD:` or launch authority. Read `triage_policy_json`; stop if disabled. With no persistent `sql`, offer preview only.
 
 1. **Screen.** Re-read the canonical GitHub node ID, open state, labels, author and owners. Apply exclusions first. Reuse
-   Backlog Groom's read-only inbound checks for duplicates, existing fixes, and active implementing PRs; check existing Queue
-   links too. Cite findings. Treat missing evidence as unknown. Verified duplicate/existing work or designated manual-only
+   Backlog Groom's inbound evidence criteria: check exact or semantic duplicates and verify existing fixes with a file
+   line, commit, or release. Check active PRs and Queue links too. Do not invoke the full Backlog Groom skill or run
+   its labeling, board or product-planning steps.
+   Cite findings. Treat missing evidence as unknown. Verified duplicate/existing work or designated manual-only
    issues can only be handed off read-only.
 2. **Reserve and decide.** Use `reserve` with a fresh UUID per issue in the [SQL statements](triage.sql). For an existing
    deferred issue, check its label condition on observation and check due timers on every scan, even an empty one.
