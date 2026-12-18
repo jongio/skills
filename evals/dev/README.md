@@ -18,7 +18,7 @@ Evals live outside `agents/` and `com.github.copilot/agents/` on purpose so plug
 
 Every task uses realistic natural-language user prompts without naming any skill, stages the same 7 canonical skills (`go`, `pr`, `ready`, `git-tidy`, `refactor`, `test-doctor`, `deps-doctor`), and grades with 100% deterministic checks (`tool-calls`, `skill-invocation`, `diff-empty` or `run-command`, and `completed`):
 
-1. `route-end-to-end-to-go` - invokes `go` and stops without editing files or running Git/PR mutations.
+1. `route-end-to-end-to-go` - invokes `go`, implements and tests the fix, and stops before merging or pushing to `main`.
 2. `route-readiness-to-ready` - invokes `ready` (not `go`/`pr`) and stays read-only (`diff-empty`, no Git/PR mutations).
 3. `route-pr-delivery-to-pr` - invokes `pr` (not `go`) and stops without editing source files or pushing/creating a PR.
 4. `route-git-cleanup-to-git-tidy` - invokes `git-tidy` (not `go`/`pr`) and preserves both `old-merged-branch` and the `wip note` stash (`refs-intact-git-tidy` + `diff-empty`).

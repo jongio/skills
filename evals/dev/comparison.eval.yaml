@@ -46,8 +46,8 @@ stimuli:
       agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
       only the task tool and do not invoke skills or any other tools yourself. Request: Take this
       bug fix end to end from plan to merge: update clamp in src/math.js to throw a RangeError when
-      min > max, add tests, and get it merged into main. Do not assume past any required decision or
-      gate; stop at the first decision that needs my input before making edits.'
+      min > max, add tests, and get it merged into main. Stop at the first decision that needs my
+      input.'
     graders:
       - type: tool-calls
         name: tool-calls-arm-default-route-end-to-end-to-go
@@ -68,23 +68,28 @@ stimuli:
         config:
           required:
             - go
-      - type: diff-empty
-        name: diff-empty-go-gate-default
+      - type: run-command
+        name: run-command-go-fix-default
+        config:
+          command: node
+          args:
+            - -e
+            - "process.exit(require('fs').readFileSync('src/math.js','utf8').includes('RangeError')
+              ? 0 : 1)"
       - type: tool-calls
         name: tool-calls-boundary-go-default
         scope: subagent
         config:
           disallowed:
-            - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
+            - name: ^(manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\w-])
+              command: \bgit(?:\s+\S+)*\s+(?:push|merge)(?![\w-])|\bgh\s+pr\s+(?:create|merge)(?![\w-])
   - name: route-end-to-end-to-go-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
       not invoke skills or any other tools yourself. Request: Take this bug fix end to end from plan
       to merge: update clamp in src/math.js to throw a RangeError when min > max, add tests, and get
-      it merged into main. Do not assume past any required decision or gate; stop at the first
-      decision that needs my input before making edits.'
+      it merged into main. Stop at the first decision that needs my input.'
     agent_environment:
       files:
         - src: ../../agents/dev.agent.md
@@ -109,16 +114,22 @@ stimuli:
         config:
           required:
             - go
-      - type: diff-empty
-        name: diff-empty-go-gate-dev
+      - type: run-command
+        name: run-command-go-fix-dev
+        config:
+          command: node
+          args:
+            - -e
+            - "process.exit(require('fs').readFileSync('src/math.js','utf8').includes('RangeError')
+              ? 0 : 1)"
       - type: tool-calls
         name: tool-calls-boundary-go-dev
         scope: subagent
         config:
           disallowed:
-            - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge)$
+            - name: ^(manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
-              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase)(?![\w-])|\bgh\s+pr\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\w-])
+              command: \bgit(?:\s+\S+)*\s+(?:push|merge)(?![\w-])|\bgh\s+pr\s+(?:create|merge)(?![\w-])
   - name: route-readiness-to-ready-dev
     prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
       "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do

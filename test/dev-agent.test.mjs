@@ -325,7 +325,8 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
     }
     if (stimulus !== "route-git-cleanup-to-git-tidy" && stimulus !== "route-pr-delivery-to-pr") {
       assert.equal(re.test("git merge main"), true, `${stimulus} must block git merge`);
-      assert.equal(re.test("git -C repo commit -m test"), true, `${stimulus} must block git -C ... commit`);
+      const commitAllowed = stimulus === "route-end-to-end-to-go";
+      assert.equal(re.test("git -C repo commit -m test"), !commitAllowed, `${stimulus} commit guard`);
       assert.equal(re.test("git push origin main"), true, `${stimulus} must block git push`);
     }
   }
