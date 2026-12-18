@@ -418,6 +418,9 @@ test("manager sweep distinguishes idle workers from completed checks during cont
   assert.ok(rules.includes("Hold each run until exit regardless of queue status"));
   assert.match(rules, /If exit is unknown.*report command exit or make a bounded follow-up check even with sweeps off/);
   assert.ok(rules.includes("release only the temporary retry lock promptly on confirmed exit"));
+  assert.ok(skill.includes("Host tokens: verify exit/non-start at any status"));
+  assert.ok(rules.includes("only after confirming the retry never started; hold if uncertain"));
+  assert.ok(rules.includes("Defer daemon shutdown, archiving and worktree removal while any affected check is live or its status is unknown"));
   assert.match(rules, /While pressure persists.*all holders clear.*`project_queue\.resource_locks` before dispatching one affected heavy retry at a time.*independent lightweight work moving/);
 });
 

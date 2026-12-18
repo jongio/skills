@@ -109,9 +109,8 @@ Configure Project settings, delivery, models, and standards.
      on re-run:** Check `PRAGMA table_info(<table>)`; `ALTER TABLE project_queue ADD COLUMN` for missing
      (`description`, `resource_locks`, `reasoning_effort`, `owner_session_id`, `local_commit`, `issue_ref`,
      `approval_prompted_head_oid`, `updated_at`), normalize wide-column `project_config` without dropping rows. No
-     ad-hoc side tables; serialize
-     shared devices/heavy WSL builds via `project_queue.resource_locks` (release at `ready_to_merge`, reacquire before
-     resumed checks, never deadlock).
+     ad-hoc side tables. `project_queue.resource_locks`: devices/WSL release at `ready_to_merge`; reacquire before
+     resumed checks; avoid deadlock. Host tokens: verify exit/non-start at any status.
    - **Sync Project Memory:** `update_project_memory` saves `AGENTS.md`/`CLAUDE.md`/ADR digest, `project_config`,
      columns, paths.
    - Reconcile automations via persisted IDs (`manager_automation_id`, `manager_session_id`, `architect_session_id`,

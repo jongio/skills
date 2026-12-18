@@ -73,8 +73,9 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
   Only the primary records each live or uncertain run as a host lock holder,
   even without a prior token. Hold each run until exit regardless of queue status.
   If exit is unknown, require the worker to report command exit or make a bounded
-  follow-up check even with sweeps off. Flag unresolved holds; release only the temporary retry
-  lock promptly on confirmed exit.
+  follow-up check even with sweeps off. Flag unresolved holds; release only the
+  temporary retry lock promptly on confirmed exit. If dispatch fails, release the
+  reservation only after confirming the retry never started; hold if uncertain.
   While pressure persists, once all holders clear, the primary reserves the host
   token in `project_queue.resource_locks` before dispatching one affected heavy
   retry at a time. Keep independent lightweight work moving.
@@ -248,6 +249,8 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
 
 ## 3. `done`/`cancelled` Straggler Cleanup and Research/Audit Retention
 
+- Defer daemon shutdown, archiving and worktree removal while any affected
+  check is live or its status is unknown.
 - First inspect open audit/planning sessions whose actionable findings have all
   been dispositioned (follow-ups queued in `project_queue`, tracking issue
   filed, implemented, or declined): if approved fixes are being implemented in

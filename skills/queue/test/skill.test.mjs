@@ -282,6 +282,8 @@ test("heavy retries wait for command exit and confirmed host pressure", () => {
   assert.ok(rules.includes("Hold each run until exit regardless of queue status"));
   assert.match(rules, /If exit is unknown.*report command exit or make a bounded follow-up check even with sweeps off/);
   assert.ok(rules.includes("release only the temporary retry lock promptly on confirmed exit"));
+  assert.ok(rules.includes("only after confirming the retry never started; hold if uncertain"));
+  assert.ok(rules.includes("Defer daemon shutdown, archiving and worktree removal while any affected check is live or its status is unknown"));
   assert.match(rules, /While pressure persists.*all holders clear.*`project_queue\.resource_locks` before dispatching one affected heavy retry at a time.*independent lightweight work moving/);
 });
 
@@ -297,7 +299,8 @@ test("tiered effort escalation, branch-size splitting, shared-resource locks, to
     "`resource_locks`",
     "explicit shared-resource serialization locks (`resource_locks`, e.g., emulators, simulators, heavy WSL builds)",
     "do not thrash the same device or VM",
-    "gate launch and resumed post-rebase verification directly on active holders of a colliding lock token (kept separate from `depends_on` so locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled`, reacquire before resumed checks, and never deadlock with release holds)",
+    "gate launch and resumed post-rebase verification directly on active holders of a colliding lock token (kept separate from `depends_on` so ordinary locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled`, reacquire before resumed checks, and never deadlock with release holds)",
+    "survive queue status changes until confirmed exit or confirmed non-start",
     "never add cyclic edges",
     "WSL `/tmp` free space and VM memory headroom when applicable before launching heavy workers",
     "`medium` `reasoning_effort` default when supported",

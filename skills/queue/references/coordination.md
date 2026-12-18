@@ -47,8 +47,9 @@ Scheduled sweeps report runs and retry candidates to the primary coordinator.
 Only the primary records each live or uncertain run as a host lock holder,
 even without a prior token. Hold each run until exit regardless of queue status.
 If exit is unknown, require the worker to report command exit or make a bounded
-follow-up check even with sweeps off. Flag unresolved holds; release only the temporary retry
-lock promptly on confirmed exit.
+follow-up check even with sweeps off. Flag unresolved holds; release only the
+temporary retry lock promptly on confirmed exit. If dispatch fails, release the
+reservation only after confirming the retry never started; hold if uncertain.
 
 While pressure persists, once all holders clear, the primary reserves the host
 token in `project_queue.resource_locks` before dispatching one affected heavy
@@ -201,6 +202,8 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
   `done` or `cancelled` (excluding scheduled automation and
   research/review/doc-analysis/planning/audit sessions) instead of excluding
   `done` rows from sweep checks.
+- Defer daemon shutdown, archiving and worktree removal while any affected
+  check is live or its status is unknown.
 - Verify the 3-part archive gate before calling `archive_session`:
   1. `idle` (`get_session` confirms `idle`, never `busy`),
   2. clean `git status` + verified-merged PR/code worktree

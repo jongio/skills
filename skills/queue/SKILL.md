@@ -53,9 +53,11 @@ release only what the user explicitly authorizes and keep unrelated work moving.
      Also check explicit shared-resource serialization locks (`resource_locks`, e.g., emulators, simulators, heavy WSL
      builds) alongside file-overlap checks so parallel workers do not thrash the same device or VM: gate launch and
      resumed post-rebase verification directly on active holders of a colliding lock token (kept separate from
-     `depends_on` so locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled`, reacquire before
-     resumed checks, and never deadlock with release holds). Record `depends_on` only for genuine code/contract overlap
-     or upstream prerequisites, and never add cyclic edges.
+     `depends_on` so ordinary locks release once the holder reaches `ready_to_merge`, `done`, or `cancelled`,
+     reacquire before resumed checks, and never deadlock with release holds).
+     Temporary [host retry tokens](references/coordination.md#heavy-local-checks)
+     survive queue status changes until confirmed exit or confirmed non-start.
+     Record `depends_on` only for genuine code/contract overlap or upstream prerequisites, and never add cyclic edges.
    - **Shared root-cause clustering & mid-flight overlap consolidation:** When a bug hits an active outage/RCA
      subsystem, hold downstream symptom bugs behind the active root-cause owner (or triage first in a writable
      worktree without editing shared outage files). When siblings report the same root cause/`QUEUE-ADD` or collide in
