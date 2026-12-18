@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "@microsoft/vally-cli": "0.22.0",
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.66.0"
   },
   "allowScripts": {
     "@vscode/deviceid": false,
