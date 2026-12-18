@@ -39,12 +39,20 @@ When heavy checks across worktrees on the same host time out together, inspect
 CPU, memory and disk load and isolate individual failures before attributing
 timeouts to contention. Before retrying or freeing capacity, verify each run:
 agent idle or `is_running=false` does not prove command exit. Use the owning
-worker's shell result or verified process identity and log progress. Reattach
-to live commands and let them finish. Keep the lock and wait if status is
-unknown; release only the temporary retry lock promptly on confirmed exit.
+worker's terminal shell result for the original command or verify its process
+tree exited. Check process identity and log progress; a timeout or quiet log
+cannot prove exit. Reattach to live commands and let them finish.
 
-While pressure persists, use a shared host token in `project_queue.resource_locks`
-for one affected heavy retry at a time. Keep independent lightweight work moving.
+Scheduled sweeps report runs and retry candidates to the primary coordinator.
+Only the primary records each live or uncertain run as a host lock holder,
+even without a prior token. Hold each run until exit regardless of queue status.
+If exit is unknown, require the worker to report command exit or make a bounded
+follow-up check even with sweeps off. Flag unresolved holds; release only the temporary retry
+lock promptly on confirmed exit.
+
+While pressure persists, once all holders clear, the primary reserves the host
+token in `project_queue.resource_locks` before dispatching one affected heavy
+retry at a time. Keep independent lightweight work moving.
 Preserve every required check, launch and rebase rule, deferral and approval gate.
 
 ## Merge approval

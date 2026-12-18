@@ -412,11 +412,13 @@ test("manager_sweep checklist, done straggler archiving, post-disposition audits
 test("manager sweep distinguishes idle workers from completed checks during contention", () => {
   const rules = managerSweep.replace(/\s+/g, " ");
   assert.match(velocityAudit.replace(/\s+/g, " "), /same host.*CPU, memory and disk load.*individual failures/);
-  assert.match(rules, /`is_running=false` does not prove command exit.*shell result.*process identity and log progress/);
+  assert.match(rules, /`is_running=false` does not prove command exit.*terminal shell result for the original command or verify its process tree exited/);
   assert.ok(rules.includes("Reattach to live commands and let them finish"));
-  assert.ok(rules.includes("Keep the lock and wait if status is unknown"));
+  assert.ok(rules.includes("Scheduled sweeps report runs and retry candidates to the primary coordinator"));
+  assert.ok(rules.includes("Hold each run until exit regardless of queue status"));
+  assert.match(rules, /If exit is unknown.*report command exit or make a bounded follow-up check even with sweeps off/);
   assert.ok(rules.includes("release only the temporary retry lock promptly on confirmed exit"));
-  assert.match(rules, /While pressure persists.*`project_queue\.resource_locks`.*one affected heavy retry at a time.*independent lightweight work moving/);
+  assert.match(rules, /While pressure persists.*all holders clear.*`project_queue\.resource_locks` before dispatching one affected heavy retry at a time.*independent lightweight work moving/);
 });
 
 test("manager_sweep isolates confirmed model failures and preserves a single worker", () => {
