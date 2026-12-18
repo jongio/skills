@@ -38,8 +38,9 @@ For ordinary queue requests, do these steps and nothing else:
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
    column below, keeping existing rows. Mark the item `heavy` (`1`) for native builds, emulators, or VMs. If
-   `max_heavy_workers` (default 2) heavy items are already `in_progress`, record a heavy item as `queued` with its
-   kickoff in `description` and skip step 4.
+   `max_heavy_workers` (default 2) slots are occupied (`in_progress` or an unresolved heavy Triage launch;
+   see [Triage capacity](references/triage.md#heavy-capacity)), record it as `queued` with its kickoff in
+   `description` and skip step 4.
 4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
    (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`), the
    `model_routing_json.worker` model, `reasoning_effort`, and `context_tier` the spawn schema supports, and

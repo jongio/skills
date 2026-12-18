@@ -30,7 +30,7 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
    GitHub or launches workers.
 4. **Apply.** For Assign, separately confirm the eligible assignee and recheck ownership; add without replacing anyone.
    Assign and Defer never start workers. For Go/Investigate, insert the reserved `Q-T-<token>` row in `project_queue` as
-   `blocked` before launching; include `issue_ref` and exact kickoff with token and queue ID. Never dispatch that row by
+   `blocked` before launching; include `heavy`, `issue_ref` and exact kickoff with token and queue ID. Never dispatch that row by
    ordinary Queue retry. Go uses confirmed delivery, merge, push and review settings and never implicitly assigns or
    creates a duplicate issue. Investigate ends with findings, without edits, GitHub writes or publication.
    Launch one worktree worker as in Queue, passing the resolved target `project_id` to `create_session`. Verify the effect,
@@ -42,6 +42,12 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
 Run each named SQL mutation separately. Bind parameters or use literals (single quotes doubled; `NULL` for absent values).
 Require one changed row; zero or uncertain means stop. Read back the saved issue/token for its scope and queue ID.
 Use UTC times for `reopen`; supply `observed_label` only when verified added after deferral, and `no_effect` only with proof.
+
+## Heavy capacity
+
+Ordinary Queue and Triage both count slots with `heavy_slots` whenever `project_triage` exists, even after Triage is
+disabled. Keep a claimed heavy launch row `blocked` until its outcome is verified. Fall back to the ordinary
+`in_progress` count only if Triage has no store; if an existing store cannot be read, wait before starting heavy work.
 
 **Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and
 reasons), count repeated prompts by issue ID, sample recent eligible issues for misses, and review prompt volume per scan

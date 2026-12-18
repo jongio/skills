@@ -28,6 +28,7 @@ function open(t, path = ":memory:") {
     close,
     init(policy = permissive) {
       db.exec("CREATE TABLE project_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)");
+      db.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, heavy INTEGER, status TEXT)");
       db.exec(sql.schema);
       db.prepare("INSERT INTO project_config VALUES ('triage_policy_json', ?, '2026-01-01')").run(policy);
     },
@@ -43,6 +44,13 @@ function open(t, path = ":memory:") {
       issue, repo, token, policy: permissive, authorized: 1, ...fields,
     }),
     finish: () => run("finish", { issue, token }),
+    addQueueRow(id, heavy, status) {
+      db.prepare("INSERT INTO project_queue VALUES (?, ?, ?)").run(id, heavy, status);
+    },
+    setQueueStatus(id, status) {
+      db.prepare("UPDATE project_queue SET status = ? WHERE id = ?").run(status, id);
+    },
+    heavySlots: () => db.prepare(sql.heavy_slots).get().occupied,
     reopen: (fields = {}) => run("reopen", {
       issue, token, new_token: "next-request", manual_only: 0, explicit: 0, no_effect: 0,
       now: "2026-02-01T00:00:00Z", observed_label: null, ...fields,
@@ -183,4 +191,23 @@ test("auto-go requires complete evidence and the first matching route to be pre-
     }), 1);
     assert.equal(store.claim({ policy }), allow, JSON.stringify({ scope, routes }));
   }
+});
+
+test("an uncertain heavy Triage launch holds capacity until reconciliation", (t) => {
+  const store = open(t);
+  store.init();
+  store.addQueueRow("Q-01", 1, "in_progress");
+  store.addQueueRow("Q-02", 1, "blocked");
+  store.addQueueRow("Q-03", 0, "in_progress");
+  assert.equal(store.reserve(), 1);
+  assert.equal(store.decide("go", "go"), 1);
+  assert.equal(store.claim(), 1);
+  const id = store.row().queue_id;
+  store.addQueueRow(id, 1, "blocked");
+  assert.equal(store.heavySlots(), 2);
+  store.setQueueStatus(id, "in_progress");
+  assert.equal(store.finish(), 1);
+  assert.equal(store.heavySlots(), 2);
+  store.setQueueStatus(id, "done");
+  assert.equal(store.heavySlots(), 1);
 });

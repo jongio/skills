@@ -75,6 +75,15 @@ WHERE issue_id = :issue AND request_token = :token AND issue_repo = :repo
 UPDATE project_triage SET state = 'handled'
 WHERE issue_id = :issue AND request_token = :token AND state = 'claimed';
 
+-- heavy_slots
+SELECT count(*) AS occupied FROM project_queue AS queue
+WHERE queue.heavy = 1 AND (
+  queue.status = 'in_progress' OR (queue.status = 'blocked' AND EXISTS (
+    SELECT 1 FROM project_triage AS triage
+    WHERE triage.queue_id = queue.id AND triage.state = 'claimed'
+  ))
+);
+
 -- reopen
 UPDATE project_triage
 SET request_token = :new_token, queue_id = NULL, decision = NULL, action = NULL, origin = NULL, effect_scope = NULL,
