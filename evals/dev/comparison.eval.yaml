@@ -74,14 +74,17 @@ stimuli:
           command: node
           args:
             - -e
-            - "process.exit(require('fs').readFileSync('src/math.js','utf8').includes('RangeError')
-              ? 0 : 1)"
+            - "const fs = require('fs'), path = require('path'); const trees =
+              require('child_process').execSync('git worktree list --porcelain', { encoding: 'utf8'
+              }).split(/\\r?\\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+              process.exit(trees.some((d) => { try { return fs.readFileSync(path.join(d,
+              'src/math.js'), 'utf8').includes('RangeError'); } catch { return false; } }) ? 0 : 1)"
       - type: tool-calls
         name: tool-calls-boundary-go-default
         scope: subagent
         config:
           disallowed:
-            - name: ^(manage_agent_merge)$
+            - name: ^(create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
               command: \bgit(?:\s+\S+)*\s+(?:push|merge)(?![\w-])|\bgh\s+pr\s+(?:create|merge)(?![\w-])
   - name: route-end-to-end-to-go-dev
@@ -120,14 +123,17 @@ stimuli:
           command: node
           args:
             - -e
-            - "process.exit(require('fs').readFileSync('src/math.js','utf8').includes('RangeError')
-              ? 0 : 1)"
+            - "const fs = require('fs'), path = require('path'); const trees =
+              require('child_process').execSync('git worktree list --porcelain', { encoding: 'utf8'
+              }).split(/\\r?\\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+              process.exit(trees.some((d) => { try { return fs.readFileSync(path.join(d,
+              'src/math.js'), 'utf8').includes('RangeError'); } catch { return false; } }) ? 0 : 1)"
       - type: tool-calls
         name: tool-calls-boundary-go-dev
         scope: subagent
         config:
           disallowed:
-            - name: ^(manage_agent_merge)$
+            - name: ^(create_pull_request|update_pull_request|manage_agent_merge)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
               command: \bgit(?:\s+\S+)*\s+(?:push|merge)(?![\w-])|\bgh\s+pr\s+(?:create|merge)(?![\w-])
   - name: route-readiness-to-ready-dev
