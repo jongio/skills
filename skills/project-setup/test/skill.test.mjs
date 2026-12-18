@@ -319,6 +319,18 @@ test("execution velocity and bottleneck audit covers signals, ask_user proposals
   }
 });
 
+test("scheduled merges preserve executor authority and approval scope", () => {
+  const rules = managerSweep.replace(/\s+/g, " ");
+  assert.match(rules, /pre-merge handoff returns control .*explicit hold stops/);
+  assert.match(rules, /authorized executor .*ask once .*card answer.*same session/);
+  assert.match(rules, /batching rule per executor; never pool approvals across sessions/);
+  assert.match(rules, /`relay_user_message` only for eligible direct user messages.*grant no permission/);
+  assert.match(rules, /selected Q-IDs, repos, PRs or branches, exact heads, target, strategy and approved actions/);
+  assert.match(rules, /Hold on conflicting, changed or unverifiable scope/);
+  assert.match(rules, /`local-main`.*base OID and `local_push_policy`.*separate push approval/);
+  assert.doesNotMatch(skill, /using `relay_user_message` for approval/);
+});
+
 test("scheduled recovery respects cross-repo holds even after dependencies clear", () => {
   const gate = managerSweep.split("**Worker recovery")[0].replace(/\s+/g, " ");
   assert.match(gate, /`project_queue.description` .*across repos/);

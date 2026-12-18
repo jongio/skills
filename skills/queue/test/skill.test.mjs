@@ -123,6 +123,17 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   }
 });
 
+test("merge approval stays with the authorized executor across handoffs", () => {
+  const rules = coordination.replace(/\s+/g, " ");
+  assert.match(rules, /pre-merge handoff returns control .*explicit hold stops/);
+  assert.match(rules, /authorized executor .*ask once .*card answer.*same session/);
+  assert.match(rules, /batching rule per executor; never pool approvals across sessions/);
+  assert.match(rules, /`relay_user_message` only for eligible direct user messages.*grant no permission/);
+  assert.match(rules, /selected Q-IDs, repos, PRs or branches, exact heads, target, strategy and approved actions/);
+  assert.match(rules, /Hold on conflicting, changed or unverifiable scope/);
+  assert.match(rules, /`local-main`.*base OID and `local_push_policy`.*separate push approval/);
+});
+
 test("a relayed go cannot release a deferred batch or expand a one-item exception", () => {
   const intake = body.split("2. **Check overlap")[0].replace(/\s+/g, " ");
   assert.match(intake, /explicit deferrals and manual-only scope in `project_queue.description`/);

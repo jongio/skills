@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.15"
+  version: "1.2.16"
 ---
 
 # Queue
@@ -123,7 +123,7 @@ backlog down to zero:
 - Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile unarchived `done`/`cancelled` children
   under the strict 3-part archive gate (`archive_session`) per [coordination reference](references/coordination.md),
   **never auto-archiving research, review, doc-analysis, planning, or audit sessions**.
-- Keep the single-writer merge pipeline moving across `ready_to_merge` branches (under default `merge_policy=ask`, batch
+- Group `ready_to_merge` branches by authorized executor (under default `merge_policy=ask`, batch
   multiple green, reviewed/approved, merge-ready PRs in the same sweep or completion wakeup into one structured
   `ask_user` merge card per sweep - multi-select or approve-all with `Q-ID`, PR link, CI/review status, and merge order
   - then execute approved merges serially under the per-repo single-writer merge lock or enqueue in order under GitHub
@@ -183,7 +183,8 @@ backlog down to zero:
   only verified, shareable context for why it matters and show current vs. proposed steps for workflow changes; post via
   `create_issue` or `--body-file`), persist `owner/repo#N` in `project_queue.issue_ref`, and reconcile (`Fixes #N`,
   pushed SHA, or `--reason "not planned"`). Keep merge execution
-  coordinator-gated (never pass `--merge=auto`: reuse that same worker session under the per-repo single-writer lock
+  coordinator-gated (never pass `--merge=auto`: reuse that same worker session only when authorized;
+  keep card approval with its executor under the per-repo single-writer lock
   once `merge-tree`, required `architect` review, and `merge_policy` clear; in `pr` mode follow the
   `--match-head-commit` merge-lock rule without `--delete-branch` in
   [coordination reference](references/coordination.md)). Use URL-aware
