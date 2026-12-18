@@ -483,7 +483,8 @@ test("queue inventories workers before filtering and reports changes on the same
   assert.match(skill, /worker inventory/);
   const inventory = coordination.split("## Worker inventory")[1]?.split("\n## ")[0].replace(/\s+/g, " ") ?? "";
   assert.match(inventory, /before status filters.*creator_session_id` or `coordinating_creator_session_id`.*primary.*both ways.*owner_session_id/);
-  assert.match(inventory, /current snapshot.*report.*once.*Never read another session's SQLite/);
+  assert.match(inventory, /unqueued task workers.*Exclude registered automation sessions by stable ID from unqueued alerts/);
+  assert.match(inventory, /current snapshot.*automation session IDs.*report.*once.*Never read another session's SQLite/);
   assert.match(inventory, /blocked or idle.*no PR.*zero.*status --porcelain --untracked-files=all/);
   assert.match(inventory, /same `HEAD`.*same path and status.*local content fingerprints.*untracked.*unknown/);
   assert.match(inventory, /no inventory drift.*finish all applicable read-only checks.*manual-only items without workers/);
