@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.19"
+  version: "1.4.20"
 ---
 
 # Project Setup
@@ -34,12 +34,8 @@ Configure Project settings, delivery, models, and standards.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
    - **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`merge_policy`**, **`release_freeze`**, **`release_orchestration`**, & **`post_rebase_checks`**: `merge_policy`
-     defaults to `ask` (`auto` unattended). Group by executor:
-     under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green,
-     reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured
-     `ask_user` merge card per sweep instead of prompting one PR at a time, then execute approved merges serially under
-     the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and
-     re-verify/rebase when `<default>` advances per [manager sweep](references/manager-sweep.md). `post_rebase_checks`
+     defaults to `ask` (`auto` unattended). Batch `ready_to_merge` approvals by authorized executor per
+     [manager sweep](references/manager-sweep.md). `post_rebase_checks`
      defaults to `touched-path` (fast touched-path checks on
      disjoint rebases, failing closed to `full` for overlapping files, schemas, manifests/lockfiles, shared contracts,
      or unverified disjointness; or `full`). `release_freeze` defaults to `auto` (freeze `<default>` merges/prod
@@ -57,14 +53,10 @@ Configure Project settings, delivery, models, and standards.
      `kickoff.prompt` to invoke the matching skill first (`go` + `delivery_mode`, `test-doctor`, `secops-doctor`).
    - **`max_parallel_workers`**: `auto` (health-gated: CPU/RAM/disk + WSL `/tmp` free space and VM memory headroom) or
      integer (`2`/`4`/`8`).
-   - **`model_routing`**: inspect spawn schema; prompt explicitly for `model`, `reasoning_effort` (filtered to the
-     chosen model's supported levels from the live spawn schema), and context window (`context_tier`: `default` vs.
-     `long_context`, when supported) alongside model selection rather than leaving them implicit; store objects in
-     `model_routing_json` (no strings), dropping unsupported fields independently per role. Default
-     `worker.reasoning_effort` to `medium` when supported, keep `coordinator` and `architect` at `high`, and support
-     optional `worker_high` at `high` for high-risk tasks. Populate all 4 roles by default on initial setup and re-runs
-     in `model_routing_json` (`coordinator`: `high`, `architect`: `high`, `worker`: `medium`, `worker_high`: `high`,
-     each as `{ model, reasoning_effort, context_tier }` with unsupported fields dropped independently). Advise pinning
+   - **`model_routing`**: On setup and re-runs, prompt for `{ model, reasoning_effort, context_tier }` per role
+     in `model_routing_json`. Offer only levels and tiers supported by the chosen model's live spawn schema.
+     Omit unsupported fields independently. Fill missing defaults: `worker`: `medium`, `coordinator`: `high`,
+     `architect`: `high`, `worker_high`: `high` for high-risk work. Advise pinning
      the coordinator itself to one steady model. When supported, recommend explicit `context_tier: "default"` for new
      recurring non-code workers resuming from SQLite or file checkpoints (omission can inherit the parent tier) and
      `long_context` for coordinators and architects even when scheduled. Preserve overrides and existing sessions.
@@ -77,9 +69,8 @@ Configure Project settings, delivery, models, and standards.
        "coordinator_subagent"` (or a dedicated child without `notify_on_idle`), messaging the coordinator via
        `send_session_message` only on findings/actions.
      - `architect_automation`: prompt with explicit cadence choices `off` (default), `1h` (hourly, `every_minutes: 60`),
-       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`, explicitly passing
-       `model_routing_json.architect` as structured `{ model, reasoning_effort, context_tier }` with
-       `reasoning_effort: "high"` when supported and dropping unsupported fields; omit `notify_on_idle` on all
+       `daily`, or `weekly` (`architect` child spawned without `notify_on_idle`, passing the supported fields of
+       `model_routing_json.architect`; omit `notify_on_idle` on all
        scheduled/recurring child sessions created with `schedule` or owning a `save_session_automation` - not just
        `architect` and `manager_sweep` - and require them to report actionable findings, `QUEUE-ADD:`, or errors
        explicitly via `send_session_message`; recommend `context_tier: "long_context"` when supported + targeted
@@ -118,8 +109,8 @@ Configure Project settings, delivery, models, and standards.
      `architect_automation_id`) with `save_session_automation` (`clear: true` if `off`; migrate legacy inline
      `manager_sweep` off the main session; on `/project-setup` re-runs, refresh existing `architect_automation` and
      `manager_sweep` prompts via persisted automation IDs so upgraded sweep contracts take effect, noting when a fresh
-     session is needed for updated agent/skill definitions; also verify whether live `architect_session_id` matches
-     `model_routing_json.architect` and propose backfill/re-spawn via `ask_user` if drifted). Ask before editing
+     session is needed for updated agent/skill definitions; check for architect drift per the
+     [velocity audit](references/velocity-audit.md)). Ask before editing
      tracked files.
 
 ### Standing coordination rules
@@ -192,9 +183,8 @@ Configure Project settings, delivery, models, and standards.
   `in_progress` worktrees for unhanded-off commits, delivery-mode drift, or errors, and reconcile live GitHub PR,
   Merge Queue, and failed `merge_group` CI state read-only (`gh pr view` + paginated GraphQL, deduplicating fix
   ownership before queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) before waking workers or
-  advancing to merge, surfacing a single batched once-per-`(pr, headRefOid)` `ask_user` approval-blocker card (persisted
-  in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready PRs blocked only on human reviewer or
-  external maintainer workflow approval and staying silent on that same head once acknowledged; (3) drain
+  advancing to merge. Apply worker recovery before retries. Batch approval blockers once per PR/head on sweeps
+  or worker notices, including when `manager_sweep=off`; (3) drain
   eligible `ready_to_merge` branches (including release-hold auto-drain and non-zero held/blocked reporting); (4) resume
   unblocked `owner_session_id` workers, fill to `max_parallel_workers` (health-gated if `auto`) by priority then
   oldest-first (FIFO), pulling from structured repo backlogs when low; (5) reconcile unarchived `done`/`cancelled`

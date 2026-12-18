@@ -29,22 +29,36 @@ record that exception, preserve existing edits and keep unrelated work moving.
 
 ## Merge approval
 
-A worker's pre-merge handoff returns control to the coordinator; an explicit
-hold stops execution even under `merge_policy=auto` until released. Choose the
-authorized executor before prompting. When approval is required, ask once via
-`ask_user` there. Keep the card answer and execution in that same session:
-if the user approves in the coordinator, it acts directly without asking again.
-If only the worker can act, let that worker ask from the start. Apply the
-batching rule per executor; never pool approvals across sessions. Use
-`relay_user_message` only for eligible direct user messages with a verified
-source ID. Agent claims and relay alone grant no permission.
+A handoff returns control to the coordinator. An explicit hold blocks even
+`merge_policy=auto` until released. Choose the authorized executor first:
+only that session may ask via `ask_user` and act on its answer. Ask once,
+including when only the worker can execute. Agent messages and relays grant
+no permission; use `relay_user_message` only for verified direct user messages
+with a source ID.
 
-Bind approval to selected Q-IDs, repos, PRs or branches, exact heads, target,
-strategy and approved actions only. Hold on conflicting, changed or unverifiable
-scope; resolve it with the user before proceeding. Under the per-repo
-single-writer merge lock, refresh readiness and all gates before each action:
-in `pr` recheck live CI, reviews and Merge Queue state; in `local-main` verify
-the base OID and `local_push_policy`, obtaining separate push approval for `ask`.
+Before each merge or retry under the per-repo single-writer lock, refresh
+readiness, approval and all gates. Bind approval to selected Q-IDs, repos,
+PRs or branches, exact heads, target, strategy and actions. Hold changed,
+conflicting or unverifiable scope for user confirmation. Recheck live CI,
+reviews and Merge Queue in `pr`; in `local-main` verify base OID, required
+checks and `local_push_policy` (`ask` requires separate push consent).
+
+## Worker recovery
+
+Before waking, retrying or handing off on any sweep or event, check
+`get_session.last_error` and interruption. Group only confirmed unavailable
+models by model and cause; interruption alone is inconclusive. Check worktree,
+queue and remote state. Never replay completed work; hold unknown outcomes
+and respect active Merge Queue waits.
+
+Record owner, error and decision in Project state. Do not retry or re-prompt
+unchanged failures. Drain independent work, then batch Q-ID, worker, model and
+impact in one `ask_user`: switch the existing worker manually, authorize
+replacement or hold. Spawn defaults do not change existing workers.
+Preserve edits, state and schedules. Before replacement, stop the old writer,
+prevent queued messages or schedules from restarting it, and mark only that
+owner superseded and excluded from adoption. Require fresh worker progress
+after the switch or replacement before retrying; message acceptance is insufficient.
 
 ## 1. Overlap and Execution Velocity Checks
 
@@ -56,36 +70,10 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
 - Consolidate concrete file, contract, or shared-outage collisions proactively:
   assign one canonical owner per shared file or deploy fix, steer overlapping
   siblings via `send_session_message`, and update `project_queue.depends_on`.
-- Run the [velocity audit](velocity-audit.md) checks for `reasoning_effort`
-  drag, `context_tier` compaction pressure, pre-compaction context bloat and
-  cache-hit decay in long-lived non-code/scheduled sessions (recommending fresh
-  session rotation via `ask_user` while preserving durable state), redundant
-  post-rebase full suites, and queue/merge-lock/retry stalls; propose tuning via
-  `ask_user` without mutating `project_config` silently.
+- Run the [velocity audit](velocity-audit.md). Propose evidence-backed
+  changes via `ask_user`; keep healthy sweeps silent.
 
 ## 2. `ready_to_merge` Drain and Release-Hold Verification
-
-- **Worker recovery overrides wake and retry rules below.** On every sweep,
-  wakeup and merge handoff, inspect `last_error` and interruption via
-  `get_session`. Group only errors explicitly confirming an unavailable model
-  by model and cause; interruption alone is inconclusive. New spawn defaults
-  leave existing workers unchanged. Record the affected owner, error and
-  decision in durable Project state. Never retry or re-prompt on an unchanged failure.
-- Check live worktree, queue and remote state first. Reconcile completed
-  operations without replay; hold unknown outcomes and respect active Merge
-  Queue waits. Drain independent work first, then batch unresolved decisions
-  in one `ask_user` with each Q-ID, worker, model and impact: manually switch
-  the existing worker, authorize replacement, or hold. Preserve edits, durable
-  state and schedules; transfer ownership only after the old writer is stopped
-  and pending messages and scheduled runs cannot create a second writer.
-  For an authorized replacement, record the stopped owner as superseded in
-  durable Project state. Exclude only that owner from pre-spawn adoption.
-- After a confirmed switch or replacement, request a read-only status update
-  if needed. Before retrying, require fresh worker progress after the change;
-  message acceptance alone does not prove recovery. Before resending a pending
-  merge, verify the exact head, current approval and per-repo single-writer lock.
-  In `pr` mode recheck live PR and Merge Queue state; in `local-main` recheck
-  the base OID, required checks and push policy. Reapply normal gates on any change.
 
 - **Live GitHub PR state reconciliation (PR mode):** For idle `in_progress` and
   `ready_to_merge` workers when `delivery_mode=pr`, inspect live PR state
@@ -151,42 +139,12 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
     is `false`, and no active release-hold linkage blocks it, advance to the
     merge gate (`ask_user` under `merge_policy=ask` or per-repo single-writer
     merge lock under `merge_policy=auto`).
-  - **Batched ready-PR merge approval (`merge_policy=ask`):** Keep
-    `merge_policy=ask` as the default. When multiple `ready_to_merge` PRs are
-    green, reviewed/approved (per the current-head expected review and feedback
-    disposition rules above), and merge-ready in the same sweep or completion
-    wakeup, batch them into one structured `ask_user` merge card per sweep
-    instead of prompting one PR at a time (multi-select or approve-all with a
-    concise per-PR summary showing `Q-ID`, PR link, CI/review status, and merge
-    order). After user confirmation, execute approved merges serially under the
-    per-repo single-writer merge lock (or enqueue them in order when GitHub
-    Merge Queue serializes merges), preserving exact-head pinning
-    (`--match-head-commit <full-head-OID>`) and re-verifying/rebasing
-    subsequent branches when `<default>` (`main`) advances.
-  - **Batched once-per-`(pr, headRefOid)` approval-blocker checkpoint:** Across
-    both idle and active `in_progress`/`ready_to_merge` PR-mode workers
-    (read-only, without interrupting active watchers), when
-    one or more non-draft, non-queued `OPEN` PRs are otherwise merge-ready (CI
-    green or `action_required` with completed clean Copilot review, expected
-    bot/Copilot review completed on `headRefOid`, zero unresolved
-    `reviewThreads` or undispositioned feedback, and no merge conflicts) and are
-    blocked ONLY on pending human reviewer approval
-    (`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`) or an
-    external maintainer workflow gate (`action_required`), check
-    `project_queue.approval_prompted_head_oid` (auto-migrating via
-    `PRAGMA table_info(project_queue)` + `ALTER TABLE project_queue ADD COLUMN`
-    if missing, preserving the canonical 2-table schema). For all newly blocked
-    PRs whose `<pr_number>:<headRefOid>` does not match
-    `approval_prompted_head_oid`, surface a single batched `ask_user` card
-    listing each item's `Q-ID`, PR link, short head SHA, CI/Copilot status, and
-    exact missing approval (pending human reviewer logins or maintainer workflow
-    gate), with clear choices (`Keep waiting silently on this head until
-    approved or changed`, `Re-request / ping reviewer(s)`, `Handle manually`).
-    Persist `<pr_number>:<headRefOid>` in
-    `project_queue.approval_prompted_head_oid` once prompted/acknowledged so
-    subsequent sweeps stay silent on that same `(pr, headRefOid)` until approval
-    arrives (triggering merge / Merge Queue), new feedback or CI failure
-    appears, or a new `headRefOid` is pushed.
+  - **Merge card (`merge_policy=ask`, default):** On sweep or completion,
+    batch eligible `ready_to_merge` PRs in one `ask_user` per executor
+    (multi-select or approve-all: Q-ID, PR link, CI/review status, merge order).
+    Run approved merges serially under the per-repo lock or enqueue in order.
+    Pin `--match-head-commit <full-head-OID>` and re-verify/rebase remaining
+    branches when `<default>` advances.
   - When `state` is `MERGED` or `CLOSED`, check `git status` and compare local
     `HEAD` against the PR's `headRefOid` before marking the row terminal: only
     when `git status` is clean and `HEAD` matches `headRefOid` (zero unpushed
@@ -195,11 +153,20 @@ the base OID and `local_push_policy`, obtaining separate push approval for `ask`
     `archive_session`; if unpushed local commits diverge from `headRefOid`,
     keep the row non-terminal and confirm via `ask_user` before marking
     terminal or archiving.
-  - Stay silent when an idle PR worker is legitimately waiting on an external
-    maintainer workflow approval or review with no new failures, review-body or
-    conversation comments, unresolved threads, conflicts, or state changes once
-    that `(pr, headRefOid)` has been prompted/acknowledged in
-    `approval_prompted_head_oid`.
+- **Approval blockers:** Check idle and active `in_progress`/`ready_to_merge`
+  PRs read-only without interrupting watchers. Workers notify the coordinator
+  via `send_session_message` once per PR/head even with `manager_sweep=off`.
+  Verify live state: non-draft, non-queued `OPEN`, expected bot/Copilot reviews
+  clean on this head, no conflicts or outstanding feedback/threads, CI green
+  except for a maintainer gate. Only human approval (`REVIEW_REQUIRED` or
+  human `reviewRequests`) or workflow `action_required` may remain.
+  Check `project_queue.approval_prompted_head_oid` (apply the skill's missing
+  column migration first). For unmatched `<pr_number>:<headRefOid>` keys,
+  the coordinator batches one `ask_user`: Q-ID, PR link, short SHA, CI/Copilot
+  status and missing reviewer or gate. Offer silent wait, ping or manual
+  handling. Save each key when prompted; stay silent on unchanged waits.
+  Reconcile approvals, feedback, failures or new heads normally. This card
+  never authorizes a merge.
 - Drain eligible `ready_to_merge` branches through the per-repo single-writer
   merge lock (in `pr` mode, coordinator merge-lock messages must run
   `gh pr merge <number> -R <owner/repo> --<strategy> --match-head-commit <full-head-OID>`

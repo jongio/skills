@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.16"
+  version: "1.2.17"
 ---
 
 # Queue
@@ -116,21 +116,15 @@ backlog down to zero:
 - Inspect idle non-archived `in_progress` worktrees for unhanded-off commits or delivery-mode drift, and for idle
   `in_progress`/`ready_to_merge` PR-mode workers reconcile live GitHub PR and Merge Queue state read-only (`gh pr view`
   + paginated GraphQL) before waking workers or advancing to merge per
-  [coordination reference](references/coordination.md), surfacing a single batched once-per-`(pr, headRefOid)`
-  `ask_user` approval-blocker card (persisted in `project_queue.approval_prompted_head_oid`) for otherwise merge-ready
-  PRs blocked only on human reviewer or external maintainer workflow approval and staying silent on that same head once
-  acknowledged.
+  [coordination reference](references/coordination.md). Apply worker recovery before retries. Batch approval
+  blockers once per PR/head on sweeps or worker notices, including when `manager_sweep=off`.
 - Outside `/queue` intake (on completion wakeups and `manager_sweep`), reconcile unarchived `done`/`cancelled` children
   under the strict 3-part archive gate (`archive_session`) per [coordination reference](references/coordination.md),
   **never auto-archiving research, review, doc-analysis, planning, or audit sessions**.
-- Group `ready_to_merge` branches by authorized executor (under default `merge_policy=ask`, batch
-  multiple green, reviewed/approved, merge-ready PRs in the same sweep or completion wakeup into one structured
-  `ask_user` merge card per sweep - multi-select or approve-all with `Q-ID`, PR link, CI/review status, and merge order
-  - then execute approved merges serially under the per-repo single-writer merge lock or enqueue in order under GitHub
-  Merge Queue with exact-head pinning and re-verify/rebase when `<default>` advances; auto-draining release-held
-  branches and reporting non-zero held/blocked counts per [coordination reference](references/coordination.md)), resume
-  parked
-  `owner_session_id` whose upstream merged, launch ready non-overlapping `queued` items up to `max_parallel_workers`
+- Batch `ready_to_merge` approvals by authorized executor (default `merge_policy=ask`). Auto-drain release-held
+  branches and report non-zero held/blocked counts per [coordination reference](references/coordination.md), resume
+  parked `owner_session_id` whose upstream merged, and launch ready non-overlapping `queued` items up to
+  `max_parallel_workers`
   (when `auto`, check host CPU/RAM/disk health plus WSL `/tmp` free space and VM memory headroom when applicable before
   launching heavy workers; honor inline updates like `"set max_parallel_workers to auto"` by updating `project_config`
   atomically with matching millisecond UTC `updated_at`/`changed_at` and a `velocity_tuning_history_json`
