@@ -9,7 +9,7 @@ description: >-
   USE FOR: GitHub community health files like LICENSE or CODEOWNERS (use
   repo-ready), Vally eval setup, or implementing features (use go).
 metadata:
-  version: "1.4.18"
+  version: "1.4.19"
 ---
 
 # Project Setup
@@ -34,7 +34,8 @@ Configure Project settings, delivery, models, and standards.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
    - **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`merge_policy`**, **`release_freeze`**, **`release_orchestration`**, & **`post_rebase_checks`**: `merge_policy`
-     defaults to `ask` (`auto` unattended); under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green,
+     defaults to `ask` (`auto` unattended). Group by executor:
+     under `merge_policy=ask`, when multiple `ready_to_merge` PRs are green,
      reviewed/approved, and merge-ready in the same sweep or completion wakeup, batch them into one structured
      `ask_user` merge card per sweep instead of prompting one PR at a time, then execute approved merges serially under
      the per-repo single-writer merge lock (or enqueue in order under GitHub Merge Queue) with exact-head pinning and
@@ -164,14 +165,15 @@ Configure Project settings, delivery, models, and standards.
   read-only or no-edit kickoffs by default)** so the session can confirm tradeoffs via `ask_user` and implement
   directly in the same worktree; reserve read-only / no-edit restrictions strictly for explicit user read-only
   requests; reuse the existing audit session instead of spawning a second similarly named audit session. Pre-check
-  merges with `git merge-tree`. Enforce single-writer serialization by **reusing the existing worker session** for
-  single-branch merges (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
+  merges with `git merge-tree`. Prefer reusing the existing worker session when authorized
+  (in `pr` mode, follow the `--match-head-commit` merge-lock rule without `--delete-branch` in
   [manager sweep](references/manager-sweep.md); in `local-main` send merge lock + base OID to fetch `origin/<default>`,
   integrate and re-run required CI if `<default>` moved - forbid skipping required test, size, or provenance suites;
   honor `post_rebase_checks: "touched-path"` on disjoint rebases; skip if unchanged - push `HEAD:refs/heads/<default>`
   with `--force-with-lease=refs/heads/<default>:<expected_oid>` if `local_push_policy=auto-push` without a duplicate
-  `ask_user` prompt when `merge_policy=auto`, using `relay_user_message` for approval, and fast-forward clean local
-  `<default>`). Use merge session only for 2+ batch merges/unavailable worker; fix localized defects or exclude the
+  `ask_user` prompt when `merge_policy=auto`, then fast-forward clean local `<default>`).
+  `relay_user_message` proves source only.
+  Use merge session only for 2+ batch merges/unavailable worker; fix localized defects or exclude the
   faulty branch. Notify workers on base advances. Route `architect` review only to high-impact changes
   (APIs/schemas/auth/security/>200 lines), capped at 1 revision pass on original findings; skip extra coordinator
   `architect` review for docs-only or small (<50-line) localized fixes when CI+`ready` pass.

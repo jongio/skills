@@ -37,7 +37,7 @@ queue instead of spawning isolated, colliding sessions.
   `QUEUE-ADD:` handoff via `send_session_message` from a child session, or falls
   back cleanly on plain CLI hosts, carrying `post_rebase_checks`, live GitHub PR state reconciliation (including Merge
   Queue `mergeQueueEntry`/`isInMergeQueue` and eviction recovery) for idle
-  PR-mode workers, batched ready-PR merge approval (one structured `ask_user`
+  PR-mode workers, per-executor batched ready-PR merge approval (one structured `ask_user`
   merge card per sweep under default `merge_policy=ask` with serial single-writer
   execution or ordered Merge Queue admission), batched once-per-`(pr, headRefOid)`
   approval-blocker `ask_user` checkpoints (persisted in

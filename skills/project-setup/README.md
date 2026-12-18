@@ -48,7 +48,7 @@ and local multi-session workspaces.
   fix-ownership deduplication across active `project_queue` items, non-empty
   open PRs ignoring 0-file draft placeholders, and assigned open issues before
   queuing `ratchet=true` fixes and re-enqueueing innocent evicted PRs) for idle
-  PR-mode workers, `ready_to_merge` drain (batching multiple merge-ready PRs
+  PR-mode workers, `ready_to_merge` drain per authorized executor (batching multiple merge-ready PRs
   into one structured `ask_user` merge card per sweep under default
   `merge_policy=ask` and executing approved merges serially under the per-repo
   single-writer merge lock or in order under GitHub Merge Queue, plus surfacing
