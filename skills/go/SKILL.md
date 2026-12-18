@@ -35,7 +35,8 @@ a clean worktree with zero local commits (`git status --porcelain` empty and
 fails, continue in the current checkout and note it.
 
 In the main checkout, create a worktree without asking unless the user asked to
-stay. Branch a fresh task from `origin/<default>` (or local `<default>`) under
+stay or the checkout has in-scope uncommitted changes to finish; then continue
+in place. Branch a fresh task from `origin/<default>` (or local `<default>`) under
 the configured worktree root. When continuing an existing feature branch with
 unmerged commits, branch from `HEAD`. Never move or discard existing edits
 without approval.
@@ -119,11 +120,12 @@ only for the decisions listed in Bias to action.
    `--delivery=local-main` (never inferred), run `pr` with publication disabled
    so it still commits on this branch, then send the verified base/head OID to
    the coordinator with `send_session_message` (or return it to the caller).
-   When asked to integrate, fast-forward local `<default>` without touching dirty
-   work. With an `origin` remote, first fetch `origin/<default>`, rerun required
-   checks on the merged tree if it moved, and push with
-   `--force-with-lease=refs/heads/<default>:<expected_oid>` per the configured
-   push policy; local-only repositories skip the fetch and push.
+   When asked to integrate, fetch `origin/<default>` when an `origin` remote
+   exists (local-only repositories use local `<default>`). If `<default>` moved,
+   merge it into this branch and rerun required checks on the combined tree.
+   Then fast-forward local `<default>` without touching dirty work and, with a
+   remote, push with `--force-with-lease=refs/heads/<default>:<expected_oid>`
+   per the configured push policy.
 
 ## Session board and updates
 

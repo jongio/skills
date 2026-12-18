@@ -10,7 +10,7 @@ and local multi-session workspaces.
   hardcoding any stack.
 - Configures `delivery_mode`: **`pr`** (default for team and org work) or
   **`local-main`** (for early-stage personal projects that still enforce
-  isolated worktrees, `ready == READY`, Completion Challenge, and
+  isolated worktrees, `ready` self-checks, required checks, and
   `git merge-tree` while merging directly into the local default branch), plus
   independent **`issue_tracking`** (`off` default or `auto` to deduplicate,
   create, link, and reconcile GitHub issues in each item's `target_repo`).

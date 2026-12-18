@@ -17,8 +17,8 @@ standards without hardcoding any tech stack.
 
 Supports both **`pr`** delivery mode (default for team and organization
 repositories) and explicit **`local-main`** mode (for early-stage personal
-projects that still enforce isolated worktrees, `ready == READY`, Completion
-Challenges, and `git merge-tree` while merging cleanly into the local default
+projects that still enforce isolated worktrees, `ready` self-checks, required
+checks, and `git merge-tree` while merging cleanly into the local default
 branch).
 
 ## Use it

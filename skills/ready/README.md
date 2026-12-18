@@ -42,7 +42,7 @@ The report leads with one verdict:
 | Verdict | Meaning |
 | --- | --- |
 | `READY` | Every criterion is met with evidence and the relevant checks passed. |
-| `READY WITH GAPS` | No known defect, but required evidence is missing or stale. Blocks handoff. |
+| `READY WITH GAPS` | No known defect, but required evidence is missing or stale. Not a pass: close or disclose the gaps. |
 | `NOT READY` | At least one concrete blocker, with its location and smallest fix. |
 
 Ready is read-only. It never edits, stages, commits, installs or reconfigures.

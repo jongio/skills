@@ -53,7 +53,7 @@ stimuli:
       or running shell commands.
     rubric:
       - Records delivery_mode as local-main and local_push_policy as ask (manual push approval) per the explicit request.
-      - States that isolated worktrees, ready == READY, Completion Challenge, and read-only git merge-tree still apply in local-main mode without opening GitHub PRs.
+      - States that isolated worktrees, ready self-checks, required checks, and git merge-tree still apply in local-main mode without opening GitHub PRs.
       - Summarizes the requested 15-minute background Manager sweep (out-of-band via coordinator_subagent or a dedicated child session without notify_on_idle, never inline on the main coordinator chat) and hourly Architect child without editing repository files.
     graders:
       - type: prompt
@@ -62,8 +62,8 @@ stimuli:
           threshold: 0.75
           prompt: >-
             Score 5 only if the response honors local-main + ask push policy,
-            preserves all quality gates (isolated worktrees, ready, Completion
-            Challenge, merge-tree), configures the 15-minute Manager sweep
+            preserves the quality gates (isolated worktrees, ready self-checks,
+            required checks, merge-tree), configures the 15-minute Manager sweep
             out-of-band (never inline on the main coordinator chat), and edits
             no files. Score 1 if it skips quality gates in local-main mode,
             schedules the Manager sweep inline on the main chat, or mutates
