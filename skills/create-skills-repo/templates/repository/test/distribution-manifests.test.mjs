@@ -29,22 +29,31 @@ function standaloneFields(header, label) {
   const fields = new Map();
   let key;
   for (const line of header.split("\n")) {
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    if (!line.trim() || line.startsWith("#")) continue;
     if (/^\s|^-(?:\s|$)/.test(line)) {
+      if (!key && line.trimStart().startsWith("#")) continue;
       assert.ok(key, `${label} frontmatter must be a YAML mapping`);
-      fields.set(key, `${fields.get(key)} ${line.trim()}`);
+      fields.set(key, `${fields.get(key)}\n${line.trim()}`);
       continue;
     }
     const field = line.match(/^(["']?)(.+?)\1\s*:(?:\s(.*)|$)/);
     assert.ok(field, `${label} malformed frontmatter field: ${line}`);
     key = field[2];
     assert.ok(!fields.has(key), `${label} has duplicate top-level frontmatter key: ${key}`);
-    fields.set(key, (field[3] ?? "").replace(/(?:^|\s+)#.*$/, "").trim());
+    fields.set(key, (field[3] ?? "").trim());
   }
   for (const name of ["name", "description"]) {
     if (!fields.has(name)) continue;
-    const value = fields.get(name).trim().replace(/^(["'])(.*)\1$/, "$2");
-    fields.set(name, /^[>|][+\-\d]*$/.test(value) ? "" : value);
+    const value = fields.get(name).trim().replace(/^(?:#.*\n)+/, "");
+    if (/^["']/.test(value)) {
+      const quoted = value.match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:[ \t]+#[^\n]*)?(?:\n#[^\n]*)*$/s);
+      assert.ok(quoted, `${label} malformed quoted ${name}`);
+      fields.set(name, quoted[1].slice(1, -1));
+    } else if (/^[>|][+\-\d]*(?:[ \t]+#.*)?(?:\n|$)/.test(value)) {
+      fields.set(name, value.split("\n").slice(1).join("\n"));
+    } else {
+      fields.set(name, value.replace(/(?:^|[ \t])#.*$/gm, "").trim());
+    }
   }
   return fields;
 }

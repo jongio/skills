@@ -728,6 +728,26 @@ test("generated distribution-manifests test enforces Agent Skills v1 SKILL.md fr
   const baseline = runGeneratedManifestTests();
   assert.equal(baseline.status, 0, baseline.stderr || baseline.stdout);
 
+  for (const [description, error] of [
+    ['"unfinished', /malformed quoted description/],
+    ["'unfinished", /malformed quoted description/],
+    ['"ok" trailing', /malformed quoted description/],
+    ['# comment\n  "unfinished', /malformed quoted description/],
+    ['"   " # comment', /description must not be empty/],
+    [">\n  # Heading"],
+    ["|- # comment\n  # Heading"],
+    ['"Use \\"quotes\\" # here" # inline # comment\n  # next line'],
+    ["'It''s a\n  # heading'"],
+    [`It's a "plain" value # comment`],
+  ]) {
+    await t.test(`offline description: ${JSON.stringify(description)}`, async () => {
+      await writeFile(skillPath, `---\nname: example-skill\ndescription: ${description}\n---\n`);
+      const result = runGeneratedManifestTests();
+      assert.equal(result.status, error ? 1 : 0, result.stderr || result.stdout);
+      if (error) assert.match(result.stdout + result.stderr, error);
+    });
+  }
+
   for (const [label, mutated, pattern] of [
     [
       "duplicate key",
@@ -763,10 +783,9 @@ test("generated distribution-manifests test enforces Agent Skills v1 SKILL.md fr
 
   await writeFile(
     skillPath,
-    original.replace(
-      "metadata:\n",
-      "license: MIT\ncompatibility: Node.js 20+\nallowed-tools:\n- Read\nmetadata:\n",
-    ),
+    original
+      .replace("name: example-skill", 'name: # comment\n  "example-skill"')
+      .replace("metadata:\n", "license: MIT\ncompatibility: Node.js 20+\nallowed-tools:\n- Read\nmetadata:\n"),
   );
   const validSpec = runGeneratedManifestTests();
   assert.equal(validSpec.status, 0, validSpec.stderr || validSpec.stdout);
