@@ -137,12 +137,12 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedSkill, /Check baseline proportionality before committing or publishing: default to code and tests as simple as possible while meeting all requirements/);
   assert.match(normalizedSkill, /whole-diff simplification and design review \(`rubber-duck` or an equivalent read-only reviewer\) to flag uncalled CLI parsers, redundant builders, and repetitive test boilerplate before publishing/);
   assert.match(normalizedSkill, /review-snowball circuit breaker/);
-  assert.match(normalizedSkill, /count completed automated review-fix rounds directly from GitHub PR review and commit history \(automated review submissions followed by pushed fix commits on the PR\) rather than local session memory so the 2-round cap survives restarts, compaction, and recovery turns/);
+  assert.match(normalizedSkill, /GitHub PR review and commit history.*bot finding followed by a pushed fix addressing it.*2 automated review-fix rounds/);
   assert.match(normalizedSkill, /Once a human reviewer has already `APPROVED` the PR, pause further automated bot review-fix loops by default: push a new fix only for a clear, high-severity blocking bug or failing required check, and otherwise escalate via `ask_user` instead of pushing commits that dismiss human approval or restart bot review cycles/);
   assert.match(normalizedSkill, /Before running `git push` for any bot-driven fix commit, verify live human `APPROVED` reviews on GitHub so an approval submitted while edits were in flight is not silently dismissed/);
   assert.match(normalizedMonitoring, /### Review-snowball and diff-size circuit breaker/);
   assert.match(normalizedMonitoring, /Pre-push live approval check:.*Right before running `git push` for any bot-driven fix commit, verify live human `APPROVED` reviews on GitHub.*not silently dismissed/);
-  assert.match(normalizedMonitoring, /humanApproved.*activeHumanApprovals.*dismissedHumanApprovals.*automatedReviewFixRounds.*reviewSnowballCapReached.*pauseBotFixLoopRecommended/);
+  assert.match(normalizedMonitoring, /humanApproved.*activeHumanApprovals.*dismissedHumanApprovals.*pauseBotFixLoopRecommended/);
   assert.match(normalizedMonitoring, /Baseline \(initial or pre-publication\) production or test footprint is disproportionate to comparable sibling code and the user's goal/);
   assert.match(normalizedMonitoring, /Check baseline proportionality in Stage 2 \(Preflight\) before publication/);
   assert.match(normalizedMonitoring, /simplification or deletion candidates \(speculative CLI parsers, redundant formatting or summary builders, and repetitive copy-pasted test fixture boilerplate\)/);
@@ -150,14 +150,13 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /mark the baseline unknown rather than substituting the earliest commit/);
   assert.match(normalizedMonitoring, /from its merge-base with the base branch/);
   assert.match(normalizedMonitoring, /with no untracked files for staged targets/);
-  assert.match(normalizedMonitoring, /Completed automated review-fix rounds on the same PR reach \*\*2 rounds\*\*, counted directly from GitHub PR review and commit history \(automated review submissions followed by pushed fix commits on the PR\) rather than local session memory so the cap survives restarts, compaction, and recovery turns/);
+  assert.match(normalizedMonitoring, /\*\*2 rounds\*\*, counted directly from GitHub PR review and commit history.*pushed fix addressing it/);
   assert.match(normalizedMonitoring, /A human reviewer has already `APPROVED` the PR: pause further automated bot review-fix loops by default\. Only apply and push a fix for a clear, high-severity blocking bug or failing required check; otherwise escalate via `ask_user` instead of pushing new commits that dismiss human approval or restart bot review cycles/);
   assert.match(normalizedMonitoring, /past \*\*2x the initial PR production diff\*\*/);
   assert.match(normalizedMonitoring, /re-run `gut-check` when installed/);
   assert.match(normalizedSkill, /never substitute ad-hoc polling loops \(`Start-Sleep`, `gh pr checks`\) or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedSkill, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any requested or expected reviewer is still pending in `reviewRequests` or lacks a submitted, non-dismissed review on the current full head - even if `reviewDecision` is `APPROVED` \(from a prior commit\)/);
-  assert.match(normalizedSkill, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head, and yield to idle only when explicitly gated on external maintainer workflow approval, a user-confirmed draft hold, or an acknowledged standalone approval-only wait below/i);
-  assert.match(normalizedSkill, /Before yielding to idle on `action_required` upstream workflows, wait for expected Copilot review on the current head and resolve or disposition any resulting Copilot feedback/i);
+  assert.match(normalizedSkill, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head, and yield to idle only when explicitly gated on external maintainer workflow approval, a user-confirmed draft hold, or an acknowledged standalone approval-only wait/i);
   assert.match(normalizedSkill, /After every `FEEDBACK_ACTION_NEEDED` disposition \(including comment-only or thread-resolution rounds\), relaunch `pr-watch-daemon\.mjs watch`/);
   assert.match(normalizedMonitoring, /Rebuild `--expected-reviewers <csv>` from live `reviewRequests` .* plus prior human reviewers on every watch launch and relaunch/);
   assert.match(normalizedMonitoring, /automatically includes live pending human `reviewRequests`/);
@@ -165,13 +164,15 @@ test("review and monitoring reference preserves current-head gates and feedback 
   assert.match(normalizedMonitoring, /Send a visible progress update and a timestamped PR status table in `assistant\.message\.content`/);
   assert.match(normalizedMonitoring, /Never stop monitoring, call `task_complete`, or pause with "awaiting merge approval" while any expected reviewer is still pending in `reviewRequests` or lacks a current-head review - even if `reviewDecision` is `APPROVED`/);
   assert.match(normalizedMonitoring, /never stop monitoring, send a pre-merge handoff, go idle, or call `task_complete` while any required CI check on the current head is still `IN_PROGRESS`, `QUEUED`, or `PENDING`.*keep `pr-watch-daemon\.mjs watch` running until both CI checks and expected reviews finish on the current head.*external maintainer workflow approval, a user-confirmed draft hold, or an acknowledged standalone approval-only wait/i);
-  assert.match(normalizedMonitoring, /Before yielding to idle on `action_required` upstream workflows, wait for expected Copilot review on the current head and resolve or disposition any resulting Copilot feedback/i);
-  assert.match(normalizedSkill, /When running standalone \(not coordinator-managed\) and a non-draft PR reaches CI green \(or `action_required` with completed clean Copilot review\), expected bot\/Copilot review complete on the current head, and zero unresolved threads or undispositioned feedback while blocked ONLY on pending human reviewer approval \(`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`\) or an external maintainer workflow gate \(`action_required`\), surface one concise `ask_user` checkpoint per `headRefOid` naming the PR, short head SHA, CI\/Copilot status, and exact pending human reviewer\(s\) or maintainer gate/);
-  assert.match(normalizedSkill, /pause visible polling updates and yield on that same `headRefOid` as an explicit exception to the pending-review continuous-wait and 60s update rules above, without claiming completion or relaxing any merge gate; resume `pr-watch-daemon\.mjs watch` immediately if the user asks to recheck, or when approval arrives, new feedback\/CI failure appears, or a new `headRefOid` is pushed/);
-  assert.match(normalizedSkill, /When coordinator-managed and reaching that same approval-only blocker state, send one concise once-per-`headRefOid` approval-blocker notice to the coordinator via `send_session_message` \(`purpose: "needs_input"`\).*even when `manager_sweep=off`/);
-  assert.match(normalizedMonitoring, /When running standalone \(not coordinator-managed\) and a non-draft PR reaches CI green \(or `action_required` with completed clean Copilot review\), expected bot\/Copilot review complete on the current head, and zero unresolved threads or undispositioned feedback while blocked ONLY on pending human reviewer approval \(`reviewDecision: REVIEW_REQUIRED` or pending human `reviewRequests`\) or an external maintainer workflow gate \(`action_required`\), surface one concise `ask_user` checkpoint per `headRefOid` naming the PR, short head SHA, CI\/Copilot status, and exact pending human reviewer\(s\) or maintainer gate/);
-  assert.match(normalizedMonitoring, /pause visible 60s polling updates and yield on that same `headRefOid` as an explicit exception to the pending-review continuous-wait and visible-update cadence above \(without claiming completion or relaxing any merge gate\), resuming `pr-watch-daemon\.mjs watch` when the user asks to recheck or when approval arrives, new feedback\/CI failure appears, or a new `headRefOid` is pushed/);
-  assert.match(normalizedMonitoring, /When coordinator-managed and reaching that same approval-only blocker state, send one concise once-per-`headRefOid` approval-blocker notice to the coordinator via `send_session_message` \(`purpose: "needs_input"`\).*even when `manager_sweep=off`/);
+  assert.match(normalizedSkill, /review-and-monitoring\.md#approval-only-checkpoint\) once per `headRefOid`.*`ask_user`.*`send_session_message`.*"needs_input"/);
+  const checkpoint = normalizedMonitoring.split("### Approval-only checkpoint")[1]?.split("###")[0];
+  assert.match(checkpoint, /non-draft PR.*bot reviews.*complete on the current head.*zero unresolved threads or undispositioned findings/);
+  assert.match(checkpoint, /Green CI.*REVIEW_REQUIRED.*human `reviewRequests`/);
+  assert.match(checkpoint, /`action_required`.*wait for .*`ACTION_REQUIRED` after expected Copilot review and feedback are clear/);
+  assert.match(checkpoint, /PR, short head SHA, CI\/Copilot status.*reviewers or maintainer gate once per `headRefOid`/);
+  assert.match(checkpoint, /Standalone.*`ask_user`.*acknowledged silent wait.*without claiming completion or relaxing any merge gate/);
+  assert.match(checkpoint, /Resume `pr-watch-daemon\.mjs watch`.*recheck request, approval, new feedback, CI failure, or a new head/);
+  assert.match(checkpoint, /Coordinator-managed.*`send_session_message`.*"needs_input".*`manager_sweep=off`/);
   assert.match(normalizedMonitoring, /Always use `pr-watch-daemon\.mjs watch --expected-reviewers <csv>` rather than ad-hoc `Start-Sleep` or `gh pr checks` polling loops or unpaginated `reviewThreads\(last: N\)` queries/);
   assert.match(normalizedMonitoring, /Pass an explicit architecture\/ownership lens: canonical state and reader consistency, layer boundaries, owner metadata\/provenance versus hardcoded bare-name lists, workspace safety\/domain primitive reuse/);
 });
@@ -191,7 +192,6 @@ test("publish stage enforces a fail-closed confidentiality check before public p
   assert.match(normalizedSkill, /gh-post\.mjs/);
   assert.match(normalizedSkill, /never inline PowerShell double-quoted `--body "\.\.\."` or `--comment "\.\.\."`/);
   assert.match(normalizedSkill, /\[PR and issue descriptions\]\(references\/pr-and-issue-descriptions\.md\)/);
-  assert.match(normalizedSkill, /--verify-sections pr/);
   const descriptions = await readFile(
     new URL("../references/pr-and-issue-descriptions.md", import.meta.url),
     "utf8",

@@ -445,7 +445,7 @@ test("declined and resolved Copilot threads plus settled prose dispositions clea
   assert.equal(settled.events[0].type, "PR_READY_TO_MERGE");
 });
 
-test("computeReviewLoopGuards tracks human approvals, dismissals, automated review-fix rounds, and pause recommendation", () => {
+test("computeReviewLoopGuards tracks human approvals, dismissals, and pause recommendation", () => {
   const botThread = {
     threadId: "PRRT_bot_1",
     comments: [{ commentId: 1, author: "copilot-pull-request-reviewer", body: "Consider renaming." }],
@@ -453,12 +453,6 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
   const humanThread = {
     threadId: "PRRT_human_1",
     comments: [{ commentId: 2, author: "alice", body: "Please clarify this invariant." }],
-  };
-  const botBodyFinding = {
-    reviewId: 201,
-    author: "copilot-pull-request-reviewer",
-    state: "COMMENTED",
-    unsettledConcerns: ["Minor style nit"],
   };
   const blockingBotFinding = {
     reviewId: 202,
@@ -469,7 +463,6 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
 
   // Active human approval + dismissed human approval + non-blocking bot thread => pause recommended
   const approvedGuards = computeReviewLoopGuards({
-    headOid: "head-2",
     reviews: [
       review(100, "", { author: { __typename: "User", login: "alice" }, state: "DISMISSED", commit: { oid: "head-1" } }),
       review(101, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-2" } }),
@@ -482,13 +475,10 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
   assert.equal(approvedGuards.humanApproved, true);
   assert.deepEqual(approvedGuards.activeHumanApprovals, ["alice"]);
   assert.equal(approvedGuards.dismissedHumanApprovals, 1);
-  assert.equal(approvedGuards.automatedReviewFixRounds, 0);
-  assert.equal(approvedGuards.reviewSnowballCapReached, false);
   assert.equal(approvedGuards.pauseBotFixLoopRecommended, true);
 
   // Human reply on a bot-created thread keeps pauseBotFixLoopRecommended false
   const withHumanReplyOnBotThread = computeReviewLoopGuards({
-    headOid: "head-2",
     reviews: [
       review(101, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-2" } }),
     ],
@@ -508,7 +498,6 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
 
   // Active human CHANGES_REQUESTED overrides prior approval for that reviewer and blocks pausing even when reviewDecision is null
   const withHumanChangesRequested = computeReviewLoopGuards({
-    headOid: "head-2",
     reviews: [
       review(101, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-2" } }),
       review(103, "", { author: { __typename: "User", login: "bob" }, state: "APPROVED", commit: { oid: "head-1" } }),
@@ -523,7 +512,6 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
 
   // Human thread or blocking CHANGES_REQUESTED prevents pausing bot fix loop
   const withHumanThread = computeReviewLoopGuards({
-    headOid: "head-2",
     reviews: [review(101, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-2" } })],
     unresolvedThreads: [botThread, humanThread],
     bodyFindings: [],
@@ -532,48 +520,24 @@ test("computeReviewLoopGuards tracks human approvals, dismissals, automated revi
   assert.equal(withHumanThread.pauseBotFixLoopRecommended, false);
 
   const withBlockingBot = computeReviewLoopGuards({
-    headOid: "head-2",
     reviews: [review(101, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-2" } })],
     unresolvedThreads: [],
     bodyFindings: [blockingBotFinding],
   });
   assert.equal(withBlockingBot.pauseBotFixLoopRecommended, false);
 
-  // Snowball cap counts distinct prior commit OIDs reviewed by bots (excluding errored Copilot reviews and current head)
-  const capGuards = computeReviewLoopGuards({
-    headOid: "head-3",
-    reviews: [
-      review(100, "Round 1 bot comment", { commit: { oid: "head-1" } }),
-      review(101, "Second bot on same commit head-1", { author: { __typename: "Bot", login: "coderabbitai" }, commit: { oid: "head-1" } }),
-      review(102, "Copilot encountered an error and was unable to review this pull request.", { commit: { oid: "head-err" } }),
-      review(103, "Round 2 bot comment", { commit: { oid: "head-2" } }),
-      review(104, "Current head bot comment", { commit: { oid: "head-3" } }),
-    ],
-    unresolvedThreads: [],
-    bodyFindings: [botBodyFinding],
-  });
-  assert.equal(capGuards.humanApproved, false);
-  assert.equal(capGuards.automatedReviewFixRounds, 2);
-  assert.equal(capGuards.reviewSnowballCapReached, true);
-  assert.equal(capGuards.pauseBotFixLoopRecommended, true);
-
-  // No feedback => pauseBotFixLoopRecommended stays false even when guards are active
   const cleanGuards = computeReviewLoopGuards({
-    headOid: "head-3",
     reviews: [
-      review(100, "Round 1", { commit: { oid: "head-1" } }),
-      review(101, "Round 2", { commit: { oid: "head-2" } }),
       review(102, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-3" } }),
     ],
     unresolvedThreads: [],
     bodyFindings: [],
   });
   assert.equal(cleanGuards.humanApproved, true);
-  assert.equal(cleanGuards.reviewSnowballCapReached, true);
   assert.equal(cleanGuards.pauseBotFixLoopRecommended, false);
 });
 
-test("FEEDBACK_ACTION_NEEDED surfaces review-loop guard fields and tailors remediation for human approvals and snowball cap", async () => {
+test("FEEDBACK_ACTION_NEEDED protects human approvals without pausing on clean prior bot reviews", async () => {
   const runTick = ({ reviews, threads }) =>
     evaluatePrPollTick(
       parsePrWatchArgs(["once", "--repo", "example-org/sample-repo", "--pr", "19", "--head", "head-3", "--since-comment-id", "10"]),
@@ -622,7 +586,6 @@ test("FEEDBACK_ACTION_NEEDED surfaces review-loop guard fields and tailors remed
     },
   };
 
-  // Case 1: Human approval active + dismissed approval + non-blocking bot thread
   const approvedTick = await runTick({
     reviews: [
       review(100, "", { author: { __typename: "User", login: "alice" }, state: "DISMISSED", commit: { oid: "head-1" } }),
@@ -636,8 +599,6 @@ test("FEEDBACK_ACTION_NEEDED surfaces review-loop guard fields and tailors remed
   assert.equal(approvedEvent.humanApproved, true);
   assert.deepEqual(approvedEvent.activeHumanApprovals, ["alice"]);
   assert.equal(approvedEvent.dismissedHumanApprovals, 1);
-  assert.equal(approvedEvent.automatedReviewFixRounds, 0);
-  assert.equal(approvedEvent.reviewSnowballCapReached, false);
   assert.equal(approvedEvent.pauseBotFixLoopRecommended, true);
   assert.equal(approvedTick.status.humanApproved, true);
   assert.equal(approvedTick.status.pauseBotFixLoopRecommended, true);
@@ -646,8 +607,7 @@ test("FEEDBACK_ACTION_NEEDED surfaces review-loop guard fields and tailors remed
   assert.match(approvedEvent.remediation, /Disposition non-blocking automated feedback without pushing/i);
   assert.match(approvedEvent.remediation, /ask_user/);
 
-  // Case 2: Snowball cap reached (>= 2 rounds) without human approval
-  const capTick = await runTick({
+  const firstFinding = await runTick({
     reviews: [
       review(100, "", { commit: { oid: "head-1" } }),
       review(101, "", { commit: { oid: "head-2" } }),
@@ -655,37 +615,16 @@ test("FEEDBACK_ACTION_NEEDED surfaces review-loop guard fields and tailors remed
     ],
     threads: [botThread],
   });
-  const capEvent = capTick.events[0];
-  assert.equal(capEvent.type, "FEEDBACK_ACTION_NEEDED");
-  assert.equal(capEvent.humanApproved, false);
-  assert.equal(capEvent.automatedReviewFixRounds, 2);
-  assert.equal(capEvent.reviewSnowballCapReached, true);
-  assert.equal(capEvent.pauseBotFixLoopRecommended, true);
-  assert.equal(capTick.status.automatedReviewFixRounds, 2);
-  assert.equal(capTick.status.reviewSnowballCapReached, true);
-  assert.match(capEvent.remediation, /Automated review-fix cap reached \(2 rounds\)/);
-  assert.match(capEvent.remediation, /gut-check/);
-  assert.match(capEvent.remediation, /ask_user/);
+  const event = firstFinding.events[0];
+  assert.equal(event.type, "FEEDBACK_ACTION_NEEDED");
+  for (const payload of [event, firstFinding.status]) {
+    assert.equal(payload.pauseBotFixLoopRecommended, false);
+    assert.ok(!Object.hasOwn(payload, "automatedReviewFixRounds"));
+    assert.ok(!Object.hasOwn(payload, "reviewSnowballCapReached"));
+  }
+  assert.match(event.remediation, /^Address or disposition the reported feedback/);
 
-  // Case 3: Neither human approval nor snowball cap => default remediation
-  const normalTick = await runTick({
-    reviews: [
-      review(100, "", { commit: { oid: "head-2" } }),
-      review(101, "", { commit: { oid: "head-3" } }),
-    ],
-    threads: [botThread],
-  });
-  const normalEvent = normalTick.events[0];
-  assert.equal(normalEvent.type, "FEEDBACK_ACTION_NEEDED");
-  assert.equal(normalEvent.humanApproved, false);
-  assert.equal(normalEvent.automatedReviewFixRounds, 1);
-  assert.equal(normalEvent.reviewSnowballCapReached, false);
-  assert.equal(normalEvent.pauseBotFixLoopRecommended, false);
-  assert.match(normalEvent.remediation, /^Address or disposition the reported feedback/);
-
-  // Case 4: Clean approved PR emits PR_READY_TO_MERGE with status containing human-approval guards
   const readyTick = await runTick({
-    reviewDecision: "APPROVED",
     reviews: [
       review(100, "", { author: { __typename: "User", login: "alice" }, state: "APPROVED", commit: { oid: "head-3" } }),
       review(101, "", { commit: { oid: "head-3" } }),

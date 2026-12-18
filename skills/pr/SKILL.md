@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "1.4.8"
+  version: "2.0.0"
 ---
 
 # PR Workflow
@@ -86,8 +86,7 @@ support never blocks delivery.
    `## Verification`, optional `## Reviewer Notes`, `## Related Issues`) from
    [PR and issue descriptions](references/pr-and-issue-descriptions.md). Push
    the intended branch and create or update the PR with concise scope and exact
-   validation results (optionally passing `--verify-sections pr` to
-   `gh-post.mjs` for default-structure PRs). Prefer native GitHub tools
+   validation results. Prefer native GitHub tools
    when available; for CLI writes use `node <skill-dir>/scripts/gh-post.mjs`
    with UTF-8 `--body-file` or a single-quoted `@'...'@` here-string piped with
    UTF-8 encoding to `--body-stdin` (or validate via `gh-post.mjs validate`
@@ -135,34 +134,12 @@ support never blocks delivery.
    keep `pr-watch-daemon.mjs watch` running until both CI checks and expected
    reviews finish on the current head, and yield to idle only when explicitly
    gated on external maintainer workflow approval, a user-confirmed draft hold,
-   or an acknowledged standalone approval-only wait below. Before yielding to
-   idle on `action_required` upstream workflows, wait for expected Copilot
-   review on the current head and resolve or disposition any resulting Copilot
-   feedback (until `pr-watch-daemon.mjs watch` emits `ACTION_REQUIRED` with
-   completed clean Copilot review). When running standalone (not
-   coordinator-managed) and a non-draft PR reaches CI green (or
-   `action_required` with completed clean Copilot review), expected bot/Copilot
-   review complete on the current head, and zero unresolved threads or
-   undispositioned feedback while blocked ONLY on pending human reviewer
-   approval (`reviewDecision: REVIEW_REQUIRED` or pending human
-   `reviewRequests`) or an external maintainer workflow gate
-   (`action_required`), surface one concise `ask_user` checkpoint per
-   `headRefOid` naming the PR, short head SHA, CI/Copilot status, and exact
-   pending human reviewer(s) or maintainer gate (with choices such as `Keep
-   waiting silently on this head until approved or changed`, `Re-request / ping
-   reviewer(s)`, or `Handle manually`) instead of silently idling or looping.
-   Once the user acknowledges `Keep waiting silently on this head until approved
-   or changed`, pause visible polling updates and yield on that same
-   `headRefOid` as an explicit exception to the pending-review continuous-wait
-   and 60s update rules above, without claiming completion or relaxing any merge
-   gate; resume `pr-watch-daemon.mjs watch` immediately if the user asks to
-   recheck, or when approval arrives, new feedback/CI failure appears, or a new
-   `headRefOid` is pushed. When coordinator-managed and reaching that same
-   approval-only blocker state, send one concise once-per-`headRefOid`
-   approval-blocker notice to the coordinator via `send_session_message`
-   (`purpose: "needs_input"`) naming the PR, short head SHA, CI/Copilot status,
-   and exact pending reviewer(s) or maintainer gate so the coordinator can
-   surface its batched card even when `manager_sweep=off`.
+   or an acknowledged standalone approval-only wait. For a non-draft PR blocked
+   only on human or external workflow approval after current-head bot review
+   and feedback are clear, follow the
+   [approval-only checkpoint](references/review-and-monitoring.md#approval-only-checkpoint)
+   once per `headRefOid`: use `ask_user` standalone or notify the coordinator
+   via `send_session_message` (`purpose: "needs_input"`).
    After every `FEEDBACK_ACTION_NEEDED`
    disposition (including comment-only or thread-resolution rounds), relaunch
    `pr-watch-daemon.mjs watch` until all checks pass and every requested
@@ -178,11 +155,11 @@ support never blocks delivery.
    warning citing its review ID. Enforce the review-snowball circuit breaker in
    [review and monitoring rules](references/review-and-monitoring.md): count
    completed automated review-fix rounds directly from GitHub PR review and
-   commit history (automated review submissions followed by pushed fix commits
-   on the PR) rather than local session memory so the 2-round cap survives
-   restarts, compaction, and recovery turns. Stop stacking compensating code
-   after 2 automated review-fix rounds or sharp production-diff growth, re-run
-   `gut-check` when installed (or a manual proportionality check) on the
+   commit history. A round requires a bot finding followed by a pushed fix
+   addressing it. Clean reviews and unrelated commits do not count. Stop
+   stacking compensating code after 2 automated review-fix rounds or sharp
+   production-diff growth, re-run `gut-check` when installed (or a manual
+   proportionality check) on the
    cumulative PR diff, and ask the user whether to simplify, narrow
    preconditions, or split the PR. Once a human reviewer has already `APPROVED`
    the PR, pause further automated bot review-fix loops by default: push a new

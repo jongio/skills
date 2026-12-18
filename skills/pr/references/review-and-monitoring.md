@@ -91,34 +91,35 @@ still `IN_PROGRESS`, `QUEUED`, or `PENDING`: keep `pr-watch-daemon.mjs watch`
 running until both CI checks and expected reviews finish on the current head,
 and yield to idle only when explicitly gated on external maintainer workflow
 approval, a user-confirmed draft hold, or an acknowledged standalone
-approval-only wait below. Before yielding to idle on
-`action_required` upstream workflows, wait for expected Copilot review on the
-current head and resolve or disposition any resulting Copilot feedback (until
-`pr-watch-daemon.mjs watch` emits `ACTION_REQUIRED` with completed clean
-Copilot review). When running standalone (not coordinator-managed) and a
-non-draft PR reaches CI green (or `action_required` with completed clean
-Copilot review), expected bot/Copilot review complete on the current head, and
-zero unresolved threads or undispositioned feedback while blocked ONLY on
-pending human reviewer approval (`reviewDecision: REVIEW_REQUIRED` or pending
-human `reviewRequests`) or an external maintainer workflow gate
-(`action_required`), surface one concise `ask_user` checkpoint per `headRefOid`
-naming the PR, short head SHA, CI/Copilot status, and exact pending human
-reviewer(s) or maintainer gate (offering `Keep waiting silently on this head
-until approved or changed`, `Re-request / ping reviewer(s)`, or `Handle
-manually`) instead of silently idling or looping. Once the user acknowledges
-`Keep waiting silently on this head until approved or changed`, pause visible
-60s polling updates and yield on that same `headRefOid` as an explicit exception
-to the pending-review continuous-wait and visible-update cadence above (without
-claiming completion or relaxing any merge gate), resuming
-`pr-watch-daemon.mjs watch` when the user asks to recheck or when approval
-arrives, new feedback/CI failure appears, or a new `headRefOid` is pushed. When
-coordinator-managed and reaching that same approval-only blocker state, send one
-concise once-per-`headRefOid` approval-blocker notice to the coordinator via
-`send_session_message` (`purpose: "needs_input"`) naming the PR, short head SHA,
-CI/Copilot status, and exact pending reviewer(s) or maintainer gate so the
-coordinator can surface its batched card even when `manager_sweep=off`. For multi-PR watches,
-retain the cursor per PR. Do not use a recurring prompt schedule or tight
-polling.
+approval-only wait below. For multi-PR watches, retain the cursor per PR.
+Do not use a recurring prompt schedule or tight polling.
+
+### Approval-only checkpoint
+
+For a non-draft PR, first verify that expected bot reviews (including Copilot)
+are complete on the current head and there are zero unresolved threads or
+undispositioned findings. Only these blockers qualify:
+
+- Green CI with pending human approval (`reviewDecision: REVIEW_REQUIRED` or
+  pending human `reviewRequests`).
+- An external maintainer workflow gate (`action_required`). Before yielding,
+  wait for `pr-watch-daemon.mjs watch` to emit `ACTION_REQUIRED` after expected
+  Copilot review and feedback are clear.
+
+Report the PR, short head SHA, CI/Copilot status, and exact pending reviewers
+or maintainer gate once per `headRefOid`:
+
+- **Standalone:** Use `ask_user` with `Keep waiting silently on this head until
+  approved or changed`, `Re-request / ping reviewer(s)`, or `Handle manually`.
+  Only an acknowledged silent wait lets you pause polling and 60s updates for
+  that head without claiming completion or relaxing any merge gate. Resume
+  `pr-watch-daemon.mjs watch` on a recheck request, approval, new feedback,
+  CI failure, or a new head.
+- **Coordinator-managed:** Send the coordinator a `send_session_message`
+  (`purpose: "needs_input"`) even when `manager_sweep=off` so it can batch
+  approval requests.
+
+### Progress updates
 
 During long work, report stage, elapsed time, last result, and next event at
 least every 60 seconds. Send a visible progress update and a timestamped PR
@@ -192,9 +193,8 @@ when any trigger fires:
   proportional requirements, uncalled CLI flag parsers, redundant builders, or
   repetitive copy-pasted test fixtures that dwarf concise equivalent coverage).
 - Completed automated review-fix rounds on the same PR reach **2 rounds**,
-  counted directly from GitHub PR review and commit history (automated review
-  submissions followed by pushed fix commits on the PR) rather than local
-  session memory so the cap survives restarts, compaction, and recovery turns,
+  counted directly from GitHub PR review and commit history (a bot finding
+  followed by a pushed fix addressing it, even across session restarts),
   or new findings keep targeting defensive code added by earlier review fixes.
 - A human reviewer has already `APPROVED` the PR: pause further automated bot
   review-fix loops by default. Only apply and push a fix for a clear,
@@ -209,7 +209,6 @@ when any trigger fires:
   unless the commit fixes a clear, high-severity blocking bug or failing
   required check. Also honor the watcher's `FEEDBACK_ACTION_NEEDED` guard
   fields (`humanApproved`, `activeHumanApprovals`, `dismissedHumanApprovals`,
-  `automatedReviewFixRounds`, `reviewSnowballCapReached`,
   `pauseBotFixLoopRecommended`).
 - Cumulative production diff grows past **2x the initial PR production diff**
   (when the baseline is known), or exceeds roughly 500 net production lines on

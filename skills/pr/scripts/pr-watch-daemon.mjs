@@ -31,7 +31,6 @@ export function isAutomatedReviewerLogin(authorOrLogin, botLogins = null) {
 
 export function computeReviewLoopGuards({
   reviews = [],
-  headOid = "",
   reviewDecision = null,
   unresolvedThreads = [],
   bodyFindings = [],
@@ -54,20 +53,9 @@ export function computeReviewLoopGuards({
 
   let dismissedHumanApprovals = 0;
   const latestHumanDecisionByLogin = new Map();
-  const reviewedPriorCommitOids = new Set();
 
   for (const r of reviews || []) {
-    if (!r) continue;
-    const isBot = isAutomatedReviewerLogin(r.author, knownBots);
-    if (isBot) {
-      if (r.state !== "PENDING" && r.submittedAt && !isErroredCopilotReview(r)) {
-        const commitOid = typeof r.commit?.oid === "string" ? r.commit.oid.trim() : "";
-        if (commitOid && headOid && commitOid !== headOid) {
-          reviewedPriorCommitOids.add(commitOid);
-        }
-      }
-      continue;
-    }
+    if (!r || isAutomatedReviewerLogin(r.author, knownBots)) continue;
     const login = typeof r.author?.login === "string" ? r.author.login.trim() : "";
     if (!login) continue;
     if (r.state === "DISMISSED") {
@@ -84,8 +72,6 @@ export function computeReviewLoopGuards({
     .filter((entry) => entry.state === "APPROVED")
     .map((entry) => entry.login);
   const humanApproved = activeHumanApprovals.length > 0;
-  const automatedReviewFixRounds = reviewedPriorCommitOids.size;
-  const reviewSnowballCapReached = automatedReviewFixRounds >= 2;
 
   const hasFeedback = (unresolvedThreads || []).length > 0 || (bodyFindings || []).length > 0;
   const hasActiveHumanChangesRequested = [...latestHumanDecisionByLogin.values()].some(
@@ -101,16 +87,11 @@ export function computeReviewLoopGuards({
     (bodyFindings || []).some(
       (f) => !isAutomatedReviewerLogin(f?.author, knownBots) || f?.state === "CHANGES_REQUESTED"
     );
-  const pauseBotFixLoopRecommended =
-    (humanApproved || reviewSnowballCapReached) && hasFeedback && !hasHumanOrBlockingFeedback;
-
   return {
     humanApproved,
     activeHumanApprovals,
     dismissedHumanApprovals,
-    automatedReviewFixRounds,
-    reviewSnowballCapReached,
-    pauseBotFixLoopRecommended,
+    pauseBotFixLoopRecommended: humanApproved && hasFeedback && !hasHumanOrBlockingFeedback,
   };
 }
 
@@ -2537,7 +2518,6 @@ async function evaluatePrPollTickInner(args, execFn, state) {
   }
   const reviewLoopGuards = computeReviewLoopGuards({
     reviews: pr.reviews?.nodes || [],
-    headOid,
     reviewDecision: pr.reviewDecision,
     unresolvedThreads,
     bodyFindings,
@@ -2580,22 +2560,11 @@ async function evaluatePrPollTickInner(args, execFn, state) {
           : "";
     let remediation =
       `Address or disposition the reported feedback, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`;
-    if (reviewLoopGuards.humanApproved || reviewLoopGuards.reviewSnowballCapReached) {
-      const guardReasons = [];
-      if (reviewLoopGuards.humanApproved) {
-        guardReasons.push(
-          `Human approval is active (${reviewLoopGuards.activeHumanApprovals.join(", ")}); stop pushing non-blocking bot fixes to avoid dismissing human approvals.`
-        );
-      }
-      if (reviewLoopGuards.reviewSnowballCapReached) {
-        guardReasons.push(
-          `Automated review-fix cap reached (${reviewLoopGuards.automatedReviewFixRounds} rounds); stop stacking bot-driven fix commits and run gut-check on the cumulative PR diff.`
-        );
-      }
+    if (reviewLoopGuards.humanApproved) {
       const actionInstruction = reviewLoopGuards.pauseBotFixLoopRecommended
         ? `Inspect for any clear, high-severity blocking bug; otherwise disposition non-blocking automated feedback without pushing or escalate via ask_user before pushing another commit, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`
         : `Address only blocking or human feedback (verify live human approvals before pushing), disposition non-blocking bot feedback without pushing or escalate via ask_user, then relaunch pr-watch-daemon.mjs watch${expectedFlagHint} to verify checks and current-head reviews.${pendingNote}`;
-      remediation = `${guardReasons.join(" ")} ${actionInstruction}`;
+      remediation = `Human approval is active (${reviewLoopGuards.activeHumanApprovals.join(", ")}); stop pushing non-blocking bot fixes to avoid dismissing human approvals. ${actionInstruction}`;
     }
     return {
       events: [
