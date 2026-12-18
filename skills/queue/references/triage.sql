@@ -49,8 +49,23 @@ WHERE issue_id = :issue AND request_token = :token AND issue_repo = :repo
       AND (
         (action IN ('go','investigate') AND queue_id IS NOT NULL
           AND json_extract(repo.value, '$.dispatch') = 'on'
-          AND (origin = 'user' OR (origin = 'policy' AND decision = 'go'
-               AND action = 'go' AND json_extract(repo.value, '$.mode') = 'auto-go')))
+          AND (origin = 'user' OR (
+            origin = 'policy' AND decision = 'go' AND action = 'go'
+            AND json_extract(repo.value, '$.mode') = 'auto-go'
+            AND json_type(effect_scope, '$.evidenceComplete') = 'true'
+            AND json_type(effect_scope, '$.straightforward') = 'true'
+            AND json_type(effect_scope, '$.existingWork') = 'false'
+            AND 1 = (
+              SELECT json_type(route.value, '$.preapproved') = 'true'
+                     AND json_extract(route.value, '$.targetRepo') = json_extract(effect_scope, '$.targetRepo')
+              FROM json_each(repo.value, '$.routes') AS route
+              WHERE json_extract(route.value, '$.area') = json_extract(effect_scope, '$.area')
+                 OR json_extract(route.value, '$.label') IN (
+                   SELECT value FROM json_each(effect_scope, '$.labels')
+                 )
+              ORDER BY route.key LIMIT 1
+            )
+          )))
         OR (action = 'assign' AND origin = 'user'
           AND json_extract(repo.value, '$.assignment') = 'on')
       )

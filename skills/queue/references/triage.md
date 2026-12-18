@@ -19,7 +19,9 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
    Go needs complete evidence and no existing work. Auto-go skips Ask only for straightforward, bounded work with
    complete evidence, dispatch on and a matching pre-approved route. Otherwise Ask. Never auto-assign.
 3. **Record and claim.** Save the issue/token, decision and action (`none` for Defer/notice/manual handoff) with `decide`.
-   Store `user` or `policy` origin and JSON `effect_scope` with the confirmed target, assignee or instructions as applicable.
+   Store `user` or `policy` origin and JSON `effect_scope` with the confirmed `targetRepo`, assignee or instructions.
+   For auto-go, also save verified `area` (if known), `labels`, and booleans `evidenceComplete`, `straightforward`,
+   and `existingWork`. Recheck those facts before claiming. SQL requires the first matching route's pre-approval.
    Mark `manual_only` on reservation. Before `claim`, recheck policy, evidence, saved scope and authority; pass the exact
    reviewed policy text. On heavy slot release, resume eligible `decided` records using that same preflight; never resume
    `claimed` records this way. Only claim when a needed heavy slot is free. A one-row claim permits one attempt.

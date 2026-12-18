@@ -12,7 +12,12 @@ const repo = "example-org/sample-repo";
 const issue = "I_sample";
 const token = "first-request";
 const policyFor = (settings) => JSON.stringify({ enabled: true, repos: { [repo]: settings } });
-const permissive = policyFor({ mode: "auto-go", dispatch: "on", assignment: "on" });
+const route = { label: "area: docs", targetRepo: repo, preapproved: true };
+const settings = { mode: "auto-go", dispatch: "on", assignment: "on", routes: [route] };
+const permissive = policyFor(settings);
+const eligible = {
+  targetRepo: repo, labels: ["area: docs"], evidenceComplete: true, straightforward: true, existingWork: false,
+};
 
 function open(t, path = ":memory:") {
   const db = new DatabaseSync(path);
@@ -142,7 +147,7 @@ test("Ask, notify-only, exclusion and disabled Triage block policy-driven Go", (
   const store = open(t);
   store.init();
   assert.equal(store.reserve(), 1);
-  assert.equal(store.decide("go", "go", { origin: "policy" }), 1);
+  assert.equal(store.decide("go", "go", { origin: "policy", effect_scope: JSON.stringify(eligible) }), 1);
   for (const policy of [
     policyFor({ mode: "ask", dispatch: "on" }),
     policyFor({ mode: "notify-only", dispatch: "on" }),
@@ -154,4 +159,28 @@ test("Ask, notify-only, exclusion and disabled Triage block policy-driven Go", (
   }
   store.setPolicy(permissive);
   assert.equal(store.claim(), 1);
+});
+
+test("auto-go requires complete evidence and the first matching route to be pre-approved", (t) => {
+  const cases = [
+    { scope: { labels: ["other-area"] } },
+    { routes: [{ ...route, preapproved: false }, route] },
+    { scope: { targetRepo: "example-org/other-repo" } },
+    { scope: { evidenceComplete: false } },
+    { scope: { straightforward: false } },
+    { scope: { existingWork: true } },
+    { scope: { existingWork: undefined } },
+    { scope: { labels: [], area: "docs" }, routes: [{ area: "docs", targetRepo: repo, preapproved: true }], allow: 1 },
+    { allow: 1 },
+  ];
+  for (const { scope, routes = settings.routes, allow = 0 } of cases) {
+    const store = open(t);
+    const policy = policyFor({ ...settings, routes });
+    store.init(policy);
+    assert.equal(store.reserve(), 1);
+    assert.equal(store.decide("go", "go", {
+      origin: "policy", effect_scope: JSON.stringify({ ...eligible, ...scope }),
+    }), 1);
+    assert.equal(store.claim({ policy }), allow, JSON.stringify({ scope, routes }));
+  }
 });
