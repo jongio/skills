@@ -123,6 +123,16 @@ test("workflow enforces overlap detection, ratchet tagging, Project handoff, and
   }
 });
 
+test("a relayed go cannot release a deferred batch or expand a one-item exception", () => {
+  const intake = body.split("2. **Check overlap")[0].replace(/\s+/g, " ");
+  assert.match(intake, /explicit deferrals and manual-only scope in `project_queue.description`/);
+  assert.match(intake, /before intake dispatch, retry, resume, dependency promotion and scheduled launches/);
+  const rules = coordination.replace(/\s+/g, " ");
+  assert.match(rules, /generic `go` or broader sender guidance cannot lift a hold/);
+  assert.match(rules, /`Q-01` alone leaves `Q-02` held/);
+  assert.match(rules, /unrelated `Q-03` remains eligible/);
+});
+
 test("evals cover overlap holding, ratchet tagging, child-session handoff, cross-repo routing, and release-hold/audit lifecycle", () => {
   for (const name of [
     "queue-overlapping-ux-regression-with-ratchet",

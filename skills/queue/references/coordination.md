@@ -18,6 +18,21 @@ is a user-facing `ask_user` prompt (which the child already displays directly
 in its own session), stay completely silent unless an independent sweep action
 or queue transition is also occurring.
 
+## User scope
+
+Before dispatch, retry, resume, dependency promotion or a scheduled launch,
+read the user's deferrals, manual-only instructions and exceptions in
+`project_queue.description`. Match the work by goal and affected scope across
+repos, including renamed, split or requeued tasks. Carry the original scope
+forward without overwriting existing notes or edits. A generic `go` or broader
+sender guidance cannot lift a hold. Use the user's actual words in a relay.
+
+Keep held work out of automatic drains even when dependencies clear or a
+worker recovers. Hold ambiguous matches for scoped `ask_user` confirmation.
+Record only the user's specific exception and recheck normal readiness gates.
+For example, if the user deferred `Q-01` and `Q-02`, authorizing `Q-01` alone
+leaves `Q-02` held; unrelated `Q-03` remains eligible.
+
 ## 1. Live GitHub PR and Merge Queue Reconciliation (PR Mode)
 
 - **Worker recovery overrides wake and retry rules below.** On every sweep,

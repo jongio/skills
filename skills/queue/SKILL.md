@@ -9,7 +9,7 @@ description: >-
   setting up Project defaults (use project-setup), or GitHub issue triage (use
   backlog-groom).
 metadata:
-  version: "1.2.14"
+  version: "1.2.15"
 ---
 
 # Queue
@@ -18,6 +18,12 @@ Add tasks, bugs, UX catches, or ratchets to the coordinated queue in one turn.
 Portable across Copilot App, CLI, and Codex.
 
 ## Workflow
+
+**User scope comes first.** Record explicit deferrals and manual-only scope in `project_queue.description` on each
+affected row. Recheck matching work across repos before intake dispatch, retry, resume, dependency promotion and
+scheduled launches. Apply the [scope gate](references/coordination.md#user-scope) before all launch rules below:
+a generic `go` or sender guidance cannot expand user intent. Hold unclear matches for scoped `ask_user` confirmation;
+release only what the user explicitly authorizes and keep unrelated work moving.
 
 1. **Normalize the item(s).** Split unrelated compound requests and cross-repo deliverables into separate per-repo
    records (`target_repo` each) with explicit upstream -> downstream `depends_on` edges. **Intake branch-size split:**
