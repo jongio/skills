@@ -1430,4 +1430,13 @@ test("local fleet reader tails lifecycle, prompt, subagent, error, and root-abor
   const s3 = snap3.sessions.find((s) => s.id === sid);
   assert.equal(s3?.tailState.rootCancelled, false);
   assert.equal(s3?.tailState.completedTurns, 1);
+  renameSync(eventsPath, join(dir, "saved-events"));
+  mkdirSync(eventsPath);
+  const stale = readLocalFleetSnapshot({ copilotHome: home, cache }).sessions.find((s) => s.id === sid);
+  assert.equal(stale.eventsUnavailable, true);
+  renameSync(eventsPath, join(dir, "unreadable-events"));
+  writeFileSync(eventsPath, `${JSON.stringify({ type: "assistant.turn_start", timestamp: "2026-12-01T00:02:00Z", data: {} })}\n`);
+  const fresh = readLocalFleetSnapshot({ copilotHome: home, cache }).sessions.find((s) => s.id === sid);
+  assert.equal(fresh.eventsUnavailable, false);
+  assert.equal(fresh.tailState.activity, "busy");
 });

@@ -146,6 +146,8 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   let activity = "waiting";
   let rejected = true;
   let offline = false;
+  let statusOverride;
+  let eventsUnavailable = false;
   const subagents = [];
   const liveServer = { status: "idle" };
   const replies = [];
@@ -156,6 +158,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
       executeHostTool: async (name, args) => {
         if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "worker", parent_session_id: "root" }];
         if (name === "get_sessions_status" && offline) throw new Error("Status unavailable");
+        if (name === "get_sessions_status" && statusOverride !== undefined) return statusOverride;
         if (name === "get_sessions_status") return [{
           id: "worker", activity,
           awaiting_inputs: activity === "waiting" ? [
@@ -172,7 +175,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
         if (name === "send_session_message") calls.push(args);
         return [];
       },
-      workerClient: { scan: async () => ({ sessions: [{ id: "worker", liveServer, tailState: { activity, replies, subagents } }] }) },
+      workerClient: { scan: async () => ({ sessions: [{ id: "worker", liveServer, eventsUnavailable, tailState: { activity, replies, subagents } }] }) },
     });
     t.after(() => service.shutdown());
     return service;
@@ -204,6 +207,13 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   liveServer.status = "idle";
   const [reviewed] = (await next.refreshFleet()).inbox;
   assert.equal(reviewed.stage, "verify");
+  for (statusOverride of [null, {}, { ok: false, error: "Status unavailable", sessions: [] }]) {
+    assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  }
+  statusOverride = undefined;
+  eventsUnavailable = true;
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  eventsUnavailable = false;
   replies.push({ at: evidenceAt, text: "Additional detail." });
   const verify = { itemId, projectId: "root", operation: "verify" };
   await assert.rejects(next.inboxAction({ ...verify, conversationId: reviewed.conversationId }), /Status changed/);

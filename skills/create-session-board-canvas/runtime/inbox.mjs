@@ -147,7 +147,7 @@ export function createInbox(store, now) {
       const owner = owners.get(item.sessionId);
       return {
         ...item, projectId: owner.projectId, projectName: owner.projectName,
-        verifiedAt: owner.verifiedAt, status: owner.status,
+        verifiedAt: owner.verifiedAt, status: owner.status, unavailable: owner.unavailable,
         canReply: owner.canReply, external: owner.external,
       };
     });

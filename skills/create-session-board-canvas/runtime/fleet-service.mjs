@@ -670,7 +670,10 @@ export function createFleetService({
       }
 
       hostToolsAvailable = Boolean(executeHostTool) && !(catalogRes.unavailable && statusRes.unavailable);
-      const inboxIncomplete = Boolean(localResult.unavailable || (executeHostTool && (!catalogRes.ok || !statusRes.ok)));
+      const missingList = ({ ok, data }, ...keys) => !ok || !data || data.ok === false || data.success === false ||
+        Boolean(data.error) || (!Array.isArray(data) && !keys.some((key) => Array.isArray(data[key])));
+      const inboxIncomplete = Boolean(localResult.unavailable || (executeHostTool &&
+        (missingList(catalogRes, "sessions", "items") || missingList(statusRes, "sessions", "statuses", "items"))));
 
       const repositories = asArray(reposRes.data, "repositories", "containers", "items");
       const catalogItems = asArray(catalogRes.data, "sessions", "items");
@@ -1059,6 +1062,7 @@ export function createFleetService({
         const local = localById.get(session.id);
         const tail = local?.tailState;
         const liveActivity = extractActivityStatus(local?.liveServer?.status);
+        const unavailable = inboxIncomplete || local?.eventsUnavailable;
         const activity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status) || tail?.activity;
         const failed = session.rootCancelled || session.wasInterrupted || session.lastError || st?.last_error || session.failedSubagents.length;
         const blocked = session.awaitingInput || session.pendingPlan || session.pendingPermission || session.pendingElicitation;
@@ -1066,10 +1070,11 @@ export function createFleetService({
           ...session, projectId: session.projectId || session.projectName,
           projectName: session.projectLabel || session.projectName,
           replies: tail?.replies || [],
-          verifiedAt: st && activity && activity !== "unknown" ? new Date(now()).toISOString() : tail?.lastEventAt || null,
+          unavailable,
+          verifiedAt: unavailable ? null : st && activity && activity !== "unknown" ? new Date(now()).toISOString() : tail?.lastEventAt || null,
           status: failed ? "Interrupted or failed" : session.awaitingOperator ? "Input requested" : activity || "Unknown",
           failed: Boolean(failed),
-          complete: !inboxIncomplete && activity === "idle" && !session.awaitingOperator && !blocked && !failed && !session.lifecycleUnknown &&
+          complete: !unavailable && activity === "idle" && !session.awaitingOperator && !blocked && !failed && !session.lifecycleUnknown &&
             liveActivity !== "working" && liveActivity !== "busy" &&
             Boolean(tail) && tail.activity !== "busy" && !session.subagents.some((agent) => agent.state === "working") &&
             !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
@@ -1439,12 +1444,12 @@ export function createFleetService({
     if (inFlightRefresh) await inFlightRefresh;
     await refreshFleet();
     const item = find();
-    if (operation === "check") return { status: state.inboxIncomplete ? "Status unavailable" : item?.status || "No longer listed" };
+    if (operation === "check") return { status: state.inboxIncomplete || item?.unavailable ? "Status unavailable" : item?.status || "No longer listed" };
     if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
     if (operation === "verify") {
       if (item.stage !== "verify" || !conversationId || conversationId !== item.conversationId) {
         if (item.stage !== "verify") {
-          await threads.reply(item, "Verification failed. Review current status.", now(), state.inboxIncomplete ? "unavailable" : "manual");
+          await threads.reply(item, "Verification failed. Review current status.", now(), item.unavailable ? "unavailable" : "manual");
         }
         await refreshFleet();
         throw new Error("Status changed. Review the latest evidence before clearing.");

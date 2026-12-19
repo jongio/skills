@@ -39,6 +39,7 @@ function readBoundedUtf8(filePath, maxBytes, fromEnd = false) {
     fd = openSync(filePath, "r");
     const buffer = Buffer.allocUnsafe(length);
     const bytesRead = readSync(fd, buffer, 0, length, offset);
+    if (bytesRead !== length) return null;
     let content = buffer.subarray(0, bytesRead).toString("utf8");
     if (fromEnd && offset > 0) {
       const firstNewline = content.indexOf("\n");
@@ -60,6 +61,7 @@ function readUtf8Slice(filePath, startOffset, endOffset) {
     fd = openSync(filePath, "r");
     const buffer = Buffer.allocUnsafe(length);
     const bytesRead = readSync(fd, buffer, 0, length, startOffset);
+    if (bytesRead !== length) return null;
     return buffer.subarray(0, bytesRead).toString("utf8");
   } catch {
     return null;
@@ -739,14 +741,14 @@ export function readLocalFleetSnapshot({
     // 6. Stateful incremental events.jsonl reader (bounded 64 KB initial tail, then incremental appends)
     const eventsPath = join(item.sessionDir, "events.jsonl");
     const eventsStat = item.eventsStat || safeStat(eventsPath);
-    const eventsSig = eventsStat ? `${eventsStat.mtimeMs}:${eventsStat.size}` : null;
+    const eventsSig = eventsStat ? `${eventsStat.ino}:${eventsStat.mtimeMs}:${eventsStat.size}` : null;
     let tailState = cached.tailState || null;
     if (eventsStat && eventsSig !== cached.eventsSig) {
       stats.tailReads += 1;
       const canAppendIncrementally =
-        cached.parserState &&
+        cached.parserState && cached.eventsInode === eventsStat.ino &&
         Number.isInteger(cached.eventsReadEnd) &&
-        eventsStat.size >= cached.eventsReadEnd &&
+        eventsStat.isFile() && eventsStat.size > cached.eventsReadEnd &&
         eventsStat.size - cached.eventsReadEnd <= 256 * 1024;
 
       if (canAppendIncrementally) {
@@ -775,7 +777,8 @@ export function readLocalFleetSnapshot({
           cached.eventsRemainder = remainder;
           tailState = snapshotParserState(parserState);
           cached.tailState = tailState;
-          cached.eventsSig = eventsSig;
+          cached.eventsInode = eventsStat.ino;
+          cached.eventsSig = `${eventsStat.ino}:${tail.mtimeMs}:${tail.size}`;
         }
       }
     } else if (!eventsStat) {
@@ -784,8 +787,10 @@ export function readLocalFleetSnapshot({
       cached.eventsReadEnd = null;
       cached.eventsRemainder = "";
       cached.eventsSig = null;
+      cached.tailState = null;
     }
 
+    if (cached.eventsSig !== eventsSig) cached.parserState = null;
     cache.sessions.set(item.id, cached);
     const rawWorkspaceId = workspace.id != null ? String(workspace.id).trim() : "";
     const sessionId = SAFE_SESSION_ID.test(rawWorkspaceId) ? rawWorkspaceId : item.id;
@@ -816,6 +821,7 @@ export function readLocalFleetSnapshot({
       plan,
       board,
       tailState,
+      eventsUnavailable: !eventsStat?.isFile() || cached.eventsSig !== eventsSig || Boolean(cached.eventsRemainder),
     });
   }
 
