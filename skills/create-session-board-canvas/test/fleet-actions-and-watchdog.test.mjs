@@ -129,6 +129,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   let time = Date.parse("2026-01-01T10:00:00Z");
   let activity = "waiting";
   let rejected = true;
+  let offline = false;
   const subagents = [];
   const liveServer = { status: "idle" };
   const replies = [];
@@ -138,6 +139,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
       hostSessionId: "root", inboxStore, now: () => time,
       executeHostTool: async (name, args) => {
         if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "worker", parent_session_id: "root" }];
+        if (name === "get_sessions_status" && offline) throw new Error("Status unavailable");
         if (name === "get_sessions_status") return [{
           id: "worker", activity,
           awaiting_inputs: activity === "waiting" ? [
@@ -191,10 +193,20 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   await assert.rejects(next.inboxAction({ ...verify, conversationId: reviewed.conversationId }), /Status changed/);
   const [updated] = next.snapshot().inbox;
   assert.equal(updated.conversation.at(-1).text, "Additional detail.");
-  activity = "busy";
+  offline = true;
+  time++;
   await assert.rejects(next.inboxAction({ ...verify, conversationId: updated.conversationId }), /Status changed/);
   assert.equal(next.snapshot().inbox[0].stage, "waiting");
   assert.equal(next.snapshot().sharedAttention, 1);
+  offline = false;
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "waiting", "stale evidence cannot undo a failed check");
+  replies.push({ at: new Date(++time).toISOString(), text: "Rechecked after recovery." });
+  const [recovered] = (await next.refreshFleet()).inbox;
+  assert.equal(recovered.stage, "verify");
+  assert.equal(recovered.conversation.at(-1).text, "Rechecked after recovery.");
+  activity = "busy";
+  await assert.rejects(next.inboxAction({ ...verify, conversationId: recovered.conversationId }), /Status changed/);
+  assert.equal(next.snapshot().inbox[0].stage, "waiting");
 });
 
 test("fleet aggregator rolls up projects with leaf-only progress, deduplicates CLI/desktop sessions, and flags coordinator scoping", async (t) => {

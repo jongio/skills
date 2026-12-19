@@ -82,7 +82,7 @@ export function createInbox(store, now) {
     return run;
   }
 
-  async function reply(item, text, sentAt = now(), reopen = false) {
+  async function reply(item, text, sentAt = now(), reopen = null) {
     await update((rows) => {
       let row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
       if (!row) {
@@ -109,12 +109,16 @@ export function createInbox(store, now) {
       let changed = false;
       for (const row of rows) {
         const owner = owners.get(row.sessionId);
-        if (!owner || owner.projectId !== row.projectId || row.reopened) continue;
+        if (!owner || owner.projectId !== row.projectId || (row.reopened && row.reopened !== "unavailable")) continue;
         for (const msg of owner.replies) {
           if (Date.parse(msg.at) <= Date.parse(row.conversation[0].at) || !Number.isFinite(Date.parse(msg.at))) continue;
           if (row.conversation.some((m) => m.at === msg.at && m.text === msg.text)) continue;
           row.conversation.push({ author: "Copilot", ...msg });
           row.conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+          changed = true;
+        }
+        if (row.reopened === "unavailable" && owner.complete && Date.parse(row.conversation.at(-1).at) > Date.parse(row.sentAt)) {
+          row.reopened = null;
           changed = true;
         }
       }

@@ -130,7 +130,9 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   keeps answered requests and follow-ups. A new owner response and idle status
   with no known unfinished work move the thread to **To verify**. Inspect the
   result independently, then use **Verify & clear** to recheck and remove it,
-  or reopen a failed verification and reply with the correction. Choosing a
+  or reopen a failed verification and reply with the correction. After a
+  status outage, fresh owner evidence can return a thread to **To verify**
+  without another operator reply. A manual reopen waits for follow-up. Choosing a
   preset sends it immediately and keeps a different draft for follow-up.
   Use Send or Ctrl+Enter for custom text. The per-user `session-progress` artifact `inbox.json`
   keeps open threads across restarts. Owner replies come from bounded local

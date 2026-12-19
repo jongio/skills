@@ -1442,13 +1442,15 @@ export function createFleetService({
     if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
     if (operation === "verify") {
       if (item.stage !== "verify" || !conversationId || conversationId !== item.conversationId) {
-        if (item.stage !== "verify") await threads.reply(item, "Verification failed. Review current status.", now(), true);
+        if (item.stage !== "verify") {
+          await threads.reply(item, "Verification failed. Review current status.", now(), state.inboxIncomplete ? "unavailable" : "manual");
+        }
         await refreshFleet();
         throw new Error("Status changed. Review the latest evidence before clearing.");
       }
       await threads.clear(item);
     } else if (operation === "reopen" && item.tracked) {
-      await threads.reply(item, "Verification failed. Follow-up needed.", now(), true);
+      await threads.reply(item, "Verification failed. Follow-up needed.", now(), "manual");
     } else if (operation === "reply" && !state.inboxIncomplete && item.canReply && message?.trim()) {
       await sendMessage({ targetSessionId: item.sessionId, message, deliveryMode: "enqueue" }, item);
     } else {
