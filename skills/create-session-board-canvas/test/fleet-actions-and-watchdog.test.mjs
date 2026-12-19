@@ -101,6 +101,29 @@ test("childless projects retain fast replies across worker changes and expose ex
   assert.equal((await service.refreshFleet()).sharedInbox[0].stage, "verify");
 });
 
+test("mixed questions and elicitations stay independently actionable in either order", async (t) => {
+  const inputs = [{ request_id: "q", question: "Which guide?" }, { request_id: "e", kind: "elicitation", message: "Sign in" }];
+  for (const awaiting_inputs of [inputs, [...inputs].reverse()]) {
+    const calls = [];
+    const service = createFleetService({
+      hostSessionId: "home",
+      executeHostTool: async (name, args) => {
+        if (name === "list_sessions_and_chats") return [{ id: "worker" }];
+        if (name === "get_sessions_status") return [{ id: "worker", awaiting_inputs }];
+        if (name === "answer_session_input") calls.push(args.request_id);
+        return { ok: true };
+      },
+    });
+    t.after(() => service.shutdown());
+    const { inbox } = await service.refreshFleet();
+    assert.deepEqual(inbox.map((item) => item.kind), ["ask_user", "elicitation"]);
+    assert.equal(inbox[1].message, "Sign in");
+    await assert.rejects(service.answerInput({ targetSessionId: "worker", requestId: "e", answer: "Yes" }), /elicitations/);
+    await service.answerInput({ targetSessionId: "worker", requestId: "q", answer: "Guide" });
+    assert.deepEqual(calls, ["q"]);
+  }
+});
+
 test("Inbox persists confirmed replies, refuses stale owners and reopens when completion no longer holds", async (t) => {
   const inboxStore = memoryStore();
   let time = Date.parse("2026-01-01T10:00:00Z");
@@ -161,9 +184,15 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
     assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
   }
   liveServer.status = "idle";
-  assert.equal((await next.refreshFleet()).inbox[0].stage, "verify");
+  const [reviewed] = (await next.refreshFleet()).inbox;
+  assert.equal(reviewed.stage, "verify");
+  replies.push({ at: evidenceAt, text: "Additional detail." });
+  const verify = { itemId, projectId: "root", operation: "verify" };
+  await assert.rejects(next.inboxAction({ ...verify, conversationId: reviewed.conversationId }), /Status changed/);
+  const [updated] = next.snapshot().inbox;
+  assert.equal(updated.conversation.at(-1).text, "Additional detail.");
   activity = "busy";
-  await assert.rejects(next.inboxAction({ itemId, projectId: "root", operation: "verify", evidenceAt }), /Status changed/);
+  await assert.rejects(next.inboxAction({ ...verify, conversationId: updated.conversationId }), /Status changed/);
   assert.equal(next.snapshot().inbox[0].stage, "waiting");
   assert.equal(next.snapshot().sharedAttention, 1);
 });

@@ -362,7 +362,7 @@ export function createProgressCanvas(
         properties: {
           itemId: { type: "string" }, projectId: { type: "string" },
           operation: { type: "string", enum: ["check", "reply", "reopen", "verify"] },
-          message: { type: "string" }, evidenceAt: { type: "string" },
+          message: { type: "string" }, conversationId: { type: "string" },
         },
         required: ["itemId", "projectId", "operation"],
         additionalProperties: false,

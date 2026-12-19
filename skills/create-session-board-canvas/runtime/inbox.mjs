@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rename, rmdir, unlink, writeFile } from "node:
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
 
 async function release(dir, marker) {
   if (marker) await unlink(join(dir, marker));
@@ -131,6 +132,7 @@ export function createInbox(store, now) {
         sessionTitle: owner.title, surface: owner.surface, deepLink: owner.deepLink,
       };
       item.conversation = structuredClone(row.conversation);
+      item.conversationId = createHash("sha256").update(JSON.stringify(row.conversation)).digest("hex");
       item.stage = current || row.reopened || owner.failed ? "waiting" : ready ? "verify" : "working";
       item.reopened = row.reopened;
       item.tracked = true;

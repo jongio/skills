@@ -841,8 +841,7 @@ export function createFleetService({
         const awaitingInput = inputs[0] || loc?.tailState?.awaitingInput || null;
         const pendingPlan = normalizePendingPlan(rawPlans) || loc?.tailState?.pendingPlan || null;
         const pendingPermission = loc?.tailState?.pendingPermission || null;
-        const pendingElicitation =
-          (awaitingInput?.isElicitation ? awaitingInput : null) || loc?.tailState?.pendingElicitation || null;
+        const pendingElicitation = inputs.find((input) => input.isElicitation) || loc?.tailState?.pendingElicitation || null;
 
         const todos = loc?.todos || [];
         const rootCancelled = Boolean(loc?.tailState?.rootCancelled);
@@ -1116,20 +1115,24 @@ export function createFleetService({
             deepLink: session.deepLink,
           });
         }
-        if (session.pendingPermission || session.pendingElicitation) {
-          const item = session.pendingPermission || session.pendingElicitation;
+        const elicitations = prompts.filter((prompt) => prompt?.isElicitation);
+        if (!elicitations.length && session.pendingElicitation) elicitations.push(session.pendingElicitation);
+        for (const item of [session.pendingPermission, ...elicitations]) {
+          if (!item) continue;
+          const kind = item === session.pendingPermission ? "permission" : "elicitation";
           live.push({
-            id: `perm:${session.id}:${item.requestId || "live"}`,
-            kind: session.pendingElicitation ? "elicitation" : "permission",
+            id: `${kind}:${session.id}:${item.requestId || "live"}`,
+            kind,
             priority: 2,
             sessionId: session.id,
             sessionTitle: session.title,
             projectName: session.projectName,
             surface: session.surface,
-            message: item.message,
+            message: item.message || item.question,
             deepLink: session.deepLink,
           });
-        } else if (session.awaitingOperator && !session.awaitingInput && !session.pendingPlan) {
+        }
+        if (session.awaitingOperator && !blocked) {
           live.push({
             id: `attn:${session.id}`,
             kind: "operator_attention",
@@ -1428,7 +1431,7 @@ export function createFleetService({
     }
   }
 
-  async function inboxAction({ itemId, projectId, operation, message, evidenceAt }) {
+  async function inboxAction({ itemId, projectId, operation, message, conversationId }) {
     const find = () => state.sharedInbox?.find((item) => item.id === itemId && item.projectId === projectId);
     const before = find();
     if (!before) throw new Error("This item is no longer available.");
@@ -1438,7 +1441,7 @@ export function createFleetService({
     if (operation === "check") return { status: state.inboxIncomplete ? "Status unavailable" : item?.status || "No longer listed" };
     if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
     if (operation === "verify") {
-      if (item.stage !== "verify" || !evidenceAt || evidenceAt !== item.conversation.at(-1)?.at) {
+      if (item.stage !== "verify" || !conversationId || conversationId !== item.conversationId) {
         if (item.stage !== "verify") await threads.reply(item, "Verification failed. Review current status.", now(), true);
         await refreshFleet();
         throw new Error("Status changed. Review the latest evidence before clearing.");
@@ -1468,7 +1471,7 @@ export function createFleetService({
     }
     const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "ask_user" && i.requestId === reqId);
     const prompt = item || session?.awaitingInput;
-    if (prompt?.isElicitation || session?.pendingElicitation) {
+    if (prompt?.isElicitation || (!item && session?.pendingElicitation)) {
       throw new Error("Structured MCP elicitations must be completed in the session view");
     }
     if (prompt && Array.isArray(prompt.choices) && prompt.choices.length > 0 && !prompt.allowFreeform) {
