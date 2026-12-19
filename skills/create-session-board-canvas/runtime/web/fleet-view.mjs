@@ -69,8 +69,7 @@ export function ScopeNav({ activeScope, inboxCount = 0, switching, onSelectScope
 
 const stages = { waiting: "Waiting on you", working: "With Copilot", verify: "To verify" };
 
-function InboxCard({ item, invoke, onInspectSession }) {
-  const [freeform, setFreeform] = useState("");
+function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
   const [planFeedback, setPlanFeedback] = useState("");
   const [planMode, setPlanMode] = useState("autopilot");
   const [busy, setBusy] = useState(false);
@@ -124,7 +123,7 @@ function InboxCard({ item, invoke, onInspectSession }) {
         requestId: item.requestId,
         answer: text(answerText).trim(),
       });
-      setFreeform("");
+      if (freeform.trim() === text(answerText).trim()) setFreeform("");
       setFeedbackMsg("Answer sent.");
     } catch (err) {
       setFeedbackMsg(err?.message || "Could not submit answer.");
@@ -230,7 +229,7 @@ function InboxCard({ item, invoke, onInspectSession }) {
         ${item.allowFreeform && html`<form class="inline-reply-form" onSubmit=${(e) => { e.preventDefault(); submitAnswer(freeform); }}>
           <textarea class="ck-input" aria-label="Answer" placeholder="Type response (Ctrl+Enter)" value=${freeform} onKeyDown=${shortcut} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
           <button type="submit" class="ck-btn ck-btn-sm" disabled=${busy || !freeform.trim()}>
-            <${Icon} name="send" size=${12} /> Reply
+            <${Icon} name="send" size=${12} /> Send
           </button>
         </form>`}
       ` : html`<p class="ck-caption">Respond inside the target ${item.surface === "cli" ? "terminal" : "session"}.</p>`}
@@ -279,7 +278,7 @@ function InboxCard({ item, invoke, onInspectSession }) {
 
     ${item.canReply && html`<form class="inline-reply-form" onSubmit=${(e) => { e.preventDefault(); if (freeform.trim()) act("reply"); }}>
       <textarea class="ck-input" aria-label="Reply to owner" placeholder="Reply to owner (Ctrl+Enter)" value=${freeform} onKeyDown=${shortcut} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
-      <button class="ck-btn" type="submit" disabled=${busy || !freeform.trim()}>Reply</button>
+      <button class="ck-btn" type="submit" disabled=${busy || !freeform.trim()}>Send</button>
     </form>`}
     ${feedbackMsg && html`<p class="ck-caption inbox-feedback" role="status">${feedbackMsg}</p>`}
   </article>`;
@@ -455,6 +454,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
   const [stage, setStage] = useState("waiting");
   const [project, setProject] = useState("");
   const [refreshError, setRefreshError] = useState("");
+  const [drafts, setDrafts] = useState({});
 
   const model = fleet || {};
   const summary = model.summary || { totalSessions: 0, busy: 0, waiting: 0, attention: 0, idle: 0, totalProjects: 0 };
@@ -543,7 +543,11 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
         ${Object.entries(stages).map(([key, label]) => html`<button key=${key} class=${`ck-btn ${stage === key ? "ck-btn-primary" : ""}`} aria-pressed=${stage === key} onClick=${() => setStage(key)}>${label} (${byStage(key).length})</button>`)}
       </nav>
       <div class="inbox-stack">
-        ${visible.map((item) => html`<${InboxCard} key=${item.id} item=${item} invoke=${invoke} onInspectSession=${inspectSession} />`)}
+        ${visible.map((item) => {
+          const key = JSON.stringify([item.projectId, item.id]);
+          return html`<${InboxCard} key=${key} item=${item} invoke=${invoke} onInspectSession=${inspectSession}
+            freeform=${drafts[key] || ""} setFreeform=${(value) => setDrafts((prev) => ({ ...prev, [key]: value }))} />`;
+        })}
         ${!visible.length && html`<p class="ck-muted">No items in ${stages[stage]}.</p>`}
       </div>
     </section>` : html`<section aria-labelledby="fleet-projects-heading">

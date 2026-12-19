@@ -130,8 +130,9 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   keeps answered requests and follow-ups. A new owner response and idle status
   with no known unfinished work move the thread to **To verify**. Inspect the
   result independently, then use **Verify & clear** to recheck and remove it,
-  or reopen a failed verification and reply with the correction. Ctrl+Enter
-  submits a text reply. The per-user `session-progress` artifact `inbox.json`
+  or reopen a failed verification and reply with the correction. Choosing a
+  preset sends it immediately and keeps a different draft for follow-up.
+  Use Send or Ctrl+Enter for custom text. The per-user `session-progress` artifact `inbox.json`
   keeps open threads across restarts. Owner replies come from bounded local
   session event tails; open the originating session for older or unavailable
   history. Session-only mode does no fleet discovery.

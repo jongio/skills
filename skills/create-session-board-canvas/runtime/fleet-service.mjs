@@ -478,6 +478,7 @@ export function createFleetService({
 } = {}) {
   const activeViewers = new Set();
   const threads = createInbox(inboxStore, now);
+  const answering = new Set();
   let viewerEpoch = 0;
   let pollTimer = null;
   let effectivePollMs = pollIntervalMs;
@@ -1473,17 +1474,25 @@ export function createFleetService({
       }
     }
 
-    if (!item?.canAnswerInline || item.tracked) throw new Error("Question changed or already answered. Check status.");
-    const sentAt = now();
-    const raw = await executeHostTool("answer_session_input", {
-      project_session_id: id,
-      request_id: reqId,
-      answer: text,
-    });
-    accepted(raw);
-    await threads.reply(item, text, sentAt);
-    await refreshFleet();
-    return { ok: true, targetSessionId: id };
+    if (!item?.canAnswerInline || item.tracked || answering.has(item.id)) {
+      throw new Error("Question changed or already answered. Check status.");
+    }
+    answering.add(item.id);
+    try {
+      const sentAt = now();
+      const raw = await executeHostTool("answer_session_input", {
+        project_session_id: id,
+        request_id: reqId,
+        answer: text,
+      });
+      accepted(raw);
+      await threads.reply(item, text, sentAt);
+      if (inFlightRefresh) await inFlightRefresh;
+      await refreshFleet();
+      return { ok: true, targetSessionId: id };
+    } finally {
+      answering.delete(item.id);
+    }
   }
 
   async function respondPlan({ targetSessionId, requestId, approved, feedback, selectedAction }) {

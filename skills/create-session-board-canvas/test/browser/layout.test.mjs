@@ -180,6 +180,7 @@ async function startFixtureCanvas(t) {
             coordinating_creator_session_id: "coord-root",
             awaiting_input: {
               request_id: "req-1",
+              allow_freeform: true,
               prompt: "Approve Build 14 cutover window?",
               questions: [{ id: "q1", prompt: "Approve Build 14 cutover window?", choices: ["Approve now", "Hold for QA"] }],
             },
@@ -330,12 +331,16 @@ test("Inbox filters by coordinator, keeps replies and verifies the latest result
   await filter.selectOption("other-root");
   assert.equal(await page.locator(".inbox-prompt").innerText(), "Which guide?");
   await filter.selectOption("coord-root");
-  await click("Approve now");
+  await page.getByLabel("Answer", { exact: true }).fill("Check the build.");
+  assert.equal(messages.length, 0);
+  await page.getByRole("button", { name: "Approve now" }).evaluate((button) => {
+    button.click();
+    button.click();
+  });
   await click("With Copilot (1)");
-  assert.equal(messages[0].project_session_id, "worker-release");
-  assert.equal(messages[0].request_id, "req-1");
+  assert.deepEqual(messages, [{ project_session_id: "worker-release", request_id: "req-1", answer: "Approve now" }]);
   const reply = page.getByLabel("Reply to owner");
-  await reply.fill("Check the build.");
+  assert.equal(await reply.inputValue(), "Check the build.");
   await reply.press("Control+Enter");
   await page.getByText("Check the build.", { exact: true }).waitFor();
   assert.equal(messages[1].session_id, "worker-release");
@@ -346,7 +351,7 @@ test("Inbox filters by coordinator, keeps replies and verifies the latest result
   await click("Verification failed");
   await click("Waiting on you (2)");
   await reply.fill("Check again.");
-  await reply.press("Control+Enter");
+  await click(/^Send$/);
   await click("With Copilot (1)");
   complete("Confirmed again.");
   await click("Check status");
