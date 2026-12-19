@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { workspaceStore } from "../runtime/canvas-kit/storage.mjs";
+import { createInbox } from "../runtime/inbox.mjs";
 import { createCanvasRuntime } from "../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../runtime/canvas.mjs";
 import { createFleetService } from "../runtime/fleet-service.mjs";
@@ -13,6 +18,63 @@ function memoryStore(initial = null) {
     save: async (next) => { state = structuredClone(next); },
   };
 }
+
+test("independent dashboards retain concurrent replies and surface recurring attention", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "sample-inbox-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dashboard = () => createInbox(workspaceStore(dir, "inbox.json"), Date.now);
+  const item = { id: "attn:worker", sessionId: "worker", projectId: "root", kind: "operator_attention", message: "Review" };
+  await Promise.all([dashboard().reply(item, "First"), dashboard().reply(item, "Second")]);
+  const owners = new Map([["worker", { projectId: "root", replies: [] }]]);
+  const [current] = await dashboard().project([{ ...item, message: "Review again" }], owners);
+  assert.equal(current.stage, "waiting");
+  assert.equal(current.message, "Review again");
+  assert.deepEqual(current.conversation.map((entry) => entry.text).sort(), ["First", "Second"]);
+});
+
+test("childless projects retain fast replies across worker changes and expose external recovery by link", async (t) => {
+  let child = false;
+  let now = 1000;
+  const replies = [];
+  const service = createFleetService({
+    hostSessionId: "home", now: () => now, watchdog: await createRecoveryWatchdog(),
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return [
+        { id: "home" }, { id: "remote", project_id: "repo" },
+        ...(child ? [{ id: "worker", parent_session_id: "remote" }] : []),
+      ];
+      if (name === "get_sessions_status") return [
+        { id: "home", session_type: "agent" },
+        { id: "remote", session_type: "agent", activity: replies.length ? "idle" : "waiting",
+          awaiting_input: replies.length ? null : { request_id: "ask", question: "Proceed?" } },
+        { id: "worker", activity: "idle", was_interrupted: true },
+      ];
+      if (name === "answer_session_input") {
+        replies.push({ text: "Done", at: new Date(++now).toISOString() });
+        now++;
+        return { ok: true };
+      }
+      return [];
+    },
+    workerClient: { scan: async () => ({ sessions: [
+      { id: "remote", tailState: { activity: "idle", replies } },
+      { id: "worker", todos: [{ id: "task", status: "pending" }] },
+    ] }) },
+  });
+  t.after(() => service.shutdown());
+  const initial = await service.refreshFleet();
+  assert.equal(initial.sharedAttention, 1);
+  assert.deepEqual(initial.inbox, []);
+  await service.answerInput({ targetSessionId: "remote", requestId: "ask", answer: "Yes" });
+  child = true;
+  const { sharedInbox } = await service.refreshFleet();
+  assert.equal(sharedInbox.find((item) => item.sessionId === "remote").stage, "verify");
+  const recovery = sharedInbox.find((item) => item.sessionId === "worker");
+  assert.equal(recovery.canWakeInline, false);
+  assert.ok(recovery.deepLink);
+  child = false;
+  assert.equal((await service.refreshFleet()).sharedInbox[0].stage, "verify");
+});
 
 test("Inbox persists confirmed replies, refuses stale owners and reopens when completion no longer holds", async (t) => {
   const inboxStore = memoryStore();

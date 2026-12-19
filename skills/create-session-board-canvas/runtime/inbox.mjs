@@ -1,19 +1,53 @@
+import { mkdir, rmdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+async function transaction(file, run) {
+  if (!file) return run();
+  const lock = `${file}.lock`;
+  await mkdir(dirname(file), { recursive: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (attempt >= 80) throw new Error("Inbox is locked by another dashboard. Refresh before retrying.");
+      await delay(25);
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    await rmdir(lock);
+  }
+}
+
 export function createInbox(store, now) {
   let records = [];
   let pending = Promise.resolve();
 
-  // Serialize read-modify-write across overlapping panel actions and refreshes.
-  function update(change) {
+  // The queue covers local panels; the directory lock also covers other providers.
+  function update(change, readFirst = false) {
     const run = pending.then(async () => {
-      const rows = store ? await store.load([]) : records;
-      if (change(rows)) await store?.save(rows);
-      records = rows;
+      if (readFirst && store?.file) {
+        const snapshot = await store.load([]);
+        if (!change(snapshot)) {
+          records = snapshot;
+          return;
+        }
+      }
+      await transaction(store?.file, async () => {
+        const rows = store ? await store.load([]) : records;
+        if (change(rows)) await store?.save(rows);
+        records = rows;
+      });
     });
     pending = run.catch(() => {});
     return run;
   }
 
-  async function reply(item, text, reopen = false) {
+  async function reply(item, text, sentAt = now(), reopen = false) {
     await update((rows) => {
       let row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
       if (!row) {
@@ -24,7 +58,7 @@ export function createInbox(store, now) {
         };
         rows.push(row);
       }
-      row.sentAt = new Date(now()).toISOString();
+      row.sentAt = new Date(sentAt).toISOString();
       row.reopened = reopen;
       row.conversation.push({ author: reopen ? "Verification" : "You", text, at: row.sentAt });
       return true;
@@ -45,7 +79,7 @@ export function createInbox(store, now) {
         }
       }
       return changed;
-    });
+    }, true);
     const items = live.map((item) => ({ ...item, stage: "waiting", conversation: [] }));
     for (const row of records) {
       const owner = owners.get(row.sessionId);
@@ -58,7 +92,7 @@ export function createInbox(store, now) {
         sessionTitle: owner.title, surface: owner.surface, deepLink: owner.deepLink,
       };
       item.conversation = row.conversation;
-      item.stage = row.reopened || owner.failed ? "waiting" : ready ? "verify" : "working";
+      item.stage = current || row.reopened || owner.failed ? "waiting" : ready ? "verify" : "working";
       item.reopened = row.reopened;
       item.tracked = true;
       if (!current) items.push(item);

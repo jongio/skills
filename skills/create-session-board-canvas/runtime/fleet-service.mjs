@@ -789,6 +789,9 @@ export function createFleetService({
       const externalOwners = [];
       const scopedIds = new Set(scopedCatalog.map((c) => String(c.id || c.session_id)));
       const managedRoots = new Set(unarchivedCatalog.map((c) => resolveRootCoordinator(String(c.id || c.session_id))).filter(Boolean));
+      for (const [id, entry] of catalogById) {
+        if (entry.session_type === "agent" || statusById.get(id)?.session_type === "agent") managedRoots.add(id);
+      }
       const consumedLocalIds = new Set();
       for (const item of catalogItems) {
         if (!item?.archived_at) continue;
@@ -888,7 +891,7 @@ export function createFleetService({
 
         (external ? externalOwners : mergedSessions).push({
           id,
-          projectId: managedRoots.has(root) ? root : cat.project_id || repo || id,
+          projectId: root,
           projectLabel: managedRoots.has(root) ? catalogById.get(root)?.name || catalogById.get(root)?.title || root : cat.project_name,
           external,
           title: String(cat.name || cat.title || loc?.name || id),
@@ -1040,14 +1043,15 @@ export function createFleetService({
 
       // Observational classification only (never auto-dispatches wakes from the board).
       const activeWatchdog = await ensureWatchdog();
+      const inboxSessions = [...mergedSessions, ...externalOwners];
       const recoveryEvaluations = activeWatchdog
-        ? await activeWatchdog.evaluate(mergedSessions)
+        ? await activeWatchdog.evaluate(inboxSessions)
         : {};
 
       // Build unified operator Attention Inbox.
       const live = [];
       const owners = new Map();
-      for (const session of [...mergedSessions, ...externalOwners]) {
+      for (const session of inboxSessions) {
         const rec = recoveryEvaluations[session.id] || null;
         session.recovery = rec;
         const st = statusById.get(session.id);
@@ -1066,7 +1070,7 @@ export function createFleetService({
             Boolean(tail) && tail.activity !== "busy" &&
             !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
             !["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec?.action),
-          canReply: !blocked && session.surface !== "cli" && hostToolsAvailable,
+          canReply: !blocked && !rec?.hasSignal && session.surface !== "cli" && hostToolsAvailable,
         });
 
         const prompts = session.awaitingInputs?.length ? session.awaitingInputs : [session.awaitingInput];
@@ -1146,7 +1150,7 @@ export function createFleetService({
             reason: rec.reason,
             attempts: rec.attempts,
             maxRetries: rec.maxRetries,
-            canWakeInline: session.surface !== "cli" && rec.action !== "attention_only" && hostToolsAvailable,
+            canWakeInline: !session.external && session.surface !== "cli" && rec.action !== "attention_only" && hostToolsAvailable,
             resumeCommand: rec.resumeCommand || null,
             deepLink: session.deepLink,
             restartDeepLink: session.restartDeepLink,
@@ -1431,13 +1435,13 @@ export function createFleetService({
     if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
     if (operation === "verify") {
       if (item.stage !== "verify" || !evidenceAt || evidenceAt !== item.conversation.at(-1)?.at) {
-        if (item.stage !== "verify") await threads.reply(item, "Verification failed. Review current status.", true);
+        if (item.stage !== "verify") await threads.reply(item, "Verification failed. Review current status.", now(), true);
         await refreshFleet();
         throw new Error("Status changed. Review the latest evidence before clearing.");
       }
       await threads.clear(item);
     } else if (operation === "reopen" && item.tracked) {
-      await threads.reply(item, "Verification failed. Follow-up needed.", true);
+      await threads.reply(item, "Verification failed. Follow-up needed.", now(), true);
     } else if (operation === "reply" && !state.inboxIncomplete && item.canReply && message?.trim()) {
       await sendMessage({ targetSessionId: item.sessionId, message, deliveryMode: "enqueue" }, item);
     } else {
@@ -1470,13 +1474,14 @@ export function createFleetService({
     }
 
     if (!item?.canAnswerInline || item.tracked) throw new Error("Question changed or already answered. Check status.");
+    const sentAt = now();
     const raw = await executeHostTool("answer_session_input", {
       project_session_id: id,
       request_id: reqId,
       answer: text,
     });
     accepted(raw);
-    await threads.reply(item, text);
+    await threads.reply(item, text, sentAt);
     await refreshFleet();
     return { ok: true, targetSessionId: id };
   }
@@ -1500,10 +1505,11 @@ export function createFleetService({
       };
       if (typeof feedback === "string" && feedback.trim()) payload.feedback = feedback.trim();
       if (approved && typeof selectedAction === "string" && selectedAction) payload.selected_action = selectedAction;
+      const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "pending_plan" && i.requestId === reqId);
+      const sentAt = now();
       const raw = await executeHostTool("respond_to_session_plan_v2", payload);
       accepted(raw);
-      const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "pending_plan" && i.requestId === reqId);
-      if (item) await threads.reply(item, [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" "));
+      if (item) await threads.reply(item, [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" "), sentAt);
       await refreshFleet();
       return { ok: true, targetSessionId: id };
     } catch (error) {
@@ -1532,10 +1538,11 @@ export function createFleetService({
       throw new Error("Target session is blocked on an input question; answer the question first before sending a message.");
     }
 
+    const sentAt = now();
     if (id === hostSessionId) {
       if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
       await askHostAgent(text);
-      if (item) await threads.reply(item, text);
+      if (item) await threads.reply(item, text, sentAt);
       return { ok: true, targetSessionId: id, selfRouted: true };
     }
 
@@ -1552,7 +1559,7 @@ export function createFleetService({
     if (mode) args.mode = mode;
     const raw = await executeHostTool("send_session_message", args);
     accepted(raw);
-    if (item) await threads.reply(item, text);
+    if (item) await threads.reply(item, text, sentAt);
     else await refreshFleet();
     return { ok: true, targetSessionId: id };
   }
@@ -1562,9 +1569,10 @@ export function createFleetService({
     if (!activeWatchdog) throw new Error("Recovery watchdog is not configured");
     const session = state.sessions.find((s) => s.id === targetSessionId);
     if (!session) throw new Error("Unknown session");
-    const result = await activeWatchdog.triggerManual(session);
     const item = state.sharedInbox?.find((i) => i.sessionId === targetSessionId && i.canWakeInline);
-    if (item && result?.ok !== false) await threads.reply(item, "Recovery requested.");
+    const sentAt = now();
+    const result = await activeWatchdog.triggerManual(session);
+    if (item && result?.ok !== false) await threads.reply(item, "Recovery requested.", sentAt);
     await refreshFleet();
     return result;
   }

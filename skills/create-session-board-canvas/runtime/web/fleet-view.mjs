@@ -261,8 +261,8 @@ function InboxCard({ item, invoke, onInspectSession }) {
       <p class="inbox-prompt">${item.message || "Approval or interactive sign-in required in the session."}</p>
     </div>`}
 
-    ${!item.tracked && ["wake_verify", "attention_only", "cli_resume", "zombie_stall", "circuit_open"].includes(item.kind) && html`<div class="inbox-body">
-      <p class="inbox-prompt">${item.reason || "Session requires recovery attention."}</p>
+    ${(!item.tracked || item.reason) && ["wake_verify", "attention_only", "cli_resume", "zombie_stall", "circuit_open"].includes(item.kind) && html`<div class="inbox-body">
+      ${!item.tracked && html`<p class="inbox-prompt">${item.reason || "Session requires recovery attention."}</p>`}
       <div class="choice-row">
         ${item.attempts > 0 && html`<span class="ck-caption">Recovery attempts: ${item.attempts} / ${item.maxRetries}</span>`}
         ${item.canWakeInline && html`<button type="button" class="ck-btn ck-btn-sm" disabled=${busy} onClick=${submitWake}>
