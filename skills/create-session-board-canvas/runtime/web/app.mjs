@@ -590,7 +590,7 @@ function App({ state, invoke, connected }) {
       </div>
       ${hasFleet && html`<${ScopeNav}
         activeScope=${activeScope}
-        inboxCount=${model.fleet?.summary?.attention || 0}
+        inboxCount=${model.fleet?.sharedAttention ?? model.fleet?.summary?.attention ?? 0}
         switching=${switchingScope}
         onSelectScope=${selectScope}
       />`}

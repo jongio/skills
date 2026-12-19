@@ -1034,6 +1034,7 @@ export function OverviewWorkspace({
 
   const identity = overview.identity || {};
   const signals = overview.signals || {};
+  const attentionCount = model.sharedAttention ?? signals.attentionCount;
 
   return html`<div class="ov-container">
     ${(identity.dbStatus === "locked" || identity.dbStatus === "error") && html`
@@ -1050,17 +1051,17 @@ export function OverviewWorkspace({
       <${ReleaseGateCard} releaseGate=${signals.releaseGate} />
     </section>
 
-    ${signals.attentionCount > 0 && html`
+    ${attentionCount > 0 ? html`
       <div class="ck-card ov-attention-bar" role="region" aria-label="Operator attention alert">
         <div class="ov-attention-copy">
           <${Icon} name="alert-triangle" size=${16} class="tone-attention" />
-          <strong>${signals.attentionCount} ${signals.attentionCount === 1 ? "item needs" : "items need"} operator attention</strong>
+          <strong>${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} operator attention</strong>
         </div>
         <button type="button" class="ck-btn ck-btn-sm" onClick=${() => onSelectScope("inbox")}>
           Open Inbox <${Icon} name="arrow-up-right" size=${12} />
         </button>
       </div>
-    `}
+    ` : html`<p class="ck-caption" role="status">${model.inboxIncomplete ? "Inbox status unavailable." : "No action needed."}</p>`}
 
     ${model.selectedDetail && DrillDownComponent && html`
       <${DrillDownComponent}

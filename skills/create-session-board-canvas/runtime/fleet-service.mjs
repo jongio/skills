@@ -1,5 +1,6 @@
 
 import { createGithubBuildsClient } from "./github-builds.mjs";
+import { createInbox } from "./inbox.mjs";
 import { buildProjectOverview, resolveScopedRepoTargets } from "./project-overview.mjs";
 import { createRepoProbe } from "./repo-probe.mjs";
 import {
@@ -461,6 +462,7 @@ function resolveBoardOperatorState(board, todos, rootCancelled = false) {
 
 export function createFleetService({
   hostSessionId,
+  inboxStore,
   executeHostTool = null,
   askHostAgent = null,
   workerClient,
@@ -475,6 +477,7 @@ export function createFleetService({
   now = Date.now,
 } = {}) {
   const activeViewers = new Set();
+  const threads = createInbox(inboxStore, now);
   let viewerEpoch = 0;
   let pollTimer = null;
   let effectivePollMs = pollIntervalMs;
@@ -645,7 +648,7 @@ export function createFleetService({
         ownerSessionId: resolvedOwnerSessionId,
       };
       const [localResultInitial, reposRes, catalogRes, statusRes, workflowsRes, sessionAutoRes] = await Promise.all([
-        workerClient ? workerClient.scan(scanOpts).catch(() => ({ sessions: [], prCache: {}, stats: {} })) : Promise.resolve({ sessions: [], prCache: {}, stats: {} }),
+        workerClient ? workerClient.scan(scanOpts).catch(() => ({ sessions: [], prCache: {}, stats: {}, unavailable: true })) : Promise.resolve({ sessions: [], prCache: {}, stats: {} }),
         safeToolCall("list_repositories"),
         safeToolCall("list_sessions_and_chats"),
         safeToolCall("get_sessions_status"),
@@ -666,6 +669,7 @@ export function createFleetService({
       }
 
       hostToolsAvailable = Boolean(executeHostTool) && !(catalogRes.unavailable && statusRes.unavailable);
+      const inboxIncomplete = Boolean(localResult.unavailable || (executeHostTool && (!catalogRes.ok || !statusRes.ok)));
 
       const repositories = asArray(reposRes.data, "repositories", "containers", "items");
       const catalogItems = asArray(catalogRes.data, "sessions", "items");
@@ -782,6 +786,9 @@ export function createFleetService({
         : unarchivedCatalog;
 
       const mergedSessions = [];
+      const externalOwners = [];
+      const scopedIds = new Set(scopedCatalog.map((c) => String(c.id || c.session_id)));
+      const managedRoots = new Set(unarchivedCatalog.map((c) => resolveRootCoordinator(String(c.id || c.session_id))).filter(Boolean));
       const consumedLocalIds = new Set();
       for (const item of catalogItems) {
         if (!item?.archived_at) continue;
@@ -795,9 +802,12 @@ export function createFleetService({
         }
       }
 
-      for (const cat of scopedCatalog) {
+      for (const cat of unarchivedCatalog) {
         const id = String(cat?.id || cat?.session_id || "");
         if (!id) continue;
+        const root = resolveRootCoordinator(id) || id;
+        const external = !scopedIds.has(id);
+        if (external && (!managedRoots.has(root) || !catalogById.has(root))) continue;
         const st = statusById.get(id) || null;
         const loc = localById.get(id) || null;
         if (loc) {
@@ -817,13 +827,14 @@ export function createFleetService({
         const surface = isChat ? "chat" : "desktop";
 
         const rawInputs = Array.isArray(st?.awaiting_inputs) && st.awaiting_inputs.length > 0
-          ? st.awaiting_inputs[0]
-          : st?.awaiting_input;
+          ? st.awaiting_inputs
+          : [st?.awaiting_input];
         const rawPlans = Array.isArray(st?.pending_plans) && st.pending_plans.length > 0
           ? st.pending_plans[0]
           : st?.pending_plan;
 
-        const awaitingInput = normalizeAwaitingInput(rawInputs) || loc?.tailState?.awaitingInput || null;
+        const inputs = rawInputs.map(normalizeAwaitingInput).filter(Boolean);
+        const awaitingInput = inputs[0] || loc?.tailState?.awaitingInput || null;
         const pendingPlan = normalizePendingPlan(rawPlans) || loc?.tailState?.pendingPlan || null;
         const pendingPermission = loc?.tailState?.pendingPermission || null;
         const pendingElicitation =
@@ -875,8 +886,11 @@ export function createFleetService({
           cat.coordinating_creator_session_id || st?.coordinating_creator_session_id || cat.parent_session_id || "",
         ).trim() || null;
 
-        mergedSessions.push({
+        (external ? externalOwners : mergedSessions).push({
           id,
+          projectId: managedRoots.has(root) ? root : cat.project_id || repo || id,
+          projectLabel: managedRoots.has(root) ? catalogById.get(root)?.name || catalogById.get(root)?.title || root : cat.project_name,
+          external,
           title: String(cat.name || cat.title || loc?.name || id),
           surface,
           repo,
@@ -901,6 +915,7 @@ export function createFleetService({
           awaitingOperator,
           operatorAttentionMessage,
           awaitingInput: awaitingInput && !awaitingInput.isElicitation ? awaitingInput : null,
+          awaitingInputs: inputs.length ? inputs : loc?.tailState?.awaitingInputs,
           pendingPlan,
           pendingPermission,
           pendingElicitation,
@@ -1030,34 +1045,55 @@ export function createFleetService({
         : {};
 
       // Build unified operator Attention Inbox.
-      const inbox = [];
-      for (const session of mergedSessions) {
+      const live = [];
+      const owners = new Map();
+      for (const session of [...mergedSessions, ...externalOwners]) {
         const rec = recoveryEvaluations[session.id] || null;
         session.recovery = rec;
+        const st = statusById.get(session.id);
+        const tail = localById.get(session.id)?.tailState;
+        const activity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status) || tail?.activity;
+        const failed = session.rootCancelled || session.wasInterrupted || session.lastError || st?.last_error || session.failedSubagents.length;
+        const blocked = session.awaitingInput || session.pendingPlan || session.pendingPermission || session.pendingElicitation;
+        owners.set(session.id, {
+          ...session, projectId: session.projectId || session.projectName,
+          projectName: session.projectLabel || session.projectName,
+          replies: tail?.replies || [],
+          verifiedAt: st && activity && activity !== "unknown" ? new Date(now()).toISOString() : tail?.lastEventAt || null,
+          status: failed ? "Interrupted or failed" : session.awaitingOperator ? "Input requested" : activity || "Unknown",
+          failed: Boolean(failed),
+          complete: !inboxIncomplete && activity === "idle" && !session.awaitingOperator && !blocked && !failed && !session.lifecycleUnknown &&
+            Boolean(tail) && tail.activity !== "busy" &&
+            !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
+            !["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec?.action),
+          canReply: !blocked && session.surface !== "cli" && hostToolsAvailable,
+        });
 
-        if (session.awaitingInput) {
-          inbox.push({
-            id: `ask:${session.id}:${session.awaitingInput.requestId || "live"}`,
+        const prompts = session.awaitingInputs?.length ? session.awaitingInputs : [session.awaitingInput];
+        for (const prompt of prompts) {
+          if (!prompt || prompt.isElicitation) continue;
+          live.push({
+            id: `ask:${session.id}:${prompt.requestId || "live"}`,
             kind: "ask_user",
             priority: 1,
             sessionId: session.id,
             sessionTitle: session.title,
             projectName: session.projectName,
             surface: session.surface,
-            requestId: session.awaitingInput.requestId,
-            question: session.awaitingInput.question,
-            choices: session.awaitingInput.choices,
-            allowFreeform: session.awaitingInput.allowFreeform,
+            requestId: prompt.requestId,
+            question: prompt.question,
+            choices: prompt.choices,
+            allowFreeform: prompt.allowFreeform,
             canAnswerInline:
               session.surface !== "cli" &&
-              Boolean(session.awaitingInput.requestId) &&
-              !session.awaitingInput.multiQuestion &&
+              Boolean(prompt.requestId) &&
+              !prompt.multiQuestion &&
               hostToolsAvailable,
             deepLink: session.deepLink,
           });
         }
         if (session.pendingPlan) {
-          inbox.push({
+          live.push({
             id: `plan:${session.id}:${session.pendingPlan.requestId || "live"}`,
             kind: "pending_plan",
             priority: 2,
@@ -1074,7 +1110,7 @@ export function createFleetService({
         }
         if (session.pendingPermission || session.pendingElicitation) {
           const item = session.pendingPermission || session.pendingElicitation;
-          inbox.push({
+          live.push({
             id: `perm:${session.id}:${item.requestId || "live"}`,
             kind: session.pendingElicitation ? "elicitation" : "permission",
             priority: 2,
@@ -1086,7 +1122,7 @@ export function createFleetService({
             deepLink: session.deepLink,
           });
         } else if (session.awaitingOperator && !session.awaitingInput && !session.pendingPlan) {
-          inbox.push({
+          live.push({
             id: `attn:${session.id}`,
             kind: "operator_attention",
             priority: 2,
@@ -1099,7 +1135,7 @@ export function createFleetService({
           });
         }
         if (rec && ["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec.action)) {
-          inbox.push({
+          live.push({
             id: `rec:${session.id}`,
             kind: rec.circuitOpen ? "circuit_open" : rec.action,
             priority: 3,
@@ -1117,7 +1153,11 @@ export function createFleetService({
           });
         }
       }
-      inbox.sort((a, b) => a.priority - b.priority || a.sessionTitle.localeCompare(b.sessionTitle));
+      live.sort((a, b) => a.priority - b.priority || a.sessionTitle.localeCompare(b.sessionTitle));
+      const sharedInbox = await threads.project(live, owners);
+      if (stopped || refreshEpoch !== viewerEpoch) return structuredClone(state);
+      const inbox = sharedInbox.filter((item) => !item.external);
+      const actionable = inbox.filter((item) => item.stage !== "working");
 
       // Group into Project rollups.
       const projectGroups = new Map();
@@ -1162,7 +1202,7 @@ export function createFleetService({
           const done = group.sessions.reduce((sum, s) => sum + (s.taskProgress.done || 0), 0);
           const total = group.sessions.reduce((sum, s) => sum + (s.taskProgress.total || 0), 0);
           const truncated = group.sessions.some((s) => s.taskProgress?.truncated === true);
-          const attentionCount = inbox.filter((item) => group.sessions.some((s) => s.id === item.sessionId)).length;
+            const attentionCount = actionable.filter((item) => group.sessions.some((s) => s.id === item.sessionId)).length;
           return {
             key: group.key,
             name: group.name,
@@ -1265,8 +1305,8 @@ export function createFleetService({
       const overviewSessionIds = new Set(overviewSessions.map((s) => s.id));
       const overviewInbox =
         ownershipMode === "coordinator" || ownershipMode === "unconfigured" || (ownershipMode === "self" && !projectScoped)
-          ? inbox.filter((item) => overviewSessionIds.has(item.sessionId))
-          : inbox;
+          ? actionable.filter((item) => overviewSessionIds.has(item.sessionId))
+          : actionable;
       const overviewScoped = true;
       const emptyConfig = { hasTable: false, settings: null, configuredRepos: [], omittedKeyCount: 0, updatedAt: null };
       const emptyQueue = { hasTable: false, items: [], truncated: false };
@@ -1331,13 +1371,16 @@ export function createFleetService({
           totalSessions: mergedSessions.length,
           busy: mergedSessions.filter((s) => s.activity === "busy").length,
           waiting: mergedSessions.filter((s) => s.activity === "waiting").length,
-          attention: inbox.length,
+          attention: actionable.length,
           idle: mergedSessions.filter((s) => s.activity === "idle").length,
           totalProjects: projects.length,
         },
         projects,
         sessions: mergedSessions,
         inbox,
+        sharedInbox,
+        inboxIncomplete,
+        sharedAttention: sharedInbox.filter((item) => item.stage !== "working").length,
         workflows,
         overview,
         error: null,
@@ -1370,6 +1413,40 @@ export function createFleetService({
     return detail;
   }
 
+  function accepted(raw) {
+    const result = extractJsonPayload(raw);
+    if (!result || result.ok === false || result.success === false || result.error || ["rejected", "failed", "error"].includes(result.status)) {
+      throw new Error(result?.message || result?.error || "Owner did not confirm delivery.");
+    }
+  }
+
+  async function inboxAction({ itemId, projectId, operation, message, evidenceAt }) {
+    const find = () => state.sharedInbox?.find((item) => item.id === itemId && item.projectId === projectId);
+    const before = find();
+    if (!before) throw new Error("This item is no longer available.");
+    if (inFlightRefresh) await inFlightRefresh;
+    await refreshFleet();
+    const item = find();
+    if (operation === "check") return { status: state.inboxIncomplete ? "Status unavailable" : item?.status || "No longer listed" };
+    if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
+    if (operation === "verify") {
+      if (item.stage !== "verify" || !evidenceAt || evidenceAt !== item.conversation.at(-1)?.at) {
+        if (item.stage !== "verify") await threads.reply(item, "Verification failed. Review current status.", true);
+        await refreshFleet();
+        throw new Error("Status changed. Review the latest evidence before clearing.");
+      }
+      await threads.clear(item);
+    } else if (operation === "reopen" && item.tracked) {
+      await threads.reply(item, "Verification failed. Follow-up needed.", true);
+    } else if (operation === "reply" && !state.inboxIncomplete && item.canReply && message?.trim()) {
+      await sendMessage({ targetSessionId: item.sessionId, message, deliveryMode: "enqueue" }, item);
+    } else {
+      throw new Error("Reply unavailable. Check the owner session.");
+    }
+    await refreshFleet();
+    return { ok: true };
+  }
+
   async function answerInput({ targetSessionId, requestId, answer }) {
     const id = String(targetSessionId || "").trim();
     const reqId = String(requestId || "").trim();
@@ -1381,7 +1458,8 @@ export function createFleetService({
     if (session?.surface === "cli") {
       throw new Error("Standalone CLI prompts must be answered in the terminal");
     }
-    const prompt = session?.awaitingInput;
+    const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "ask_user" && i.requestId === reqId);
+    const prompt = item || session?.awaitingInput;
     if (prompt?.isElicitation || session?.pendingElicitation) {
       throw new Error("Structured MCP elicitations must be completed in the session view");
     }
@@ -1391,12 +1469,14 @@ export function createFleetService({
       }
     }
 
+    if (!item?.canAnswerInline || item.tracked) throw new Error("Question changed or already answered. Check status.");
     const raw = await executeHostTool("answer_session_input", {
       project_session_id: id,
       request_id: reqId,
       answer: text,
     });
-    extractJsonPayload(raw);
+    accepted(raw);
+    await threads.reply(item, text);
     await refreshFleet();
     return { ok: true, targetSessionId: id };
   }
@@ -1421,7 +1501,9 @@ export function createFleetService({
       if (typeof feedback === "string" && feedback.trim()) payload.feedback = feedback.trim();
       if (approved && typeof selectedAction === "string" && selectedAction) payload.selected_action = selectedAction;
       const raw = await executeHostTool("respond_to_session_plan_v2", payload);
-      extractJsonPayload(raw);
+      accepted(raw);
+      const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "pending_plan" && i.requestId === reqId);
+      if (item) await threads.reply(item, [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" "));
       await refreshFleet();
       return { ok: true, targetSessionId: id };
     } catch (error) {
@@ -1438,7 +1520,7 @@ export function createFleetService({
     }
   }
 
-  async function sendMessage({ targetSessionId, message, deliveryMode = "immediate", mode }) {
+  async function sendMessage({ targetSessionId, message, deliveryMode = "immediate", mode }, item) {
     const id = String(targetSessionId || "").trim();
     const text = String(message ?? "").trim();
     if (!id || !text) throw new Error("targetSessionId and non-empty message are required");
@@ -1453,6 +1535,7 @@ export function createFleetService({
     if (id === hostSessionId) {
       if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
       await askHostAgent(text);
+      if (item) await threads.reply(item, text);
       return { ok: true, targetSessionId: id, selfRouted: true };
     }
 
@@ -1468,8 +1551,9 @@ export function createFleetService({
     };
     if (mode) args.mode = mode;
     const raw = await executeHostTool("send_session_message", args);
-    extractJsonPayload(raw);
-    await refreshFleet();
+    accepted(raw);
+    if (item) await threads.reply(item, text);
+    else await refreshFleet();
     return { ok: true, targetSessionId: id };
   }
 
@@ -1479,6 +1563,8 @@ export function createFleetService({
     const session = state.sessions.find((s) => s.id === targetSessionId);
     if (!session) throw new Error("Unknown session");
     const result = await activeWatchdog.triggerManual(session);
+    const item = state.sharedInbox?.find((i) => i.sessionId === targetSessionId && i.canWakeInline);
+    if (item && result?.ok !== false) await threads.reply(item, "Recovery requested.");
     await refreshFleet();
     return result;
   }
@@ -1560,6 +1646,7 @@ export function createFleetService({
     setOverviewActive,
     clearAllViewers,
     selectSession,
+    inboxAction,
     answerInput,
     respondPlan,
     sendMessage,

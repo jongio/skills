@@ -144,10 +144,17 @@ async function startFixtureCanvas(t) {
   writeFileSync(join(workerUiDir, "workspace.yaml"), "id: worker-ui\nrepository: example-org/web-ui\nname: Browser Layout Ratchet\n");
   seedProjectDb(join(coordDir, "session.db"));
 
+  const messages = [];
+  let answered = false;
   const fleetService = createFleetService({
     hostSessionId: "coord-root",
     pollIntervalMs: 60_000,
-    executeHostTool: async (name) => {
+    executeHostTool: async (name, args) => {
+      if (name === "answer_session_input" || name === "send_session_message") {
+        messages.push(args);
+        answered = true;
+        return { ok: true };
+      }
       if (name === "list_repositories") {
         return [
           { id: "repo-core", github_repo: "example-org/core-app", default_branch: "main", in_this_project: true },
@@ -159,11 +166,14 @@ async function startFixtureCanvas(t) {
           { id: "coord-root", name: "Sample Platform Project", repo_full_name: "example-org/core-app" },
           { id: "worker-release", name: "Build 14 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-14", coordinating_creator_session_id: "coord-root" },
           { id: "worker-ui", name: "Browser Layout Ratchet", repo_full_name: "example-org/web-ui", branch: "feat/layout-ratchet", coordinating_creator_session_id: "coord-root" },
+          { id: "other-root", name: "Sample Docs" },
+          { id: "docs", name: "Docs worker", coordinating_creator_session_id: "other-root" },
         ];
       }
       if (name === "get_sessions_status") {
         return [
-          {
+          { id: "docs", activity: "waiting", awaiting_input: { request_id: "req-1", question: "Which guide?" } },
+          answered ? { id: "worker-release", activity: "idle" } : {
             id: "worker-release",
             activity: "waiting",
             mode: "autopilot",
@@ -300,8 +310,52 @@ async function startFixtureCanvas(t) {
     input: { scope: "overview" },
     ctx: { sessionId: "coord-root", agentId: null },
   });
-  return { panel, runtime };
+  return { panel, runtime, messages, complete(text) {
+    writeFileSync(join(workerRelDir, "events.jsonl"), JSON.stringify({
+      type: "assistant.message", timestamp: new Date().toISOString(), data: { content: text },
+    }) + "\n");
+  } };
 }
+
+test("Inbox filters by coordinator, keeps replies and verifies the latest result", async (t) => {
+  const { panel, messages, complete } = await startFixtureCanvas(t);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 480, height: 860 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  const click = (name) => page.getByRole("button", { name }).click();
+  await click(/^Inbox/);
+  const filter = page.getByLabel("Filter by project");
+  await filter.selectOption("other-root");
+  assert.equal(await page.locator(".inbox-prompt").innerText(), "Which guide?");
+  await filter.selectOption("coord-root");
+  await click("Approve now");
+  await click("With Copilot (1)");
+  assert.equal(messages[0].project_session_id, "worker-release");
+  assert.equal(messages[0].request_id, "req-1");
+  const reply = page.getByLabel("Reply to owner");
+  await reply.fill("Check the build.");
+  await reply.press("Control+Enter");
+  await page.getByText("Check the build.", { exact: true }).waitFor();
+  assert.equal(messages[1].session_id, "worker-release");
+  complete("Build checked.");
+  await click("Refresh all");
+  await click("To verify (1)");
+  await page.getByText("Build checked.").waitFor();
+  await click("Verification failed");
+  await click("Waiting on you (2)");
+  await reply.fill("Check again.");
+  await reply.press("Control+Enter");
+  await click("With Copilot (1)");
+  complete("Confirmed again.");
+  await click("Check status");
+  await click("To verify (1)");
+  await page.getByText("Confirmed again.").waitFor();
+  await click("Verify & clear");
+  await page.getByText("No items in To verify.").waitFor();
+  assert.equal(await page.locator(".inbox-card").count(), 0);
+});
 
 async function auditLayout(page, label) {
   return page.evaluate((viewLabel) => {

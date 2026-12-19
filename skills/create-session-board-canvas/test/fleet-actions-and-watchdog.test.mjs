@@ -14,6 +14,63 @@ function memoryStore(initial = null) {
   };
 }
 
+test("Inbox persists confirmed replies, refuses stale owners and reopens when completion no longer holds", async (t) => {
+  const inboxStore = memoryStore();
+  let time = Date.parse("2026-01-01T10:00:00Z");
+  let activity = "waiting";
+  let rejected = true;
+  const replies = [];
+  const calls = [];
+  const open = () => {
+    const service = createFleetService({
+      hostSessionId: "root", inboxStore, now: () => time,
+      executeHostTool: async (name, args) => {
+        if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "worker", parent_session_id: "root" }];
+        if (name === "get_sessions_status") return [{
+          id: "worker", activity,
+          awaiting_inputs: activity === "waiting" ? [
+            { request_id: "one", question: "Pick a size", choices: ["Small"] },
+            { request_id: "two", question: "Pick a color", choices: ["Blue"] },
+          ] : [],
+        }];
+        if (name === "answer_session_input") {
+          calls.push(args);
+          if (rejected) return { ok: false, message: "Delivery refused" };
+          activity = "idle";
+          return { ok: true };
+        }
+        if (name === "send_session_message") calls.push(args);
+        return [];
+      },
+      workerClient: { scan: async () => ({ sessions: [{ id: "worker", tailState: { activity, replies } }] }) },
+    });
+    t.after(() => service.shutdown());
+    return service;
+  };
+  const first = open();
+  assert.equal((await first.refreshFleet()).sharedAttention, 2);
+  const answer = { targetSessionId: "worker", requestId: "two", answer: "Blue" };
+  await assert.rejects(first.answerInput(answer), /Delivery refused/);
+  assert.equal(await inboxStore.load(), null);
+  rejected = false;
+  await first.answerInput(answer);
+  const next = open();
+  const state = await next.refreshFleet();
+  assert.equal(state.sharedAttention, 0);
+  assert.equal(state.inbox[0].stage, "working", "idle alone is insufficient");
+  assert.equal(state.inbox[0].conversation[0].text, "Blue");
+  const itemId = state.inbox[0].id;
+  await assert.rejects(next.inboxAction({ itemId, projectId: "other", operation: "reply", message: "Hello" }), /no longer available/);
+  assert.equal(calls.length, 2);
+  const evidenceAt = new Date(++time).toISOString();
+  replies.push({ at: evidenceAt, text: "Color applied." });
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "verify");
+  activity = "busy";
+  await assert.rejects(next.inboxAction({ itemId, projectId: "root", operation: "verify", evidenceAt }), /Status changed/);
+  assert.equal(next.snapshot().inbox[0].stage, "waiting");
+  assert.equal(next.snapshot().sharedAttention, 1);
+});
+
 test("fleet aggregator rolls up projects with leaf-only progress, deduplicates CLI/desktop sessions, and flags coordinator scoping", async (t) => {
   const fleetService = createFleetService({
     hostSessionId: "coord-1",

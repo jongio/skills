@@ -257,6 +257,7 @@ function createTailParserState({ truncatedStart = false } = {}) {
     rootCancelled: false,
     lastError: null,
     completedTurns: 0,
+    replies: [],
     lastEventAt: null,
     pendingInputs: new Map(),
     pendingPlans: new Map(),
@@ -282,7 +283,12 @@ function applyEventsChunk(parserState, content) {
     const isChildEvent = Boolean(event.agentId || data.agentId || data.parentToolCallId);
     const reqKey = String(data.requestId || data.request_id || "").trim() || "__default__";
 
-    if (type === "user.message") {
+    if (type === "assistant.message" && !isChildEvent && at && typeof data.content === "string" && data.content.trim()) {
+      parserState.replies.push({ at, text: data.content });
+      while (parserState.replies.length > 1 && parserState.replies.reduce((n, r) => n + r.text.length, 0) > EVENTS_TAIL_BYTES) {
+        parserState.replies.shift();
+      }
+    } else if (type === "user.message") {
       if (!isChildEvent) {
         parserState.lifecycleKnown = true;
         parserState.rootCancelled = false;
@@ -421,6 +427,7 @@ function snapshotParserState(parserState) {
     pendingElicitation,
     lastError: parserState.lastError,
     completedTurns: parserState.completedTurns,
+    replies: [...parserState.replies],
     lastEventAt: parserState.lastEventAt,
     subagents: [...parserState.subagents.values()],
   };

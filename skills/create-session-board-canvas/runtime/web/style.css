@@ -449,6 +449,11 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .policy-label { display: inline-flex; align-items: center; gap: 8px; }
 .inbox-banner { padding: 12px 16px; margin-bottom: 14px; border-left: 3px solid var(--ck-attention); }
 .inbox-stack, .project-grid { display: flex; flex-direction: column; gap: 14px; }
+.inbox-tabs { margin-bottom: 14px; }
+.inbox-body ol { margin: 0; padding-left: 20px; font-size: 12px; line-height: 1.6; }
+.inbox-card .inline-reply-form { margin-top: 10px; align-items: center; }
+.inbox-card textarea { resize: vertical; min-height: 54px; }
+.inbox-identity, .inbox-body { overflow-wrap: anywhere; }
 .inbox-card, .project-card { padding: 16px; }
 .inbox-card-header, .project-card-header, .drilldown-header {
   display: flex;
