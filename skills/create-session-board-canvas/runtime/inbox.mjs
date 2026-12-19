@@ -26,7 +26,8 @@ async function recover(lock) {
       if (error.code === "ESRCH") await release(lock, entries[0]);
     }
   } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    // Windows reports delete-pending markers as EPERM while another provider reclaims them.
+    if (error.code !== "ENOENT" && !(process.platform === "win32" && error.code === "EPERM")) throw error;
   }
 }
 
@@ -109,7 +110,7 @@ export function createInbox(store, now) {
       let changed = false;
       for (const row of rows) {
         const owner = owners.get(row.sessionId);
-        if (!owner || owner.projectId !== row.projectId || (row.reopened && row.reopened !== "unavailable")) continue;
+        if (!owner || owner.projectId !== row.projectId) continue;
         for (const msg of owner.replies) {
           if (Date.parse(msg.at) <= Date.parse(row.conversation[0].at) || !Number.isFinite(Date.parse(msg.at))) continue;
           if (row.conversation.some((m) => m.at === msg.at && m.text === msg.text)) continue;

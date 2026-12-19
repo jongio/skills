@@ -1013,6 +1013,7 @@ export function createFleetService({
           awaitingOperator,
           operatorAttentionMessage,
           awaitingInput: cliProcessAlive ? awaitingInput : null,
+          awaitingInputs: cliProcessAlive ? loc.tailState?.awaitingInputs : null,
           pendingPlan: cliProcessAlive ? pendingPlan : null,
           pendingPermission: cliProcessAlive ? pendingPermission : null,
           pendingElicitation: cliProcessAlive ? pendingElicitation : null,

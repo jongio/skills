@@ -101,6 +101,22 @@ test("childless projects retain fast replies across worker changes and expose ex
   assert.equal((await service.refreshFleet()).sharedInbox[0].stage, "verify");
 });
 
+test("local-only sessions count each pending prompt and suppress exited CLI prompts", async (t) => {
+  const awaitingInputs = ["one", "two"].map((requestId) => ({ requestId, question: requestId }));
+  const tailState = { awaitingInput: awaitingInputs[0], awaitingInputs };
+  const service = createFleetService({
+    workerClient: { scan: async () => ({ sessions: [
+      { id: "active", tailState }, { id: "exited", tailState, lockState: { hasLockFile: true, alive: false } },
+    ] }) },
+  });
+  t.after(() => service.shutdown());
+  const state = await service.refreshFleet();
+  assert.equal(state.sharedAttention, 2);
+  assert.deepEqual(state.inbox.map((i) => [i.sessionId, i.requestId, i.canAnswerInline]), [
+    ["active", "one", false], ["active", "two", false],
+  ]);
+});
+
 test("mixed questions and elicitations stay independently actionable in either order", async (t) => {
   const inputs = [{ request_id: "q", question: "Which guide?" }, { request_id: "e", kind: "elicitation", message: "Sign in" }];
   for (const awaiting_inputs of [inputs, [...inputs].reverse()]) {
@@ -206,7 +222,11 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   assert.equal(recovered.conversation.at(-1).text, "Rechecked after recovery.");
   activity = "busy";
   await assert.rejects(next.inboxAction({ ...verify, conversationId: recovered.conversationId }), /Status changed/);
-  assert.equal(next.snapshot().inbox[0].stage, "waiting");
+  activity = "idle";
+  replies.push({ at: new Date(++time).toISOString(), text: "New information." });
+  const [reopened] = (await next.refreshFleet()).inbox;
+  assert.equal(reopened.stage, "waiting");
+  assert.equal(reopened.conversation.at(-1).text, "New information.");
 });
 
 test("fleet aggregator rolls up projects with leaf-only progress, deduplicates CLI/desktop sessions, and flags coordinator scoping", async (t) => {
