@@ -1,25 +1,58 @@
-import { mkdir, rmdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, mkdtemp, readdir, rename, rmdir, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+
+async function release(dir, marker) {
+  if (marker) await unlink(join(dir, marker));
+  try {
+    await rmdir(dir);
+  } catch (error) {
+    if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
+  }
+}
+
+async function recover(lock) {
+  try {
+    const entries = await readdir(lock);
+    if (!entries.length) return await release(lock);
+    const owner = /^inbox\.json\.lock\.(\d+)-\w+$/.exec(entries[0]);
+    if (entries.length !== 1 || !owner) return;
+    try {
+      process.kill(Number(owner[1]), 0);
+    } catch (error) {
+      // Only unlink the exact dead owner's marker. A successor has a unique name.
+      if (error.code === "ESRCH") await release(lock, entries[0]);
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
 
 async function transaction(file, run) {
   if (!file) return run();
   const lock = `${file}.lock`;
   await mkdir(dirname(file), { recursive: true });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await mkdir(lock);
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      if (attempt >= 80) throw new Error("Inbox is locked by another dashboard. Refresh before retrying.");
-      await delay(25);
-    }
-  }
+  const candidate = await mkdtemp(`${lock}.${process.pid}-`);
+  const marker = basename(candidate);
+  let held = false;
   try {
+    // Publish a nonempty directory atomically; no lock can exist without an owner.
+    await writeFile(join(candidate, marker), "");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(candidate, lock);
+        held = true;
+        break;
+      } catch (error) {
+        if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes(error.code)) throw error;
+        if (attempt >= 80) throw new Error("Inbox is locked by another dashboard. Refresh before retrying.");
+        await recover(lock);
+        await delay(25);
+      }
+    }
     return await run();
   } finally {
-    await rmdir(lock);
+    await release(held ? lock : candidate, marker);
   }
 }
 
@@ -58,9 +91,13 @@ export function createInbox(store, now) {
         };
         rows.push(row);
       }
-      row.sentAt = new Date(sentAt).toISOString();
-      row.reopened = reopen;
-      row.conversation.push({ author: reopen ? "Verification" : "You", text, at: row.sentAt });
+      const at = new Date(sentAt).toISOString();
+      if (!row.sentAt || sentAt >= Date.parse(row.sentAt)) {
+        row.sentAt = at;
+        row.reopened = reopen;
+      }
+      row.conversation.push({ author: reopen ? "Verification" : "You", text, at });
+      row.conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
       return true;
     });
   }
@@ -72,9 +109,10 @@ export function createInbox(store, now) {
         const owner = owners.get(row.sessionId);
         if (!owner || owner.projectId !== row.projectId || row.reopened) continue;
         for (const msg of owner.replies) {
-          if (Date.parse(msg.at) <= Date.parse(row.sentAt) || !Number.isFinite(Date.parse(msg.at))) continue;
+          if (Date.parse(msg.at) <= Date.parse(row.conversation[0].at) || !Number.isFinite(Date.parse(msg.at))) continue;
           if (row.conversation.some((m) => m.at === msg.at && m.text === msg.text)) continue;
           row.conversation.push({ author: "Copilot", ...msg });
+          row.conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
           changed = true;
         }
       }
@@ -86,7 +124,7 @@ export function createInbox(store, now) {
       if (!owner || owner.projectId !== row.projectId) continue;
       const current = items.find((i) => i.id === row.id);
       const last = row.conversation.at(-1);
-      const ready = !current && owner.complete && last?.author === "Copilot";
+      const ready = !current && owner.complete && last?.author === "Copilot" && Date.parse(last.at) > Date.parse(row.sentAt);
       const item = current || {
         id: row.id, sessionId: row.sessionId, kind: row.kind, message: row.context,
         sessionTitle: owner.title, surface: owner.surface, deepLink: owner.deepLink,

@@ -1068,7 +1068,7 @@ export function createFleetService({
           status: failed ? "Interrupted or failed" : session.awaitingOperator ? "Input requested" : activity || "Unknown",
           failed: Boolean(failed),
           complete: !inboxIncomplete && activity === "idle" && !session.awaitingOperator && !blocked && !failed && !session.lifecycleUnknown &&
-            Boolean(tail) && tail.activity !== "busy" &&
+            Boolean(tail) && tail.activity !== "busy" && !session.subagents.some((agent) => agent.state === "working") &&
             !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
             !["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec?.action),
           canReply: !blocked && !rec?.hasSignal && session.surface !== "cli" && hostToolsAvailable,

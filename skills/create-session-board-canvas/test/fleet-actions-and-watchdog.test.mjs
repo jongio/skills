@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspaceStore } from "../runtime/canvas-kit/storage.mjs";
@@ -23,6 +24,11 @@ test("independent dashboards retain concurrent replies and surface recurring att
   const dir = await mkdtemp(join(tmpdir(), "sample-inbox-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const dashboard = () => createInbox(workspaceStore(dir, "inbox.json"), Date.now);
+  const exited = spawnSync(process.execPath, ["-e", ""]);
+  assert.equal(exited.status, 0);
+  const lock = join(dir, "inbox.json.lock");
+  await mkdir(lock);
+  await writeFile(join(lock, `inbox.json.lock.${exited.pid}-sample`), "");
   const item = { id: "attn:worker", sessionId: "worker", projectId: "root", kind: "operator_attention", message: "Review" };
   await Promise.all([dashboard().reply(item, "First"), dashboard().reply(item, "Second")]);
   const owners = new Map([["worker", { projectId: "root", replies: [] }]]);
@@ -30,6 +36,20 @@ test("independent dashboards retain concurrent replies and surface recurring att
   assert.equal(current.stage, "waiting");
   assert.equal(current.message, "Review again");
   assert.deepEqual(current.conversation.map((entry) => entry.text).sort(), ["First", "Second"]);
+});
+
+test("delayed confirmations preserve chronology and cannot verify a newer reply with older evidence", async () => {
+  const dashboard = createInbox(memoryStore(), Date.now);
+  const item = { id: "ask:worker:one", sessionId: "worker", projectId: "root" };
+  await dashboard.reply(item, "Second", 2000);
+  await dashboard.reply(item, "First", 1000);
+  const replies = [{ at: new Date(1500).toISOString(), text: "First result" }];
+  const owners = new Map([["worker", { projectId: "root", complete: true, replies }]]);
+  const [thread] = await dashboard.project([], owners);
+  assert.equal(thread.stage, "working");
+  assert.deepEqual(thread.conversation.map((m) => m.text), ["First", "First result", "Second"]);
+  replies.push({ at: new Date(2500).toISOString(), text: "Second result" });
+  assert.equal((await dashboard.project([], owners))[0].stage, "verify");
 });
 
 test("childless projects retain fast replies across worker changes and expose external recovery by link", async (t) => {
@@ -81,6 +101,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   let time = Date.parse("2026-01-01T10:00:00Z");
   let activity = "waiting";
   let rejected = true;
+  const subagents = [];
   const replies = [];
   const calls = [];
   const open = () => {
@@ -104,7 +125,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
         if (name === "send_session_message") calls.push(args);
         return [];
       },
-      workerClient: { scan: async () => ({ sessions: [{ id: "worker", tailState: { activity, replies } }] }) },
+      workerClient: { scan: async () => ({ sessions: [{ id: "worker", tailState: { activity, replies, subagents } }] }) },
     });
     t.after(() => service.shutdown());
     return service;
@@ -126,6 +147,9 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   assert.equal(calls.length, 2);
   const evidenceAt = new Date(++time).toISOString();
   replies.push({ at: evidenceAt, text: "Color applied." });
+  subagents.push({ id: "helper", state: "working" });
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  subagents[0].state = "completed";
   assert.equal((await next.refreshFleet()).inbox[0].stage, "verify");
   activity = "busy";
   await assert.rejects(next.inboxAction({ itemId, projectId: "root", operation: "verify", evidenceAt }), /Status changed/);
