@@ -39,7 +39,8 @@ test("independent dashboards retain concurrent replies and surface recurring att
 });
 
 test("delayed confirmations preserve chronology and cannot verify a newer reply with older evidence", async () => {
-  const dashboard = createInbox(memoryStore(), Date.now);
+  const store = memoryStore();
+  const dashboard = createInbox(store, Date.now);
   const item = { id: "ask:worker:one", sessionId: "worker", projectId: "root" };
   await dashboard.reply(item, "Second", 2000);
   await dashboard.reply(item, "First", 1000);
@@ -49,7 +50,11 @@ test("delayed confirmations preserve chronology and cannot verify a newer reply 
   assert.equal(thread.stage, "working");
   assert.deepEqual(thread.conversation.map((m) => m.text), ["First", "First result", "Second"]);
   replies.push({ at: new Date(2500).toISOString(), text: "Second result" });
-  assert.equal((await dashboard.project([], owners))[0].stage, "verify");
+  const [reviewed] = await dashboard.project([], owners);
+  assert.equal(reviewed.stage, "verify");
+  await createInbox(store, Date.now).reply(item, "One more thing", 2500);
+  await assert.rejects(dashboard.clear(reviewed), /Conversation changed/);
+  assert.equal((await dashboard.project([], owners))[0].conversation.at(-1).text, "One more thing");
 });
 
 test("childless projects retain fast replies across worker changes and expose external recovery by link", async (t) => {
@@ -102,6 +107,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   let activity = "waiting";
   let rejected = true;
   const subagents = [];
+  const liveServer = { status: "idle" };
   const replies = [];
   const calls = [];
   const open = () => {
@@ -125,7 +131,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
         if (name === "send_session_message") calls.push(args);
         return [];
       },
-      workerClient: { scan: async () => ({ sessions: [{ id: "worker", tailState: { activity, replies, subagents } }] }) },
+      workerClient: { scan: async () => ({ sessions: [{ id: "worker", liveServer, tailState: { activity, replies, subagents } }] }) },
     });
     t.after(() => service.shutdown());
     return service;
@@ -150,6 +156,11 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   subagents.push({ id: "helper", state: "working" });
   assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
   subagents[0].state = "completed";
+  for (const status of ["working", "busy"]) {
+    liveServer.status = status;
+    assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  }
+  liveServer.status = "idle";
   assert.equal((await next.refreshFleet()).inbox[0].stage, "verify");
   activity = "busy";
   await assert.rejects(next.inboxAction({ itemId, projectId: "root", operation: "verify", evidenceAt }), /Status changed/);

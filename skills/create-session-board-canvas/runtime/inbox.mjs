@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 async function release(dir, marker) {
   if (marker) await unlink(join(dir, marker));
@@ -129,7 +130,7 @@ export function createInbox(store, now) {
         id: row.id, sessionId: row.sessionId, kind: row.kind, message: row.context,
         sessionTitle: owner.title, surface: owner.surface, deepLink: owner.deepLink,
       };
-      item.conversation = row.conversation;
+      item.conversation = structuredClone(row.conversation);
       item.stage = current || row.reopened || owner.failed ? "waiting" : ready ? "verify" : "working";
       item.reopened = row.reopened;
       item.tracked = true;
@@ -148,7 +149,7 @@ export function createInbox(store, now) {
   async function clear(item) {
     await update((rows) => {
       const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
-      if (index < 0 || rows[index].conversation.at(-1)?.at !== item.conversation.at(-1)?.at) {
+      if (index < 0 || !isDeepStrictEqual(rows[index].conversation, item.conversation)) {
         throw new Error("Conversation changed. Check status again.");
       }
       rows.splice(index, 1);

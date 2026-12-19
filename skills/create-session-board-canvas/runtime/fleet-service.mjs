@@ -1056,7 +1056,9 @@ export function createFleetService({
         const rec = recoveryEvaluations[session.id] || null;
         session.recovery = rec;
         const st = statusById.get(session.id);
-        const tail = localById.get(session.id)?.tailState;
+        const local = localById.get(session.id);
+        const tail = local?.tailState;
+        const liveActivity = extractActivityStatus(local?.liveServer?.status);
         const activity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status) || tail?.activity;
         const failed = session.rootCancelled || session.wasInterrupted || session.lastError || st?.last_error || session.failedSubagents.length;
         const blocked = session.awaitingInput || session.pendingPlan || session.pendingPermission || session.pendingElicitation;
@@ -1068,6 +1070,7 @@ export function createFleetService({
           status: failed ? "Interrupted or failed" : session.awaitingOperator ? "Input requested" : activity || "Unknown",
           failed: Boolean(failed),
           complete: !inboxIncomplete && activity === "idle" && !session.awaitingOperator && !blocked && !failed && !session.lifecycleUnknown &&
+            liveActivity !== "working" && liveActivity !== "busy" &&
             Boolean(tail) && tail.activity !== "busy" && !session.subagents.some((agent) => agent.state === "working") &&
             !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
             !["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec?.action),
