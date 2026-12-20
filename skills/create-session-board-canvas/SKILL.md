@@ -71,7 +71,9 @@ user; primary and subagents report through `session_progress`.
    and allowlisted `project_config`, `plan.md`, `board.json`, and bounded
    `events.jsonl` tails) only while a fleet or overview panel is actively open.
    The shared Inbox shows Waiting on you, With Copilot, and To verify across
-   managed projects. Filter by project and reply to the originating owner.
+   managed projects. Include saved Waiting on you decisions from known managed
+   owners even when the source panel is closed. Filter by project and reply to
+   the originating owner. Blocked work alone is not a request for a decision.
    Check status before independently confirming a result with Verify & clear;
    reopen failed verification. An idle session alone does not prove completion.
    In `overview` scope, run bounded local git probes (`core.fsmonitor=false`)

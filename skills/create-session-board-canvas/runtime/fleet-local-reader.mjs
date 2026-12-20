@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +9,33 @@ const MAX_PLAN_BYTES = 64 * 1024;
 const MAX_BOARD_BYTES = 512 * 1024;
 const EVENTS_TAIL_BYTES = 64 * 1024;
 const SAFE_SESSION_ID = /^(?!^(?:\.{1,2}|__proto__|constructor|prototype)$)[A-Za-z0-9._-]{1,128}$/;
+
+export function readSavedInbox(copilotHome, managedOwners) {
+  const sources = [];
+  let incomplete = false;
+  let remaining = 4 * 1024 * 1024;
+  for (const sessionId of managedOwners) {
+    if (typeof sessionId !== "string" || !SAFE_SESSION_ID.test(sessionId) || sessionId.includes("..")) continue;
+    try {
+      let path = resolve(copilotHome);
+      for (const part of ["session-state", sessionId, "extensions", "waiting-on-you", "inbox.json"]) {
+        path = join(path, part);
+        if (lstatSync(path).isSymbolicLink()) throw new Error("Linked inbox path");
+      }
+      const limit = Math.min(remaining, MAX_BOARD_BYTES);
+      if (lstatSync(path).size > limit) throw new Error("Oversized inbox");
+      const file = readBoundedUtf8(path, limit);
+      if (!file || file.size > limit) throw new Error("Unreadable or oversized inbox");
+      remaining -= file.size;
+      const { items } = JSON.parse(file.content);
+      if (!Array.isArray(items)) throw new Error("Invalid inbox");
+      sources.push({ sessionId, items });
+    } catch (error) {
+      if (error.code !== "ENOENT") incomplete = true;
+    }
+  }
+  return { sources, incomplete };
+}
 
 function defaultPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -209,7 +236,7 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
     const baseTodos = rawTodos.length > 2000 ? rawTodos.slice(0, 2000) : rawTodos;
     const baseDeps = rawDeps.length > 5000 ? rawDeps.slice(0, 5000) : rawDeps;
     const queue = tables.has("project_queue")
-      ? readProjectQueueFromDb(db, { limit: 2001 })
+      ? readProjectQueueFromDb(db, { limit: 2001, includeOwner: true })
       : { rows: [], dependencies: [], truncated: false };
     const merged = mergeCanonicalTasks(baseTodos, baseDeps, queue.rows, queue.dependencies);
     const todosTruncated = rawTodos.length > 2000 || rawDeps.length > 5000 || Boolean(queue.truncated);

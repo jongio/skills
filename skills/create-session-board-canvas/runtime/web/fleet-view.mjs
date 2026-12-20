@@ -80,24 +80,24 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
   const safeLink = safeDeepLinkUrl(item.deepLink);
   const safeRestart = safeDeepLinkUrl(item.restartDeepLink);
   const context = item.question || item.summary || item.message || item.reason;
-  const instructions = item.stage === "verify"
+  const instructions = item.kind === "paused" ? ["Check the owner session for progress.", "No reply is required."] : item.stage === "verify"
     ? ["Check the result independently in the originating session.", "Confirm success or reopen for follow-up."]
     : item.tracked || item.canReply
       ? ["Review the conversation and current status.", "Reply to the owner if more work is needed."]
       : ["Review the request and its context.", item.canAnswerInline ? "Send your answer below." :
           item.canRespondInline ? "Approve the plan or request changes." : item.canWakeInline ? "Check the session before waking it." : "Complete the action in the originating session."];
 
-  async function act(operation) {
+  async function act(operation, reply = freeform) {
     if (busy) return;
     setBusy(true);
     setFeedbackMsg("");
     try {
       const result = await invoke("inbox_action", {
         itemId: item.id, projectId: item.projectId, operation,
-        ...(operation === "reply" ? { message: freeform.trim() } : {}),
-        ...(operation === "verify" ? { conversationId: item.conversationId } : {}),
+        ...(operation === "reply" ? { message: reply.trim() } : {}),
+        ...(operation === "verify" || item.kind === "saved" ? { conversationId: item.conversationId } : {}),
       });
-      if (operation === "reply") setFreeform("");
+      if (operation === "reply" && reply.trim() === freeform.trim()) setFreeform("");
       setFeedbackMsg(result?.status || "Updated.");
     } catch (err) {
       setFeedbackMsg(err.message);
@@ -203,16 +203,22 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
 
     <div class="inbox-body">
       <p class="ck-caption">${stages[item.stage || "waiting"]} · ${item.status || "Unknown"} · Last verified: ${item.verifiedAt ? new Date(item.verifiedAt).toLocaleString() : "Unavailable"}</p>
-      <ol>${instructions.map((step) => html`<li key=${step}>${step}</li>`)}</ol>
+      ${item.title && html`<strong>${item.title}</strong>`}
+      <ol>${(item.steps?.length ? item.steps : instructions).map((step, i) => html`<li key=${i}>${step}</li>`)}</ol>
     </div>
     ${item.tracked && html`<div class="inbox-body">
       <p class="inbox-prompt preserve-lines">${context}</p>
       ${item.conversation.map((entry, i) => html`<div key=${i}>
         <strong>${entry.author}</strong> <span class="ck-caption">${new Date(entry.at).toLocaleString()}</span>
         <p class="inbox-prompt preserve-lines">${entry.text}</p>
+        ${entry.steps?.length > 0 && html`<ol>${entry.steps.map((step, index) => html`<li key=${index}>${step}</li>`)}</ol>`}
       </div>`)}
+      ${item.kind === "saved" && item.stage === "waiting" && item.canReply && html`<div class="choice-row">
+        ${item.choices.map((choice) => html`<button type="button" key=${choice} class="ck-btn ck-btn-sm" disabled=${busy}
+          onClick=${() => act("reply", choice)}>${choice}</button>`)}
+      </div>`}
       ${item.stage === "verify" && html`<div class="choice-row">
-        <button class="ck-btn ck-btn-primary" disabled=${busy} onClick=${() => act("verify")}>Verify & clear</button>
+        <button class="ck-btn ck-btn-primary" disabled=${busy || item.canVerify === false} onClick=${() => act("verify")}>Verify & clear</button>
         <button class="ck-btn" disabled=${busy} onClick=${() => act("reopen")}>Verification failed - reopen</button>
       </div>`}
     </div>`}
@@ -256,7 +262,7 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
       </div>`}
     </div>`}
 
-    ${!item.tracked && (item.kind === "permission" || item.kind === "elicitation" || item.kind === "operator_attention") && html`<div class="inbox-body">
+    ${!item.tracked && (item.kind === "permission" || item.kind === "elicitation" || item.kind === "operator_attention" || item.kind === "paused") && html`<div class="inbox-body">
       <p class="inbox-prompt">${item.message || "Approval or interactive sign-in required in the session."}</p>
     </div>`}
 
@@ -544,7 +550,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
       </nav>
       <div class="inbox-stack">
         ${visible.map((item) => {
-          const key = JSON.stringify([item.projectId, item.id]);
+          const key = JSON.stringify([item.projectId, item.id, item.version]);
           return html`<${InboxCard} key=${key} item=${item} invoke=${invoke} onInspectSession=${inspectSession}
             freeform=${drafts[key] || ""} setFreeform=${(value) => setDrafts((prev) => ({ ...prev, [key]: value }))} />`;
         })}

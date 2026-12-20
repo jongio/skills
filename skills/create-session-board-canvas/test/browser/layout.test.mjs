@@ -7,7 +7,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 import { createCanvasRuntime } from "../../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../../runtime/canvas.mjs";
-import { readLocalFleetSnapshot } from "../../runtime/fleet-local-reader.mjs";
+import { readLocalFleetSnapshot, readSavedInbox } from "../../runtime/fleet-local-reader.mjs";
 import { createFleetService } from "../../runtime/fleet-service.mjs";
 import { createGithubBuildsClient } from "../../runtime/github-builds.mjs";
 import { createProgressService } from "../../runtime/progress.mjs";
@@ -131,7 +131,7 @@ async function launchBrowser() {
   }
 }
 
-async function startFixtureCanvas(t) {
+async function startFixtureCanvas(t, saved = []) {
   const home = makeTempDir(t);
   const coordDir = join(home, "session-state", "coord-root");
   const workerRelDir = join(home, "session-state", "worker-release");
@@ -143,6 +143,9 @@ async function startFixtureCanvas(t) {
   writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 14 Release Prep\n");
   writeFileSync(join(workerUiDir, "workspace.yaml"), "id: worker-ui\nrepository: example-org/web-ui\nname: Browser Layout Ratchet\n");
   seedProjectDb(join(coordDir, "session.db"));
+  const savedDir = join(home, "session-state", "other-root", "extensions", "waiting-on-you");
+  mkdirSync(savedDir, { recursive: true });
+  writeFileSync(join(savedDir, "inbox.json"), JSON.stringify({ items: saved }));
 
   const messages = [];
   let answered = false;
@@ -210,6 +213,7 @@ async function startFixtureCanvas(t) {
       return [];
     },
     workerClient: {
+      readSavedInbox: async (owners) => readSavedInbox(home, owners),
       scan: async (opts) => readLocalFleetSnapshot({ copilotHome: home, ...opts }),
       stop: async () => {},
       isRunning: () => false,
@@ -317,6 +321,32 @@ async function startFixtureCanvas(t) {
     }) + "\n");
   } };
 }
+
+test("saved follow-up is visible without a live prompt and submits the preset to its owner", async (t) => {
+  const { panel, messages } = await startFixtureCanvas(t, [{
+    id: "guide", version: "v-next", title: "Guide format", detail: "Select a format.",
+    status: "Waiting", at: "2026-01-01T12:00:00Z", answer: "Old answer",
+    choices: ["Use compact format"], steps: ["Review the options"],
+    messages: [{ by: "Copilot", body: "New follow-up", at: "2026-01-01T12:05:00Z" }],
+  }]);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  await page.getByLabel("Filter by project").selectOption("other-root");
+  const card = page.locator(".inbox-card").filter({ hasText: "Guide format" });
+  await card.getByText("New follow-up").waitFor();
+  assert.match(await card.innerText(), /Old answer/);
+  assert.equal(await card.locator("ol li").first().innerText(), "Review the options");
+  assert.deepEqual((await auditLayout(page, "saved-inbox")).issues, []);
+  await card.getByRole("button", { name: "Use compact format" }).click();
+  await page.getByRole("button", { name: "With Copilot (1)" }).click();
+  await card.getByText("Use compact format", { exact: true }).waitFor();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].session_id, "other-root");
+});
 
 test("Inbox filters by coordinator, keeps replies and verifies the latest result", async (t) => {
   const { panel, messages, complete } = await startFixtureCanvas(t);

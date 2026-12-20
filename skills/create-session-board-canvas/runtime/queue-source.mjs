@@ -88,7 +88,7 @@ export function normalizeQueueStatus(raw) {
 
 export function readProjectQueueFromDb(
   db,
-  { limit = 2001, maxDependencies = MAX_QUEUE_DEPENDENCIES } = {},
+  { limit = 2001, maxDependencies = MAX_QUEUE_DEPENDENCIES, includeOwner = false } = {},
 ) {
   const hasTable = Boolean(
     db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue'").get(),
@@ -117,6 +117,7 @@ export function readProjectQueueFromDb(
     "depends_on",
     "issue_ref",
     "local_commit",
+    ...(includeOwner ? ["owner_session_id"] : []),
     "updated_at",
   ].filter((name) => cols.has(name));
 
@@ -138,7 +139,7 @@ export function readProjectQueueFromDb(
       throw new QueueIdentityError(`Duplicate project_queue identifier "${id}"`);
     }
     seenIds.add(id);
-    const status = normalizeQueueStatus(raw.status);
+    const status = includeOwner && String(raw.status).trim().toLowerCase() === "paused" ? "blocked" : normalizeQueueStatus(raw.status);
     if (status === null) {
       cancelledIds.add(rawId);
       continue;
@@ -147,6 +148,7 @@ export function readProjectQueueFromDb(
       id,
       title: String(raw.title ?? rawId).trim() || rawId,
       description: buildQueueDescription(raw),
+      ...(includeOwner && typeof raw.owner_session_id === "string" ? { ownerSessionId: raw.owner_session_id.trim() } : {}),
       status,
       updatedAt: raw.updated_at ? String(raw.updated_at) : null,
     });

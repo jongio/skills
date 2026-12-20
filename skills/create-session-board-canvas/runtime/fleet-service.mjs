@@ -419,7 +419,7 @@ function enrichPrList(catalogEntry, localEntry, prCache = {}) {
 
 function resolveBoardOperatorState(board, todos, rootCancelled = false) {
   if (!board || typeof board !== "object" || rootCancelled) {
-    return { waiting: false, message: null };
+    return { waiting: false, message: null, actions: [] };
   }
   const activeGoalId = board.activeGoalId || null;
   const goals = Array.isArray(board.goals) ? board.goals : [];
@@ -436,11 +436,9 @@ function resolveBoardOperatorState(board, todos, rootCancelled = false) {
     : new Set(todoStatusById.keys());
   const agents = Array.isArray(board.agents) ? board.agents : [];
 
-  const boardAttentionItem = Array.isArray(board.attention) && board.attention.length > 0
-    ? board.attention[0]
-    : null;
-  const boardOperatorReport = Array.isArray(board.operatorReports)
-    ? board.operatorReports.find((report) => {
+  const attention = Array.isArray(board.attention) ? board.attention.filter((item) => item?.message) : [];
+  const reports = Array.isArray(board.operatorReports)
+    ? board.operatorReports.filter((report) => {
         if (!report || report.superseded === true || report.requiresOperator !== true) return false;
         if (report.taskId && todoStatusById.get(report.taskId) === "done") return false;
         if (report.taskId && activeGoal && !activeTaskIds.has(report.taskId)) return false;
@@ -449,15 +447,15 @@ function resolveBoardOperatorState(board, todos, rootCancelled = false) {
         if (!activeGoalId) return true;
         if (report.taskId) return activeTaskIds.has(report.taskId);
         return agents.some((agent) => agent?.id === report.actorId && agent.goalId === activeGoalId);
-      }) || null
-    : null;
+      })
+    : [];
 
-  const waiting = Boolean(boardAttentionItem || boardOperatorReport || awaitingMergeApproval);
-  const message =
-    boardAttentionItem?.message ||
-    boardOperatorReport?.message ||
-    (awaitingMergeApproval ? "Awaiting final merge approval." : null);
-  return { waiting, message };
+  const actions = reports.map((report) => ({
+    key: JSON.stringify([report.actorId, report.goalId, report.taskId]), message: report.message,
+  }));
+  if (awaitingMergeApproval) actions.push({ key: "merge", message: "Awaiting final merge approval." });
+  for (const request of attention) actions.push({ key: request.id || request.message, message: request.message, native: true });
+  return { waiting: actions.length > 0, message: actions[0]?.message || null, actions };
 }
 
 export function createFleetService({
@@ -747,7 +745,7 @@ export function createFleetService({
       const hasProjectCoordinatorMetadata = Boolean(
         hostSessionId &&
         !rootCoordinatorForHost &&
-        (hostStatus?.session_type === "agent" ||
+        (hostStatus?.session_type === "agent" || catalogById.get(hostSessionId)?.session_type === "agent" ||
           unarchivedCatalog.some(isOwnedByHost) ||
           statusItems.some(isOwnedByHost)),
       );
@@ -795,6 +793,10 @@ export function createFleetService({
       const managedRoots = new Set(unarchivedCatalog.map((c) => resolveRootCoordinator(String(c.id || c.session_id))).filter(Boolean));
       for (const [id, entry] of catalogById) {
         if (entry.session_type === "agent" || statusById.get(id)?.session_type === "agent") managedRoots.add(id);
+      }
+      if (hostSessionId && localResult.projectOwner?.sessionId === hostSessionId &&
+          (localResult.projectOwner.config?.hasTable || localResult.projectOwner.queue?.hasTable)) {
+        managedRoots.add(hostSessionId);
       }
       const consumedLocalIds = new Set();
       for (const item of catalogItems) {
@@ -920,6 +922,7 @@ export function createFleetService({
           failedAtMs,
           awaitingOperator,
           operatorAttentionMessage,
+          operatorActions: boardOp.actions,
           awaitingInput: awaitingInput && !awaitingInput.isElicitation ? awaitingInput : null,
           awaitingInputs: inputs.length ? inputs : loc?.tailState?.awaitingInputs,
           pendingPlan,
@@ -1015,6 +1018,7 @@ export function createFleetService({
           lockState: loc.lockState,
           awaitingOperator,
           operatorAttentionMessage,
+          operatorActions: boardOp.actions,
           awaitingInput: cliProcessAlive ? awaitingInput : null,
           awaitingInputs: cliProcessAlive ? loc.tailState?.awaitingInputs : null,
           pendingPlan: cliProcessAlive ? pendingPlan : null,
@@ -1138,7 +1142,17 @@ export function createFleetService({
             deepLink: session.deepLink,
           });
         }
-        if (session.awaitingOperator && !blocked) {
+        const actions = session.operatorActions || [];
+        for (const action of actions) {
+          if (action.native && live.some((item) => item.sessionId === session.id &&
+              (item.question === action.message || item.summary === action.message || item.message === action.message))) continue;
+          live.push({
+            id: `report:${JSON.stringify([session.id, action.key])}`,
+            kind: "operator_attention", priority: 2, sessionId: session.id, sessionTitle: session.title,
+            surface: session.surface, deepLink: session.deepLink, message: action.message,
+          });
+        }
+        if (session.awaitingOperator && !blocked && !actions.length) {
           live.push({
             id: `attn:${session.id}`,
             kind: "operator_attention",
@@ -1171,7 +1185,29 @@ export function createFleetService({
         }
       }
       live.sort((a, b) => a.priority - b.priority || a.sessionTitle.localeCompare(b.sessionTitle));
-      const sharedInbox = await threads.project(live, owners);
+      const managedOwners = new Set(inboxSessions.filter((session) => session.projectId && catalogById.has(session.id) &&
+        managedRoots.has(session.projectId) && catalogById.has(session.projectId)).map((session) => session.id));
+      const saved = managedOwners.size && workerClient?.readSavedInbox
+        ? await workerClient.readSavedInbox([...managedOwners]).catch(() => ({ sources: [], incomplete: true }))
+        : { sources: [], incomplete: false };
+      if (stopped || refreshEpoch !== viewerEpoch) return structuredClone(state);
+      const sharedInbox = await threads.project(live, owners, saved.sources);
+      for (const id of managedOwners) {
+        const source = owners.get(id);
+        const paused = source.todos.filter((task) => ["blocked", "paused"].includes(task.status));
+        if (source.resumableWorkflowCount) paused.push({ id: null, title: "Workflow awaiting recovery" });
+        for (const task of paused) {
+          const assigned = managedOwners.has(task.ownerSessionId) && owners.get(task.ownerSessionId);
+          const owner = assigned?.projectId === source.projectId ? assigned : source;
+          sharedInbox.push({
+            id: `paused:${JSON.stringify([id, task.id])}`, kind: "paused", stage: "working",
+            sessionId: owner.id, sessionTitle: owner.title, title: task.title,
+            projectName: owner.projectName, projectId: owner.projectId, external: owner.external, surface: owner.surface,
+            deepLink: owner.deepLink, verifiedAt: owner.verifiedAt, status: "Blocked or paused",
+            message: "Copilot has unfinished work. No operator decision was requested.",
+          });
+        }
+      }
       if (stopped || refreshEpoch !== viewerEpoch) return structuredClone(state);
       const inbox = sharedInbox.filter((item) => !item.external);
       const actionable = inbox.filter((item) => item.stage !== "working");
@@ -1396,7 +1432,7 @@ export function createFleetService({
         sessions: mergedSessions,
         inbox,
         sharedInbox,
-        inboxIncomplete,
+        inboxIncomplete: inboxIncomplete || saved.incomplete,
         sharedAttention: sharedInbox.filter((item) => item.stage !== "working").length,
         workflows,
         overview,
@@ -1430,13 +1466,20 @@ export function createFleetService({
     return detail;
   }
 
-  function accepted(raw) {
+  function accepted(raw, requireReceipt = false) {
     const result = extractJsonPayload(raw);
-    if (!result || result.ok === false || result.success === false || result.error || ["rejected", "failed", "error"].includes(result.status)) {
+    if (!result || result.ok === false || result.success === false || result.accepted === false || result.error || result.isError ||
+        ["rejected", "failed", "error", "denied", "cancelled"].includes(result.status)) {
       throw new Error(result?.message || result?.error || "Owner did not confirm delivery.");
+    }
+    if (requireReceipt && result.ok !== true && result.success !== true && result.accepted !== true &&
+        !(raw?.resultType === "success" && typeof result.text === "string" && /^(?:message )?(?:sent|queued|accepted)\b/i.test(result.text)) &&
+        !["accepted", "queued", "sent", "delivered"].includes(result.status)) {
+      throw new Error("Delivery unconfirmed. Check the owner session before retrying.");
     }
   }
 
+  const savedActions = new Set();
   async function inboxAction({ itemId, projectId, operation, message, conversationId }) {
     const find = () => state.sharedInbox?.find((item) => item.id === itemId && item.projectId === projectId);
     const before = find();
@@ -1446,6 +1489,27 @@ export function createFleetService({
     const item = find();
     if (operation === "check") return { status: state.inboxIncomplete || item?.unavailable ? "Status unavailable" : item?.status || "No longer listed" };
     if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
+    if (item.kind === "saved") {
+      if (state.inboxIncomplete || !conversationId || conversationId !== item.conversationId || savedActions.has(item.id)) {
+        throw new Error("Saved request changed or unavailable. Refresh the Inbox.");
+      }
+      savedActions.add(item.id);
+      try {
+        if (operation === "reply" && item.canReply && message?.trim()) {
+          await sendMessage({ targetSessionId: item.sessionId, message, deliveryMode: "enqueue" }, item);
+        } else if (operation === "reopen" && item.stage === "verify") {
+          await threads.savedAction(item, operation, "Verification failed. Follow-up needed.");
+        } else if (operation === "verify" && item.stage === "verify" && item.canVerify) {
+          await threads.savedAction(item, operation);
+        } else {
+          throw new Error("Check the saved request and owner status before continuing.");
+        }
+        await refreshFleet();
+        return { ok: true };
+      } finally {
+        savedActions.delete(item.id);
+      }
+    }
     if (operation === "verify") {
       if (before.stage !== "verify" && item.stage !== "verify") throw new Error("This thread has no result to verify.");
       if (item.stage !== "verify" || !conversationId || conversationId !== item.conversationId) {
@@ -1562,14 +1626,23 @@ export function createFleetService({
       throw new Error("Target session is blocked on an input question; answer the question first before sending a message.");
     }
 
+    const saved = item?.kind === "saved";
+    const context = saved ? { id: item.savedId, title: item.title, detail: item.message, version: item.version } :
+      item?.question || item?.summary || item?.message || item?.reason;
     const routed = item
-      ? `Inbox follow-up. Start your response with ${threadTag(item)} on its own line.\nOriginal request (context only): ${JSON.stringify(item.question || item.summary || item.message || item.reason)}\n\n${text}`
+      ? `Inbox follow-up. Start your response with ${threadTag(item)} on its own line.\nOriginal request (context only): ${JSON.stringify(context)}\n\n${text}`
       : text;
+    async function recordReply() {
+      if (saved) await threads.savedAction(item, "reply", text);
+      else if (item) await threads.reply(item, text, sentAt);
+      else await refreshFleet();
+    }
     const sentAt = now();
     if (id === hostSessionId) {
       if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
-      await askHostAgent(routed);
-      if (item) await threads.reply(item, text, sentAt);
+      const receipt = await askHostAgent(routed);
+      if (saved && !(typeof receipt === "string" && /^[a-f\d-]{32,36}$/i.test(receipt))) accepted(receipt, true);
+      if (item) await recordReply();
       return { ok: true, targetSessionId: id, selfRouted: true };
     }
 
@@ -1585,9 +1658,8 @@ export function createFleetService({
     };
     if (mode) args.mode = mode;
     const raw = await executeHostTool("send_session_message", args);
-    accepted(raw);
-    if (item) await threads.reply(item, text, sentAt);
-    else await refreshFleet();
+    accepted(raw, saved);
+    await recordReply();
     return { ok: true, targetSessionId: id };
   }
 

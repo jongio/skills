@@ -125,7 +125,14 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   sanitized on read so tokens and ports are never retained or serialized.
 - **Shared Inbox:** The dashboard counts **Waiting on you** and **To verify**
   across visible managed projects by default. Filter by coordinator, including
-  its workers across repositories. **Refresh all** updates the fleet; **Check
+  its workers across repositories. The board reads saved Waiting on you
+  requests from each known managed session even when its panel is closed.
+  Waiting takes precedence over an earlier answer; Sent appears in **With
+  Copilot**, Closed in **To verify**, and cleared requests stay hidden.
+  Blocked or paused work without an operator request appears in **With Copilot**
+  without raising the decision count. The source file stays read-only. Replies
+  go to the owner session and dashboard actions apply to the displayed version.
+  **Refresh all** updates the fleet; **Check
   status** rechecks the item's owner without sending a message. **With Copilot**
   keeps answered requests and follow-ups. A new owner response and idle status
   with no known unfinished work move the thread to **To verify**. Inspect the

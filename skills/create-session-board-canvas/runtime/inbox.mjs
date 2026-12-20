@@ -9,6 +9,58 @@ export function threadTag(item) {
   return `[inbox:${createHash("sha256").update(key).digest("hex").slice(0, 24)}]`;
 }
 
+const strings = (values) => Array.isArray(values) ? values.filter((s) => typeof s === "string" && s.trim()) : [];
+const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+function savedItems(sources, owners) {
+  const items = new Map();
+  for (const source of sources) {
+    const owner = owners.get(source.sessionId);
+    if (!owner) continue;
+    for (const raw of source.items) {
+      if (typeof raw?.id !== "string" || !raw.id.trim() || raw.id.length > 256) continue;
+      if (typeof raw.version !== "string" || !raw.version.trim()) continue;
+      const version = raw.version;
+      if (typeof raw.at !== "string" || !Number.isFinite(Date.parse(raw.at))) continue;
+      const messages = Array.isArray(raw.messages) ? raw.messages : [];
+      const updated = [raw.at, raw.answeredAt, raw.clearedAt, ...messages.map((m) => m?.at)]
+        .reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
+      const id = `saved:${JSON.stringify([source.sessionId, raw.id])}`;
+      const previous = items.get(id);
+      if (previous && (previous.updated > updated || (previous.updated === updated && previous.cleared))) continue;
+      if (typeof raw.status !== "string") continue;
+      const stage = { Waiting: "waiting", Sent: "working", Closed: "verify" }[raw.status];
+      if (raw.clearedAt) {
+        items.set(id, { id, version, updated, cleared: true, projectId: owner.projectId, sessionId: source.sessionId });
+        continue;
+      }
+      if (typeof stage !== "string" || typeof raw.title !== "string" || !raw.title.trim()) continue;
+      const conversation = [];
+      for (const msg of messages) {
+        if (typeof msg?.body !== "string") continue;
+        conversation.push({
+          author: ["You", "Resolved", "Verified", "Reopened"].includes(msg.by) ? msg.by : "Copilot",
+          text: msg.body, at: typeof msg.at === "string" && Number.isFinite(Date.parse(msg.at)) ? msg.at : raw.at, steps: strings(msg.steps),
+        });
+      }
+      if (typeof raw.answer === "string" && raw.answer && !conversation.some((m) => m.author === "You" && m.text === raw.answer)) {
+        conversation.push({ author: "You", text: raw.answer, at: typeof raw.answeredAt === "string" ? raw.answeredAt : raw.at });
+      }
+      conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      const item = {
+        id, savedId: raw.id, kind: "saved", tracked: true, version, updated, stage, sessionId: source.sessionId,
+        projectId: owner.projectId, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
+        title: raw.title, message: typeof raw.detail === "string" ? raw.detail : "",
+        steps: strings(raw.steps), choices: strings(raw.choices), conversation,
+      };
+      item.sourceId = digest([version, updated, stage, item.title, item.message, item.steps, item.choices, conversation]);
+      item.checkedAt = typeof raw.checkedAt === "string" ? raw.checkedAt : null;
+      items.set(id, item);
+    }
+  }
+  return items;
+}
+
 function attributedReply(row, msg, siblings) {
   const tags = msg.text.match(/\[inbox:[^\]\r\n]*\]/gi) || [];
   if (msg.requestId && msg.requestId !== row.requestId) return null;
@@ -127,11 +179,43 @@ export function createInbox(store, now) {
     });
   }
 
-  async function project(live, owners) {
+  async function savedAction(item, operation, text) {
+    await update((rows) => {
+      const row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
+      if (!row || row.sourceId !== item.sourceId || row.cleared || !isDeepStrictEqual(row.replies, item.localReplies)) {
+        throw new Error("Saved request changed. Refresh the Inbox.");
+      }
+      if (operation === "verify") {
+        row.cleared = true;
+        row.replies = [];
+      } else {
+        row.stage = operation === "reply" ? "working" : "waiting";
+        row.replies.push({ author: operation === "reply" ? "You" : "Verification", text, at: new Date(now()).toISOString() });
+      }
+      return true;
+    });
+  }
+
+  async function project(live, owners, sources = []) {
+    const saved = savedItems(sources, owners);
     await update((rows) => {
       let changed = false;
-      const bySession = Map.groupBy([...live, ...rows], (item) => item.sessionId);
+      for (const item of saved.values()) {
+        const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
+        const prev = rows[index];
+        if (prev && (prev.updated > item.updated || (prev.version === item.version &&
+          (prev.cleared || (!item.cleared && prev.sourceId === item.sourceId))))) continue;
+        const replies = item.cleared ? [] : (prev?.replies || []).filter((reply) =>
+          !item.conversation.some((m) => m.author === reply.author && m.text === reply.text));
+        const row = { kind: "saved", id: item.id, sessionId: item.sessionId, projectId: item.projectId,
+          version: item.version, updated: item.updated, sourceId: item.sourceId, cleared: Boolean(item.cleared), replies };
+        if (index < 0) rows.push(row);
+        else rows[index] = row;
+        changed = true;
+      }
+      const bySession = Map.groupBy([...live, ...rows.filter((r) => r.kind !== "saved" || (!r.cleared && saved.has(r.id)))], (item) => item.sessionId);
       for (const row of rows) {
+        if (row.kind === "saved") continue;
         const owner = owners.get(row.sessionId);
         if (!owner || owner.projectId !== row.projectId) continue;
         const siblings = bySession.get(row.sessionId);
@@ -168,6 +252,14 @@ export function createInbox(store, now) {
     for (const row of records) {
       const owner = owners.get(row.sessionId);
       if (!owner || owner.projectId !== row.projectId) continue;
+      if (row.kind === "saved") {
+        const item = saved.get(row.id);
+        if (!item || row.cleared || item.cleared || item.sourceId !== row.sourceId) continue;
+        const conversation = [...item.conversation, ...row.replies].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+        items.push({ ...item, stage: row.stage || item.stage, conversation, localReplies: row.replies,
+          canVerify: owner.complete, conversationId: digest([item.sourceId, row.replies]) });
+        continue;
+      }
       const current = items.find((i) => i.id === row.id);
       const last = row.conversation.at(-1);
       const ready = !current && owner.complete && last?.author === "Copilot" &&
@@ -187,7 +279,8 @@ export function createInbox(store, now) {
       const owner = owners.get(item.sessionId);
       return {
         ...item, projectId: owner.projectId, projectName: owner.projectName,
-        verifiedAt: owner.verifiedAt, status: owner.status, unavailable: owner.unavailable,
+        verifiedAt: item.kind === "saved" ? item.checkedAt : owner.verifiedAt,
+        status: owner.status, unavailable: owner.unavailable,
         canReply: owner.canReply, external: owner.external,
       };
     });
@@ -204,5 +297,5 @@ export function createInbox(store, now) {
     });
   }
 
-  return { project, reply, clear };
+  return { project, reply, clear, savedAction };
 }
