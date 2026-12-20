@@ -15,12 +15,15 @@ alwaysApply: true
   builds, tests, configured-feed installs, worktrees, and branches need no
   approval; draft PRs need none when the delivery mode already publishes PRs.
   Never merge with failing required checks or unresolved required reviews.
+  After a progress update take the next safe action in the same turn without
+  asking again. Respect read-only scope, approvals and external blockers.
 - **`ask_user`:** Only for the decisions above, even in `autopilot` (field
   `title`+`description`, durable); never bury open questions in prose.
 - **Spawn:** `kickoff.agent: "jongio-skills:dev"` (else `go`), `kickoff.mode`
-  (`autopilot`), `notify_on_idle: "always"` on one-shot workers
-  (omit on all scheduled children; `send_session_message` for
-  findings/QUEUE-ADD/errors), `model_routing_json`, `delivery_mode`/handoff on
+  (`autopilot`); omit `notify_on_idle`. Workers send one `send_session_message`
+  on completion or real blocker; scheduled children report findings/QUEUE-ADD/errors.
+  Apply Queue limits and `model_routing_json` (explicit Auto with `auto_tier`,
+  otherwise named model), `delivery_mode`/handoff on
   all kickoffs; queued repo tasks/audits use writable worktrees (never
   chat/read-only unless explicitly requested).
 - **Coordinate:** One worktree child per queued task that builds, tests,

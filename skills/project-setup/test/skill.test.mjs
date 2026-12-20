@@ -39,7 +39,7 @@ test("settings cover delivery, merge policy, workers, heavy-work limit, models, 
     "**`max_heavy_workers`**",
     "model_routing_json",
     "accepted_unverified_ui_platforms_json",
-    "`off` (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`",
+    "leave off until confirmed. Offer `off`, `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`",
     "without `notify_on_idle`",
     'input: { scope: "fleet" }',
   ]) {
@@ -56,7 +56,7 @@ test("state persists session-only and preserves rows on re-run", () => {
     "heavy INTEGER DEFAULT 0",
     "PRAGMA table_info(project_queue)",
     "keep legacy columns and rows",
-    "clear any legacy `manager_sweep` automation",
+    "owner, ID and prompt checks before retiring an authorized legacy `manager_sweep`",
     "Preserve existing `project_queue` rows on re-run",
   ]) {
     assert.ok(flat.includes(phrase), `missing persistence contract: ${phrase}`);

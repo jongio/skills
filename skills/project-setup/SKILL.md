@@ -10,7 +10,7 @@ description: >-
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Project Setup
@@ -33,7 +33,7 @@ per item that builds, tests, fixes, and merges on its own.
    `get_session_automation` (consolidate duplicate coordinators), and discover repos, default branch,
    `AGENTS.md`/`CLAUDE.md`/ADRs/CI, and live rendered test harnesses (disclose no live runner).
 
-2. **Confirm settings in one `ask_user` card (or host prompt), with defaults filled in:**
+2. **Confirm missing decisions together** in one `ask_user` card. Reuse confirmed settings without re-asking.
    - **`repos_json`**, **`code_root`**, **`worktree_root`**: from cwd/`list_repositories` (`add_repository` if
      needed); save repo, local_path, default_branch, and project_id.
    - **`delivery_mode`**: `pr` (default for shared/org repos) or `local-main` (opt-in for early-stage personal work;
@@ -46,13 +46,19 @@ per item that builds, tests, fixes, and merges on its own.
      `owner/repo#N` in `issue_ref`).
    - **`worker_agent`** (`"jongio-skills:dev"`) and **`worker_mode`** (`autopilot` default, opt-in `plan`). If the
      spawn schema omits `kickoff.agent`, the kickoff asks the worker to invoke `go` first.
-   - **`max_heavy_workers`**: how many `heavy` items (native builds, emulators, VMs) run at once (default `2`).
+   - **`max_active_workers`**: all active workers including Triage (default 4). **`max_heavy_workers`**:
+     concurrent native builds, emulators or VMs (recommend 1-2, default 2). Save positive integers.
    - **`model_routing_json`**: per role (`worker`: `medium`, `coordinator`: `high`, `architect`: `high`,
      `worker_high`: `high`), ask for the model, `reasoning_effort` (only levels the live spawn schema supports), and
-     `context_tier` (`default` or `long_context` when supported); preserve overrides.
+     `context_tier` (`default` or `long_context` when supported). Pin one resolved concrete coordinator model.
+     Default workers to that model only without explicit routing. Preserve worker Auto and `auto_tier` together.
    - **Host-unavailable UI platforms (no live runner):** accept `Not verified` in
      `accepted_unverified_ui_platforms_json` or ask per worker (`ask`).
-   - **`architect_automation`**: `off` (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`. Spawn the
+   - **`architect_automation`**: suggest `daily` by default; leave off until confirmed. Offer `off`, `1h`
+     (hourly, `every_minutes: 60`), `daily`, or `weekly`. Include this rule in adaptive prompts only:
+     after three consecutive clean runs at one interval, move hourly to daily or daily to weekly; reset the
+     persisted streak on change, findings or incomplete runs. Keep explicit fixed choices and off unchanged.
+     Require consent for adaptive scheduling; update only the verified owned schedule. Spawn the
      `architect` child with the `model_routing_json.architect` fields the spawn schema supports and without
      `notify_on_idle`; it reports findings or `QUEUE-ADD:` via `send_session_message` and stays silent when clean.
    - **`session_board`**: `on-request` (default) or `auto`; open with `input: { scope: "fleet" }`.
@@ -75,8 +81,8 @@ per item that builds, tests, fixes, and merges on its own.
    - **Sync Project Memory:** `update_project_memory` saves the `AGENTS.md`/`CLAUDE.md`/ADR digest and
      `project_config`.
    - Reconcile automations with `save_session_automation` using persisted `architect_automation_id` /
-     `architect_session_id` (`clear: true` when `off`). On re-run, clear any legacy `manager_sweep` automation and
-     refresh the architect prompt.
+     `architect_session_id` (`clear: true` when `off`). Follow Queue's owner, ID and prompt checks before
+     retiring an authorized legacy `manager_sweep`. Refresh the architect prompt.
 
 ### Coordination
 

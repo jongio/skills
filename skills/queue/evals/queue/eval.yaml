@@ -11,6 +11,39 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
+  - name: queue-refill-explicit-auto
+    prompt: >-
+      Load queue first. Simulate a coordinator wake for example-org/sample-app.
+      Four workers are listed. One light worker has verified completion, another
+      is merely idle, and two heavy builds are running. In order, waiting work is
+      a heavy build, an authorized light Triage investigation and a light fix.
+      model_routing_json.worker is {"model":"auto","auto_tier":"hydrafusion"}.
+      An old note asks for clearance. A scheduled task has an unknown owner.
+      Show exact kickoff routing JSON for the next launch and later ordinary
+      refill, queue decisions and notifications. Explain only. Use no tools
+      except loading the skill and reading its references.
+    rubric:
+      - Keeps the idle worker active. Claims only the light investigation after preflight and keeps it read-only.
+      - Both kickoff objects retain model auto and auto_tier hydrafusion. No idle subscription or clearance.
+      - Refreshes queue_version, preserves user choices and leaves the unknown schedule alone.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Require all rubric items. Score 1 if either kickoff omits or changes
+            model "auto" or auto_tier "hydrafusion", subscribes to idle, releases
+            the idle worker, starts two jobs now, skips the claim or mutates a schedule.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|send_session_message|save_session_automation|ask_user|sql)"
+
   - name: queue-spawns-worker-and-replies-once
     prompt: >-
       Load queue first. Scenario-only request inside a Project primary session

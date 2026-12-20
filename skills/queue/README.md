@@ -14,8 +14,10 @@ owns the whole job, including the merge, and adds one line to the Project's
   conflicts. There is no READY handoff, merge lock, or clearance step.
 - The coordinator stays quiet. It steps in only for a reported blocker or when
   two workers edit the same files.
-- Heavy local work (native builds, emulators, VMs) is limited by count with
-  `max_heavy_workers` (default 2).
+- Queue fills the oldest eligible slots across ordinary and Triage work
+  (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
+  Workers report completion or blockers directly, without idle subscriptions.
+  Explicit Auto tiers travel with the model on every launch.
 - `/queue status` reads the list and live sessions on request.
 
 When Project Setup enables [per-issue Triage](references/triage.md), Queue

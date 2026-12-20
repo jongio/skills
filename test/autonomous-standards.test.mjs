@@ -19,7 +19,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.ok(rule.length <= 4000, `keep fallback rule lightweight (got ${rule.length} chars)`);
   assert.match(rule, /# Autonomous engineering standards/);
   assert.match(rule, /kickoff\.agent:\s*"jongio-skills:dev"/);
-  assert.match(rule, /notify_on_idle:\s*"always"/);
+  assert.match(rule, /omit `notify_on_idle`/);
   assert.match(rule, /model_routing_json/);
   assert.match(rule, /One worktree child per queued task/);
   assert.match(rule, /merge_policy/);
@@ -35,7 +35,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /no open work\/questions\/schedules/);
   assert.match(
     rule,
-    /`notify_on_idle: "always"` on one-shot workers\s+\(omit on all scheduled children;\s+`send_session_message` for\s+findings\/QUEUE-ADD\/errors\)/,
+    /`send_session_message`\s+on completion or real blocker; scheduled children report findings\/QUEUE-ADD\/errors/,
   );
   assert.match(
     rule,

@@ -22,11 +22,12 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
    complete evidence, dispatch on and a matching pre-approved route. Otherwise Ask. Never auto-assign.
 3. **Record and claim.** Save the issue/token, decision and action (`none` for Defer/notice/manual handoff) with `decide`.
    Store `user` or `policy` origin and JSON `effect_scope` with the confirmed `targetRepo`, assignee or instructions.
+   For dispatch include boolean `heavy` (missing means heavy). Record decision time for FIFO ordering.
    For auto-go, also save verified `area` (if known), `labels`, and booleans `evidenceComplete`, `straightforward`,
    and `existingWork`. Recheck those facts before claiming. SQL requires the first matching route's pre-approval.
    Mark `manual_only` on reservation. Before `claim`, recheck policy, evidence, saved scope and authority; pass the exact
-   reviewed policy text. On heavy slot release, resume eligible `decided` records using that same preflight; never resume
-   `claimed` records this way. Only claim when a needed heavy slot is free. A one-row claim permits one attempt.
+   reviewed policy text. On slot release, resume eligible `decided` records using that same preflight; never resume
+   `claimed` records this way. Check both limits before dispatch. A one-row claim permits one attempt.
    Reopen deferred records only by explicit request or verified condition; rotate the token and recheck eligibility.
    Preserve an operator's manual-only designation unless explicitly lifted. Read-only and deferred work never writes
    GitHub or launches workers.
@@ -47,9 +48,10 @@ Use UTC times for `reopen`; supply `observed_label` only when verified added aft
 
 ## Heavy capacity
 
-Ordinary Queue and Triage both count slots with `heavy_slots` whenever `project_triage` exists, even after Triage is
-disabled. Keep a claimed heavy launch row `blocked` until its outcome is verified. Fall back to the ordinary
-`in_progress` count only if Triage has no store; if an existing store cannot be read, wait before starting heavy work.
+Run `schema` after ensuring `project_queue` exists, including on upgrades. Even with Triage disabled, use `heavy_slots`
+for both paths when its store exists: `active` counts all workers, `occupied` the heavy subset. Keep uncertain launches
+`blocked` until verified. Without a Triage store count `in_progress` rows directly. If the store is unreadable, pause
+dispatch. Merge decision times with ordinary enqueue times; recheck eligibility before each launch.
 
 **Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and
 reasons), count repeated prompts by issue ID, sample recent eligible issues for misses, and review prompt volume per scan

@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
 ---
 
 # Go
@@ -20,6 +20,8 @@ scope, and existing changes.
   send messages, or publish or share something, or when the request is truly
   ambiguous. Batch those questions and keep working meanwhile.
 - If blocked, try another approach before reporting the block.
+- After a progress update, take the next safe action in the same turn without re-asking.
+  Respect read-only scope, required approvals and external blockers. State what would unblock remaining work.
 - A pre-existing failure unrelated to the task never blocks the requested
   change. Build and test the change first; fix a small unrelated failure in a
   separate commit, or report it at the merge step.
