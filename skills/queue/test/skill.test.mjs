@@ -55,6 +55,11 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   }
 });
 
+test("prerequisite waits require a verified pause and re-admission of the existing worker", () => {
+  assert.match(flat, /verified pause.*`queued`.*retain.*owner/i);
+  assert.match(flat, /prerequisite succeeds.*both limits.*`in_progress`.*resume.*never respawn/i);
+});
+
 test("completion triggers safe archival without idle subscriptions", async () => {
   assert.match(flat, /verified `done` or `cancelled`.*`archive_session`.*same turn/);
   const rules = (await readFile(new URL("../references/archive.md", import.meta.url), "utf8")).replace(/\s+/g, " ");

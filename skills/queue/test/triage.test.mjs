@@ -232,6 +232,26 @@ test("a blocked worker retains capacity through refill and resume", (t) => {
   assert.equal(store.claim(), 1);
 });
 
+test("a paused parent yields its only slot to a prerequisite and reserves it again before resume", (t) => {
+  const store = open(t);
+  store.init();
+  store.limit("max_active_workers", "1");
+  store.addQueueRow("Q-parent", 1, "blocked", "sample-worker");
+  store.reserve();
+  store.decide("go", "go", { effect_scope: JSON.stringify({ ...eligible, heavy: true }) });
+  assert.equal(store.claim(), 0);
+  store.setQueueStatus("Q-parent", "queued");
+  assert.equal(store.claim(), 1);
+  assert.equal(store.heavySlots(), 1);
+  store.addQueueRow(store.row().queue_id, 1, "in_progress", "sample-prerequisite");
+  store.finish();
+  assert.equal(store.heavySlots(), 1);
+  store.setQueueStatus(store.row().queue_id, "done");
+  assert.equal(store.heavySlots(), 0);
+  store.setQueueStatus("Q-parent", "in_progress");
+  assert.equal(store.heavySlots(), 1);
+});
+
 test("dispatch: unresolved light launch counts once, even before row insertion", (t) => {
   const store = open(t);
   store.init();

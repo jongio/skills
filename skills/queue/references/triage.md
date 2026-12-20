@@ -54,7 +54,7 @@ Run `schema` after ensuring `project_queue` includes `owner_session_id`, even on
 for both paths even with Triage disabled: `active` counts all workers, `occupied` the heavy subset. Until verified, keep
 claimed Triage launches `blocked` and ordinary reservations `in_progress` with empty owner.
 Keep `owner_session_id` when a worker blocks. Without a Triage store count `in_progress` and owned `blocked`
-rows until verified completion or cancellation. If the store is unreadable, pause
+rows until verified completion, cancellation or Queue's verified prerequisite pause. If the store is unreadable, pause
 dispatch. Merge decision times with ordinary enqueue times; recheck eligibility before each launch.
 
 **Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and

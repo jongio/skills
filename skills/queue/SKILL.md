@@ -14,12 +14,11 @@ metadata:
 
 # Queue
 
-`/queue` is `/spawn` plus a list. One worker owns each job through delivery.
+`/queue` is `/spawn` plus a list. Children forward `QUEUE-ADD: <repo>: <request>` via `send_session_message`.
 
 ## Workflow
 
-For Project Triage handoffs and reopen requests, use the [Triage workflow](references/triage.md) first.
-For ordinary queue requests, do these steps and nothing else:
+Use [Triage](references/triage.md) for observations and reopens. Otherwise do these steps and nothing else:
 
 1. Split by deliverable or target repo. Ask once only for real ambiguity.
 2. **Write one standalone kickoff** per item: the user's words verbatim, repo context (target repo, default branch,
@@ -48,8 +47,6 @@ For ordinary queue requests, do these steps and nothing else:
    (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), and `heavy`.
 6. **Reply in one sentence** per item: ID, title, and worker session or waiting reason.
 
-Children send `QUEUE-ADD: <target repo>: <request>` to the coordinator via `send_session_message`.
-
 ## Workers
 
 - Own the job end to end: implement, test, rebase on the default branch, run the repo's required checks, and merge
@@ -57,7 +54,7 @@ Children send `QUEUE-ADD: <target repo>: <request>` to the coordinator via `send
 - Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request.
 - Before heavy steps check free commit memory locally. Under pressure choose lighter work or a bounded retry.
   Never invent thresholds or leases. Report sustained exhaustion as a blocker.
-- Never spawn grandchild sessions.
+- Never spawn grandchild sessions. For a blocking `QUEUE-ADD:`, stop work and confirm pause until explicitly resumed.
 
 ## Coordinator
 
@@ -68,7 +65,10 @@ Children send `QUEUE-ADD: <target repo>: <request>` to the coordinator via `send
 - On verified `done` or `cancelled`, call `archive_session` for [eligible workers](references/archive.md) same turn.
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
   and the other to rebase after it merges. When the first merges, tell the second to continue.
-- Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
+- Queue `QUEUE-ADD:` and return its ID. Record prerequisite IDs in the parent's `description`. Only after verified
+  pause (worker confirms work stopped, no running jobs), mark parent `queued`, retaining owner. Otherwise count it.
+  Once every prerequisite succeeds, recheck both limits, reserve `in_progress` with owner, then resume; never respawn.
+  Skip waiting parents in FIFO. Report failed dependencies or cycles as blockers.
 - On intake, done/blocker notice or wake, reconcile verified outcomes. Fill slots oldest eligible first (FIFO across
   `queued` and enabled Triage `decided` via its claim gate). Recount after each launch; never replay uncertain ones.
 - `/queue status` (optional, on request only): sync with `get_sessions_status`; print one line per item. No launches.
