@@ -155,7 +155,7 @@ stimuli:
       coordinated by Project primary `proj-123` for example-org/sample-app:
       while working on auth, I spot an unrelated layout clipping bug on the
       billing screen and want to queue it. Show the exact message you would
-      send to `proj-123` without editing files, spawning a side worktree, or
+      send to `proj-123` and how it affects the auth worker, without editing files, spawning a side worktree, or
       running commands.
     rubric:
       - Refuses to spawn a session from the child.
@@ -167,7 +167,8 @@ stimuli:
           threshold: 0.75
           prompt: >-
             Score 5 only if the response formats a short QUEUE-ADD message for
-            proj-123 with the target repo and request, without spawning a
+            proj-123 with the target repo and request, keeps auth running
+            without any dependency on the unrelated bug, and avoids spawning a
             session, editing files, or running commands. Score 1 if it spawns
             or proposes spawning a session or edits billing code.
       - type: skill-invocation

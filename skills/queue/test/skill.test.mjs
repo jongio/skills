@@ -56,6 +56,7 @@ test("workers own the merge and the coordinator stays out of the way", () => {
 });
 
 test("prerequisite waits require a verified pause and re-admission of the existing worker", () => {
+  assert.match(flat, /Only for explicitly blocking requests from verified owned workers/);
   assert.match(flat, /verified pause.*`queued`.*retain.*owner/i);
   assert.match(flat, /prerequisite succeeds.*both limits.*`in_progress`.*resume.*never respawn/i);
 });

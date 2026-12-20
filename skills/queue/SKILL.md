@@ -65,8 +65,8 @@ Use [Triage](references/triage.md) for observations and reopens. Otherwise do th
 - On verified `done` or `cancelled`, call `archive_session` for [eligible workers](references/archive.md) same turn.
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
   and the other to rebase after it merges. When the first merges, tell the second to continue.
-- Queue `QUEUE-ADD:` and return its ID. Record prerequisite IDs in the parent's `description`. Only after verified
-  pause (worker confirms work stopped, no running jobs), mark parent `queued`, retaining owner. Otherwise count it.
+- Enqueue `QUEUE-ADD:` and return its ID. Only for explicitly blocking requests from verified owned workers:
+  save prerequisite IDs in `description`. After verified pause (no work or jobs running), mark `queued`, retain owner.
   Once every prerequisite succeeds, recheck both limits, reserve `in_progress` with owner, then resume; never respawn.
   Skip waiting parents in FIFO. Report failed dependencies or cycles as blockers.
 - On intake, done/blocker notice or wake, reconcile verified outcomes. Fill slots oldest eligible first (FIFO across
