@@ -134,7 +134,11 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   status outage, fresh owner evidence can return a thread to **To verify**
   without another operator reply. A manual reopen waits for follow-up. Choosing a
   preset sends it immediately and keeps a different draft for follow-up.
-  Use Send or Ctrl+Enter for custom text. The per-user `session-progress` artifact `inbox.json`
+  Use Send or Ctrl+Enter for custom text. Follow-ups include the original
+  question and a thread tag for the owner to echo. When an owner has multiple
+  threads, only a matching request ID or echoed tag can identify a result.
+  Unattributed messages stay in the originating session.
+  The per-user `session-progress` artifact `inbox.json`
   keeps open threads across restarts. Owner replies come from bounded local
   session event tails; open the originating session for older or unavailable
   history. Session-only mode does no fleet discovery.

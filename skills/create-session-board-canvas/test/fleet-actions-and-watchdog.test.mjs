@@ -117,6 +117,58 @@ test("local-only sessions count each pending prompt and suppress exited CLI prom
   ]);
 });
 
+test("one owner's two Inbox threads isolate follow-ups, verification and clearing across tail replay", async (t) => {
+  const awaiting_inputs = ["A", "B"].map((id) => ({ request_id: id, question: `Question ${id}` }));
+  const replies = [];
+  const messages = [];
+  let time = 1000;
+  const service = createFleetService({
+    hostSessionId: "root", now: () => ++time, inboxStore: memoryStore(),
+    executeHostTool: async (name, args) => {
+      if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "owner", parent_session_id: "root" }];
+      if (name === "get_sessions_status") return [{ id: "owner", activity: "idle", awaiting_inputs }];
+      if (name === "answer_session_input") awaiting_inputs.splice(awaiting_inputs.findIndex((q) => q.request_id === args.request_id), 1);
+      if (name === "send_session_message") messages.push(args);
+      return { ok: true };
+    },
+    workerClient: { scan: async () => ({ sessions: [{ id: "owner", tailState: { activity: "idle", replies } }] }) },
+  });
+  t.after(() => service.shutdown());
+  const refresh = async () => (await service.refreshFleet()).inbox;
+  const [a, b] = await refresh();
+  const target = (item) => ({ itemId: item.id, projectId: item.projectId });
+  const result = (text, requestId) => replies.push({ text, requestId, at: new Date(++time).toISOString() });
+  for (const item of [a, b]) {
+    await service.answerInput({ targetSessionId: item.sessionId, requestId: item.requestId, answer: `Answer ${item.requestId}` });
+  }
+  await service.inboxAction({ ...target(b), operation: "reply", message: "Check this one." });
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].session_id, "owner");
+  assert.match(messages[0].message, /Question B[\s\S]*Check this one\./);
+  assert.doesNotMatch(messages[0].message, /Question A/);
+  const [tag] = messages[0].message.match(/\[inbox:[a-f0-9]+\]/);
+  result("Ambiguous result");
+  result(`${tag}\nConflicting metadata`, "A");
+  assert.deepEqual((await refresh()).map((i) => i.stage), ["working", "working"]);
+  result(`${tag}\nB result`);
+  const [pending, ready] = await refresh();
+  assert.deepEqual(pending.conversation.map((m) => m.text), ["Answer A"]);
+  assert.deepEqual(ready.conversation.map((m) => m.text), ["Answer B", "Check this one.", "B result"]);
+  assert.equal(pending.stage, "working");
+  assert.equal(ready.stage, "verify");
+  await assert.rejects(service.inboxAction({ ...target(a), operation: "verify", conversationId: ready.conversationId }), /no result/);
+  await service.inboxAction({ ...target(b), operation: "verify", conversationId: ready.conversationId });
+  result("Late unscoped response");
+  const remaining = await refresh();
+  assert.deepEqual(remaining.map((i) => [i.id, i.stage, i.conversation.length]), [[a.id, "working", 1]]);
+  result("A result", "A");
+  const [verified] = await refresh();
+  assert.equal(verified.stage, "verify");
+  assert.deepEqual(verified.conversation.map((m) => m.text), ["Answer A", "A result"]);
+  await service.inboxAction({ ...target(a), operation: "verify", conversationId: verified.conversationId });
+  assert.deepEqual(await refresh(), []);
+});
+
 test("mixed questions and elicitations stay independently actionable in either order", async (t) => {
   const inputs = [{ request_id: "q", question: "Which guide?" }, { request_id: "e", kind: "elicitation", message: "Sign in" }];
   for (const awaiting_inputs of [inputs, [...inputs].reverse()]) {

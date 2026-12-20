@@ -4,6 +4,23 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 
+export function threadTag(item) {
+  const key = JSON.stringify([item.projectId, item.sessionId, item.id]);
+  return `[inbox:${createHash("sha256").update(key).digest("hex").slice(0, 24)}]`;
+}
+
+function attributedReply(row, msg, siblings) {
+  const tags = msg.text.match(/\[inbox:[^\]\r\n]*\]/gi) || [];
+  if (msg.requestId && msg.requestId !== row.requestId) return null;
+  if (tags.length) {
+    const tag = threadTag(row);
+    if (!msg.text.startsWith(tag) || tags.some((value) => value !== tag)) return null;
+    return msg.text.slice(tag.length).trim();
+  }
+  if (msg.requestId) return siblings.some((other) => other.id !== row.id && other.requestId === msg.requestId) ? null : msg.text;
+  return row.requiresTag ? null : msg.text;
+}
+
 async function release(dir, marker) {
   if (marker) await unlink(join(dir, marker));
   try {
@@ -89,10 +106,15 @@ export function createInbox(store, now) {
       if (!row) {
         row = {
           id: item.id, sessionId: item.sessionId, projectId: item.projectId, kind: item.kind,
+          requestId: item.requestId || null,
           context: item.question || item.summary || item.message || item.reason,
           conversation: [],
         };
         rows.push(row);
+        const siblings = rows.filter((r) => r.sessionId === item.sessionId);
+        if (siblings.length > 1) {
+          for (const sibling of siblings) sibling.requiresTag = true;
+        }
       }
       const at = new Date(sentAt).toISOString();
       if (!row.sentAt || sentAt >= Date.parse(row.sentAt)) {
@@ -108,13 +130,30 @@ export function createInbox(store, now) {
   async function project(live, owners) {
     await update((rows) => {
       let changed = false;
+      const bySession = Map.groupBy([...live, ...rows], (item) => item.sessionId);
       for (const row of rows) {
         const owner = owners.get(row.sessionId);
         if (!owner || owner.projectId !== row.projectId) continue;
+        const siblings = bySession.get(row.sessionId);
+        // Keep the restriction after a sibling clears so replaying the event tail
+        // cannot turn previously ambiguous evidence into a single-thread result.
+        if (!row.requiresTag && siblings.some((i) => i.id !== row.id)) {
+          row.requiresTag = true;
+          changed = true;
+        }
         for (const msg of owner.replies) {
           if (Date.parse(msg.at) <= Date.parse(row.conversation[0].at) || !Number.isFinite(Date.parse(msg.at))) continue;
-          if (row.conversation.some((m) => m.at === msg.at && m.text === msg.text)) continue;
-          row.conversation.push({ author: "Copilot", ...msg });
+          const text = attributedReply(row, msg, siblings);
+          if (!text) continue;
+          const existing = row.conversation.find((m) => m.author === "Copilot" && m.at === msg.at && m.text === text);
+          if (existing) {
+            if (row.requiresTag && !existing.scoped) {
+              existing.scoped = true;
+              changed = true;
+            }
+            continue;
+          }
+          row.conversation.push({ author: "Copilot", at: msg.at, text, scoped: Boolean(msg.requestId || msg.text !== text) });
           row.conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
           changed = true;
         }
@@ -131,7 +170,8 @@ export function createInbox(store, now) {
       if (!owner || owner.projectId !== row.projectId) continue;
       const current = items.find((i) => i.id === row.id);
       const last = row.conversation.at(-1);
-      const ready = !current && owner.complete && last?.author === "Copilot" && Date.parse(last.at) > Date.parse(row.sentAt);
+      const ready = !current && owner.complete && last?.author === "Copilot" &&
+        (!row.requiresTag || last.scoped) && Date.parse(last.at) > Date.parse(row.sentAt);
       const item = current || {
         id: row.id, sessionId: row.sessionId, kind: row.kind, message: row.context,
         sessionTitle: owner.title, surface: owner.surface, deepLink: owner.deepLink,

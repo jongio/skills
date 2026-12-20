@@ -1,6 +1,6 @@
 
 import { createGithubBuildsClient } from "./github-builds.mjs";
-import { createInbox } from "./inbox.mjs";
+import { createInbox, threadTag } from "./inbox.mjs";
 import { buildProjectOverview, resolveScopedRepoTargets } from "./project-overview.mjs";
 import { createRepoProbe } from "./repo-probe.mjs";
 import {
@@ -1447,6 +1447,7 @@ export function createFleetService({
     if (operation === "check") return { status: state.inboxIncomplete || item?.unavailable ? "Status unavailable" : item?.status || "No longer listed" };
     if (!item || item.sessionId !== before.sessionId) throw new Error("Owner changed. Refresh the inbox.");
     if (operation === "verify") {
+      if (before.stage !== "verify" && item.stage !== "verify") throw new Error("This thread has no result to verify.");
       if (item.stage !== "verify" || !conversationId || conversationId !== item.conversationId) {
         if (item.stage !== "verify") {
           await threads.reply(item, "Verification failed. Review current status.", now(), item.unavailable ? "unavailable" : "manual");
@@ -1561,10 +1562,13 @@ export function createFleetService({
       throw new Error("Target session is blocked on an input question; answer the question first before sending a message.");
     }
 
+    const routed = item
+      ? `Inbox follow-up. Start your response with ${threadTag(item)} on its own line.\nOriginal request (context only): ${JSON.stringify(item.question || item.summary || item.message || item.reason)}\n\n${text}`
+      : text;
     const sentAt = now();
     if (id === hostSessionId) {
       if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
-      await askHostAgent(text);
+      await askHostAgent(routed);
       if (item) await threads.reply(item, text, sentAt);
       return { ok: true, targetSessionId: id, selfRouted: true };
     }
@@ -1576,7 +1580,7 @@ export function createFleetService({
     if (!executeHostTool) throw new Error("Cross-session messaging tool is unavailable in this environment");
     const args = {
       session_id: id,
-      message: text,
+      message: routed,
       delivery_mode: deliveryMode,
     };
     if (mode) args.mode = mode;

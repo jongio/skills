@@ -286,7 +286,7 @@ function applyEventsChunk(parserState, content) {
     const reqKey = String(data.requestId || data.request_id || "").trim() || "__default__";
 
     if (type === "assistant.message" && !isChildEvent && at && typeof data.content === "string" && data.content.trim()) {
-      parserState.replies.push({ at, text: data.content });
+      parserState.replies.push({ at, text: data.content, ...(reqKey !== "__default__" ? { requestId: reqKey } : {}) });
       while (parserState.replies.length > 1 && parserState.replies.reduce((n, r) => n + r.text.length, 0) > EVENTS_TAIL_BYTES) {
         parserState.replies.shift();
       }
