@@ -30,10 +30,12 @@ For ordinary queue requests, do these steps and nothing else:
    via `send_session_message`." Preserve read-only scope instead of giving implementation orders for investigations.
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
-   column below, keeping rows. Save kickoff in `description`, enqueue time in `updated_at`, and `heavy` (1 for
+   column below, keeping rows. Save kickoff in `description`, UTC enqueue time in `updated_at`, and `heavy` (1 for
    native builds, emulators or VMs). Leave `queued` when `max_active_workers` (default 4) is full or when
    the item is heavy and `max_heavy_workers` (default 2) is full. Count `in_progress` and unresolved launches
-   including [Triage](references/triage.md#heavy-capacity). Apply FIFO below before step 4.
+   including [Triage](references/triage.md#heavy-capacity). Preserve enqueue times while waiting.
+   Before each ordinary launch or refill, reserve the FIFO row as `in_progress` with empty owner. Include its ID
+   in the kickoff. Keep it counted until verified by ID; requeue only on proof no launch occurred.
 4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
    (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`)). Omit `notify_on_idle`.
    On every worker spawn (including retries and Triage), pass `model_routing_json.worker` into kickoff:
@@ -42,7 +44,7 @@ For ordinary queue requests, do these steps and nothing else:
    Without a worker model, persist the resolved concrete coordinator model as worker default. Pin the coordinator.
    Replace only on verified unavailability or user request; disclose unsupported routing. Without `create_session`,
    use a `git worktree` from the default branch and run `go` there for implementation.
-5. **Record one line**: `id` (`Q-01`, `Q-02`, ...), `title`, `target_repo`, `owner_session_id`, `status`
+5. **Record one line** (update in place): `id` (`Q-01`, ...), `title`, `target_repo`, `owner_session_id`, `status`
    (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), and `heavy`.
 6. **Reply in one sentence** per item: ID, title, and worker session or waiting reason.
 

@@ -38,3 +38,9 @@ pre-approved route. Deferred issues stay quiet until reopened.
 npm test
 npm run eval:lint
 ```
+
+For a version comparison, use Copilot Evals to open the repository's
+`experiments/queue-continuity.experiment.yaml` in a checkout containing
+the pinned commit. Verify it with `git cat-file -e e2b4fdf462464d13366389a69cdd60dd2d9f88f8:skills/queue`.
+After run approval, the native runtime prepares the ignored baseline directory
+from Git. Plain Vally cannot prepare that directory. Model trials may cost credits.

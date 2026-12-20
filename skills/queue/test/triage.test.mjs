@@ -221,8 +221,9 @@ test("dispatch: unresolved light launch counts once, even before row insertion",
   store.init();
   store.limit("max_active_workers", "1");
   store.reserve();
-  store.decide("investigate", "investigate");
+  store.decide("investigate", "investigate", { effect_scope: JSON.stringify({ ...eligible, heavy: false }) });
   assert.equal(store.claim(), 1);
+  assert.equal(store.heavySlots(), 0);
   const other = { issue: "I_second", token: "second" };
   store.reserve(other);
   store.decide("go", "go", other);

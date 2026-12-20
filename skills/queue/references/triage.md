@@ -22,7 +22,9 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
    complete evidence, dispatch on and a matching pre-approved route. Otherwise Ask. Never auto-assign.
 3. **Record and claim.** Save the issue/token, decision and action (`none` for Defer/notice/manual handoff) with `decide`.
    Store `user` or `policy` origin and JSON `effect_scope` with the confirmed `targetRepo`, assignee or instructions.
-   For dispatch include boolean `heavy` (missing means heavy). Record decision time for FIFO ordering.
+   For dispatch include boolean `heavy` (missing means heavy) and UTC ISO `decidedAt` in `effect_scope` at decision.
+   Preserve `decidedAt` across retries. Order with queued `updated_at` by instant then queue ID; legacy undated
+   decisions go first by queue ID.
    For auto-go, also save verified `area` (if known), `labels`, and booleans `evidenceComplete`, `straightforward`,
    and `existingWork`. Recheck those facts before claiming. SQL requires the first matching route's pre-approval.
    Mark `manual_only` on reservation. Before `claim`, recheck policy, evidence, saved scope and authority; pass the exact
@@ -49,8 +51,9 @@ Use UTC times for `reopen`; supply `observed_label` only when verified added aft
 ## Heavy capacity
 
 Run `schema` after ensuring `project_queue` exists, including on upgrades. Even with Triage disabled, use `heavy_slots`
-for both paths when its store exists: `active` counts all workers, `occupied` the heavy subset. Keep uncertain launches
-`blocked` until verified. Without a Triage store count `in_progress` rows directly. If the store is unreadable, pause
+for both paths when its store exists: `active` counts all workers, `occupied` the heavy subset. Until verified, keep
+claimed Triage launches `blocked` and ordinary reservations `in_progress` with empty owner.
+Without a Triage store count `in_progress` rows directly. If the store is unreadable, pause
 dispatch. Merge decision times with ordinary enqueue times; recheck eligibility before each launch.
 
 **Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and

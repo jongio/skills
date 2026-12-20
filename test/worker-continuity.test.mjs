@@ -24,6 +24,7 @@ test("contract: explicit Auto tier survives every dispatch", () => {
 test("contract: reconcile before FIFO refill across intake paths", () => {
   assert.match(queue, /reconcile.*oldest eligible.*Triage/i);
   assert.match(queue, /`max_active_workers` \(default 4\)/);
+  assert.match(queue, /Before each ordinary launch or refill.*`in_progress` with empty owner.*Keep it counted/);
   assert.match(queue, /free commit memory.*bounded retry/i);
 });
 
