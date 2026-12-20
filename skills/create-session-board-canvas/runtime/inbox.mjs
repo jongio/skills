@@ -218,7 +218,7 @@ export function createInbox(store, now) {
         if (prev && (prev.updated > item.updated || (prev.version === item.version &&
           (prev.cleared || (!item.cleared && prev.sourceId === item.sourceId))))) continue;
         const replies = item.cleared ? [] : (prev?.replies || []).filter((reply) =>
-          !item.conversation.some((m) => m.author === reply.author && m.text === reply.text));
+          !item.conversation.some((m) => m.author === reply.author && m.text === reply.text && m.at === reply.at));
         const row = { kind: "saved", id: item.id, sessionId: item.sessionId, projectId: item.projectId,
           version: item.version, updated: item.updated, sourceId: item.sourceId, cleared: Boolean(item.cleared), replies };
         if (prev?.sentAt && !item.cleared && !(item.stage === "waiting" &&

@@ -182,13 +182,17 @@ test("saved replies merge across panels, survive metadata edits and require a sc
   await first.savedAction(card, "reply", "Try large");
   await second.savedAction(other, "reply", "Try small");
   await assert.rejects(second.savedAction(other, "verify"), /changed/);
+  source.messages = [{ by: "You", body: "Try small", at: new Date(1500).toISOString() },
+    { by: "You", body: "Try large", at: new Date(2000).toISOString() }];
   source.steps = ["Check the sample"];
   source.version = "two";
   replies.push({ at: new Date(2500).toISOString(), text: `${threadTag(card)}\nEarlier result` },
     { at: new Date(4000).toISOString(), text: "Unrelated response" });
   const [pending] = await project(first);
   assert.equal(pending.stage, "working");
-  assert.deepEqual(pending.conversation.map((m) => m.text), ["Try large", "Try small"]);
+  assert.deepEqual(pending.conversation.map((m) => m.text), ["Try small", "Try large", "Try small"]);
+  assert.deepEqual(await first.project([], new Map([["owner", owner]]), []), []);
+  assert.deepEqual((await project(first))[0].conversation, pending.conversation);
   replies.push({ at: new Date(5000).toISOString(), text: `${threadTag(card)}\nResult ready` });
   owner.complete = false;
   assert.equal((await project(first))[0].stage, "working");
