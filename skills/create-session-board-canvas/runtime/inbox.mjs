@@ -18,14 +18,14 @@ function savedItems(sources, owners) {
     const owner = owners.get(source.sessionId);
     if (!owner) continue;
     for (const raw of source.items) {
-      if (typeof raw?.id !== "string" || !raw.id.trim() || raw.id.length > 256) continue;
+      if (typeof raw?.id !== "string" || !raw.id.trim() || raw.id.length > (source.operator ? 1024 : 256)) continue;
       if (typeof raw.version !== "string" || !raw.version.trim()) continue;
       const version = raw.version;
       if (typeof raw.at !== "string" || !Number.isFinite(Date.parse(raw.at))) continue;
       const messages = Array.isArray(raw.messages) ? raw.messages : [];
       const updated = [raw.at, raw.answeredAt, raw.clearedAt, ...messages.map((m) => m?.at)]
         .reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
-      const id = `saved:${JSON.stringify([source.sessionId, raw.id])}`;
+      const id = `${source.operator ? "decision" : "saved"}:${JSON.stringify([source.sessionId, raw.id])}`;
       const previous = items.get(id);
       if (previous && (previous.updated > updated || (previous.updated === updated && previous.cleared))) continue;
       if (typeof raw.status !== "string") continue;
@@ -48,7 +48,8 @@ function savedItems(sources, owners) {
       }
       conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
       const item = {
-        id, savedId: raw.id, kind: "saved", tracked: true, version, updated, stage, sessionId: source.sessionId,
+        id, savedId: raw.id, kind: source.operator ? "operator_attention" : "saved", tracked: true,
+        version, updated, stage, sessionId: source.sessionId,
         projectId: owner.projectId, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
         title: raw.title, message: typeof raw.detail === "string" ? raw.detail : "",
         steps: strings(raw.steps), choices: strings(raw.choices), conversation,
@@ -179,18 +180,22 @@ export function createInbox(store, now) {
     });
   }
 
-  async function savedAction(item, operation, text) {
+  async function savedAction(item, operation, text, sentAt = now()) {
     await update((rows) => {
       const row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
-      if (!row || row.sourceId !== item.sourceId || row.cleared || !isDeepStrictEqual(row.replies, item.localReplies)) {
+      if (!row || row.sourceId !== item.sourceId || row.cleared ||
+          (operation !== "reply" && !isDeepStrictEqual(row.replies, item.localReplies))) {
         throw new Error("Saved request changed. Refresh the Inbox.");
       }
       if (operation === "verify") {
         row.cleared = true;
         row.replies = [];
       } else {
-        row.stage = operation === "reply" ? "working" : "waiting";
-        row.replies.push({ author: operation === "reply" ? "You" : "Verification", text, at: new Date(now()).toISOString() });
+        if (!row.sentAt || sentAt >= row.sentAt) {
+          row.stage = operation === "reply" ? "working" : "waiting";
+          row.sentAt = sentAt;
+        }
+        row.replies.push({ author: operation === "reply" ? "You" : "Verification", text, at: new Date(sentAt).toISOString() });
       }
       return true;
     });
@@ -209,15 +214,30 @@ export function createInbox(store, now) {
           !item.conversation.some((m) => m.author === reply.author && m.text === reply.text));
         const row = { kind: "saved", id: item.id, sessionId: item.sessionId, projectId: item.projectId,
           version: item.version, updated: item.updated, sourceId: item.sourceId, cleared: Boolean(item.cleared), replies };
+        if (prev?.sentAt && !item.cleared && !(item.stage === "waiting" &&
+            (item.version !== prev.version || item.updated > prev.updated))) {
+          row.sentAt = prev.sentAt;
+          row.stage = prev.stage;
+        }
         if (index < 0) rows.push(row);
         else rows[index] = row;
         changed = true;
       }
       const bySession = Map.groupBy([...live, ...rows.filter((r) => r.kind !== "saved" || (!r.cleared && saved.has(r.id)))], (item) => item.sessionId);
       for (const row of rows) {
-        if (row.kind === "saved") continue;
         const owner = owners.get(row.sessionId);
         if (!owner || owner.projectId !== row.projectId) continue;
+        if (row.kind === "saved") {
+          if (row.cleared || !row.sentAt || !saved.has(row.id)) continue;
+          for (const msg of owner.replies) {
+            if (!(Date.parse(msg.at) > row.sentAt) || !msg.text.startsWith(threadTag(row))) continue;
+            const text = attributedReply(row, msg, []);
+            if (!text || row.replies.some((r) => r.at === msg.at && r.text === text)) continue;
+            row.replies.push({ author: "Copilot", at: msg.at, text });
+            changed = true;
+          }
+          continue;
+        }
         const siblings = bySession.get(row.sessionId);
         // Keep the restriction after a sibling clears so replaying the event tail
         // cannot turn previously ambiguous evidence into a single-thread result.
@@ -256,7 +276,10 @@ export function createInbox(store, now) {
         const item = saved.get(row.id);
         if (!item || row.cleared || item.cleared || item.sourceId !== row.sourceId) continue;
         const conversation = [...item.conversation, ...row.replies].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-        items.push({ ...item, stage: row.stage || item.stage, conversation, localReplies: row.replies,
+        const latest = conversation.at(-1);
+        const answered = row.stage === "working" && owner.complete && ["Copilot", "Resolved", "Verified"].includes(latest?.author) &&
+          Date.parse(latest.at) > row.sentAt;
+        items.push({ ...item, stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
           canVerify: owner.complete, conversationId: digest([item.sourceId, row.replies]) });
         continue;
       }
@@ -279,7 +302,7 @@ export function createInbox(store, now) {
       const owner = owners.get(item.sessionId);
       return {
         ...item, projectId: owner.projectId, projectName: owner.projectName,
-        verifiedAt: item.kind === "saved" ? item.checkedAt : owner.verifiedAt,
+        verifiedAt: item.checkedAt || owner.verifiedAt, statusReason: owner.statusReason,
         status: owner.status, unavailable: owner.unavailable,
         canReply: owner.canReply, external: owner.external,
       };

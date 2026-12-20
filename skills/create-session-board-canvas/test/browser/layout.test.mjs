@@ -131,7 +131,7 @@ async function launchBrowser() {
   }
 }
 
-async function startFixtureCanvas(t, saved = []) {
+async function startFixtureCanvas(t, saved = [], reports = []) {
   const home = makeTempDir(t);
   const coordDir = join(home, "session-state", "coord-root");
   const workerRelDir = join(home, "session-state", "worker-release");
@@ -146,11 +146,18 @@ async function startFixtureCanvas(t, saved = []) {
   const savedDir = join(home, "session-state", "other-root", "extensions", "waiting-on-you");
   mkdirSync(savedDir, { recursive: true });
   writeFileSync(join(savedDir, "inbox.json"), JSON.stringify({ items: saved }));
+  if (reports.length) {
+    const boardDir = join(coordDir, "files", "session-progress");
+    mkdirSync(boardDir, { recursive: true });
+    writeFileSync(join(boardDir, "board.json"), JSON.stringify({ reports }));
+    writeFileSync(join(savedDir, "inbox.json"), "{");
+  }
 
   const messages = [];
   let answered = false;
   const fleetService = createFleetService({
     hostSessionId: "coord-root",
+    askHostAgent: async (prompt) => { messages.push(prompt); return "sample-message-id"; },
     pollIntervalMs: 60_000,
     executeHostTool: async (name, args) => {
       if (name === "answer_session_input" || name === "send_session_message") {
@@ -174,6 +181,9 @@ async function startFixtureCanvas(t, saved = []) {
         ];
       }
       if (name === "get_sessions_status") {
+        if (reports.length) return { resultType: "success", textResultForLlm: JSON.stringify({ sessions: [
+          { project_session_id: "coord-root", activity: { status: "busy" } },
+        ] }) };
         return [
           { id: "docs", activity: "waiting", awaiting_input: { request_id: "req-1", question: "Which guide?" } },
           answered ? { id: "worker-release", activity: "idle" } : {
@@ -322,6 +332,39 @@ async function startFixtureCanvas(t, saved = []) {
   } };
 }
 
+test("compact owner decisions stay actionable despite an unrelated broken saved source", async (t) => {
+  const decisions = ["Guide", "Theme"].map((title) => ({
+    id: title, title, bullets: [`Pick a ${title.toLowerCase()}`], choices: [`Use ${title}`], detail: "Technical context ".repeat(20),
+  }));
+  const { panel, messages } = await startFixtureCanvas(t, [], [
+    { id: "r1", actorId: "primary", goalId: null, at: "2026-01-01T12:00:00Z", requiresOperator: true,
+      message: "Unrelated summary", decisions },
+    { id: "r2", actorId: "helper", goalId: null, at: "2026-01-01T12:00:00Z", requiresOperator: true,
+      message: "Approve the proposal? This is a plain report." },
+  ]);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 660 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  const card = page.locator(".decision-card").filter({ has: page.getByRole("heading", { name: "Guide", exact: true }) });
+  await card.getByText("Pick a guide").waitFor();
+  assert.equal(await page.locator(".decision-card").count(), 3);
+  assert.equal(await page.getByRole("button", { name: /Approve/ }).count(), 0);
+  assert.doesNotMatch(await card.innerText(), /Technical context|Unrelated summary|Unavailable/);
+  await card.getByRole("button", { name: "Check status" }).click();
+  await card.locator(".inbox-feedback").waitFor();
+  assert.equal(await card.locator(".inbox-feedback").innerText(), "Input requested");
+  assert.deepEqual((await auditLayout(page, "compact-decisions")).issues, []);
+  await card.getByRole("button", { name: "Use Guide" }).evaluate((button) => { button.click(); button.click(); });
+  await page.getByRole("button", { name: "With Copilot (1)" }).waitFor();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Pick a guide[\s\S]*Use Guide$/);
+  assert.doesNotMatch(messages[0], /Theme|Unrelated summary/);
+  assert.equal(await page.getByRole("button", { name: "Use Theme" }).count(), 1);
+});
+
 test("saved follow-up is visible without a live prompt and submits the preset to its owner", async (t) => {
   const { panel, messages } = await startFixtureCanvas(t, [{
     id: "guide", version: "v-next", title: "Guide format", detail: "Select a format.",
@@ -337,13 +380,14 @@ test("saved follow-up is visible without a live prompt and submits the preset to
   await page.getByRole("button", { name: /^Inbox/ }).click();
   await page.getByLabel("Filter by project").selectOption("other-root");
   const card = page.locator(".inbox-card").filter({ hasText: "Guide format" });
-  await card.getByText("New follow-up").waitFor();
-  assert.match(await card.innerText(), /Old answer/);
-  assert.equal(await card.locator("ol li").first().innerText(), "Review the options");
+  await card.locator(".inbox-prompt span").filter({ hasText: "New follow-up" }).waitFor();
+  assert.doesNotMatch(await card.innerText(), /Old answer/);
+  assert.equal(await card.locator("ul li").first().innerText(), "Review the options");
   assert.deepEqual((await auditLayout(page, "saved-inbox")).issues, []);
   await card.getByRole("button", { name: "Use compact format" }).click();
   await page.getByRole("button", { name: "With Copilot (1)" }).click();
-  await card.getByText("Use compact format", { exact: true }).waitFor();
+  await card.locator(".inbox-prompt span").filter({ hasText: "Use compact format" }).waitFor();
+  assert.equal(await card.locator(".inbox-prompt span").innerText(), "Use compact format");
   assert.equal(messages.length, 1);
   assert.equal(messages[0].session_id, "other-root");
 });
@@ -372,12 +416,12 @@ test("Inbox filters by coordinator, keeps replies and verifies the latest result
   const reply = page.getByLabel("Reply to owner");
   assert.equal(await reply.inputValue(), "Check the build.");
   await reply.press("Control+Enter");
-  await page.getByText("Check the build.", { exact: true }).waitFor();
+  await page.locator(".inbox-prompt span").filter({ hasText: "Check the build." }).waitFor();
   assert.equal(messages[1].session_id, "worker-release");
   complete("Build checked.");
   await click("Refresh all");
   await click("To verify (1)");
-  await page.getByText("Build checked.").waitFor();
+  await page.locator(".inbox-prompt span").filter({ hasText: "Build checked." }).waitFor();
   await click("Verification failed");
   await click("Waiting on you (2)");
   await reply.fill("Check again.");
@@ -386,7 +430,7 @@ test("Inbox filters by coordinator, keeps replies and verifies the latest result
   complete("Confirmed again.");
   await click("Check status");
   await click("To verify (1)");
-  await page.getByText("Confirmed again.").waitFor();
+  await page.locator(".inbox-prompt span").filter({ hasText: "Confirmed again." }).waitFor();
   await click("Verify & clear");
   await page.getByText("No items in To verify.").waitFor();
   assert.equal(await page.locator(".inbox-card").count(), 0);

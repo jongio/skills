@@ -68,13 +68,13 @@ test("closed-panel saved decisions survive idle and busy owners and require a cu
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "inbox.json"), JSON.stringify({ items }));
   };
-  write("owner", [item, { ...item, version: "older", status: "Sent", messages: [] },
+  write("local-owner", [item, { ...item, version: "older", status: "Sent", messages: [] },
     { ...item, id: "sent", status: "Sent" }, { ...item, id: "closed", status: "Closed" },
     { ...item, id: "cleared", status: "Closed", clearedAt: stamp(4) }]);
   write("unrelated", [{ ...item, title: "Excluded" }]);
   write("archived", [{ ...item, title: "Archived" }]);
-  const dir = join(home, "session-state", "owner");
-  writeFileSync(join(dir, "workspace.yaml"), "id: owner\n");
+  const dir = join(home, "session-state", "local-owner");
+  writeFileSync(join(dir, "workspace.yaml"), "id: local-owner\nmc_session_id: owner\n");
   writeFileSync(join(dir, "events.jsonl"), '{"type":"session.idle"}\n');
   let activity = "busy";
   let receipt = { ok: false, message: "Rejected" };
@@ -112,7 +112,7 @@ test("closed-panel saved decisions survive idle and busy owners and require a cu
   assert.equal((await fleet.refreshFleet()).sharedInbox.length, 2);
   await assert.rejects(action(waiting, "reply"), /Rejected/);
   assert.equal(fleet.snapshot().sharedInbox[0].stage, "waiting");
-  write("owner", [{ ...item, version: "next", at: stamp(5) }]);
+  write("local-owner", [{ ...item, version: "next", at: stamp(5) }]);
   await assert.rejects(action(waiting, "reply"), /changed/);
   assert.equal(sent.length, 1);
   receipt = { status: "accepted" };
@@ -120,9 +120,9 @@ test("closed-panel saved decisions survive idle and busy owners and require a cu
   assert.equal(sent[1].session_id, "owner");
   assert.match(sent[1].message, /Choose a guide[\s\S]+Short/);
   assert.equal(fleet.snapshot().sharedInbox[0].stage, "working");
-  write("owner", [{ ...item, version: "follow-up", at: stamp(6) }]);
+  write("local-owner", [{ ...item, version: "follow-up", at: stamp(6) }]);
   assert.equal((await fleet.refreshFleet()).sharedInbox[0].stage, "waiting");
-  write("owner", [{ ...item, version: "follow-up", clearedAt: stamp(7) }]);
+  write("local-owner", [{ ...item, version: "follow-up", clearedAt: stamp(7) }]);
   assert.deepEqual((await fleet.refreshFleet()).sharedInbox, []);
 });
 

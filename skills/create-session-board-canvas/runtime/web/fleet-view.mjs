@@ -80,12 +80,13 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
   const safeLink = safeDeepLinkUrl(item.deepLink);
   const safeRestart = safeDeepLinkUrl(item.restartDeepLink);
   const context = item.question || item.summary || item.message || item.reason;
-  const instructions = item.kind === "paused" ? ["Check the owner session for progress.", "No reply is required."] : item.stage === "verify"
-    ? ["Check the result independently in the originating session.", "Confirm success or reopen for follow-up."]
-    : item.tracked || item.canReply
-      ? ["Review the conversation and current status.", "Reply to the owner if more work is needed."]
-      : ["Review the request and its context.", item.canAnswerInline ? "Send your answer below." :
-          item.canRespondInline ? "Approve the plan or request changes." : item.canWakeInline ? "Check the session before waking it." : "Complete the action in the originating session."];
+  const compact = ["operator_attention", "saved", "paused"].includes(item.kind);
+  const lines = text(context).split(/\n+|(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const heading = item.title || (lines[0]?.length > 96 ? `${lines[0].slice(0, 93)}...` : lines[0]);
+  const bullets = item.steps?.length ? item.steps : lines.slice(item.title ? 0 : 1).filter((s) => s.length <= 140);
+  const history = list(item.conversation);
+  const latest = history.at(-1);
+  const showDetails = compact && context && (item.steps?.length || lines.length > 3 || lines.some((s) => s.length > 96));
 
   async function act(operation, reply = freeform) {
     if (busy) return;
@@ -95,7 +96,7 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
       const result = await invoke("inbox_action", {
         itemId: item.id, projectId: item.projectId, operation,
         ...(operation === "reply" ? { message: reply.trim() } : {}),
-        ...(operation === "verify" || item.kind === "saved" ? { conversationId: item.conversationId } : {}),
+        ...(operation === "verify" || item.sourceId ? { conversationId: item.conversationId } : {}),
       });
       if (operation === "reply" && reply.trim() === freeform.trim()) setFreeform("");
       setFeedbackMsg(result?.status || "Updated.");
@@ -185,10 +186,11 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
   const kindTone = item.kind === "ask_user" || item.kind === "pending_plan" ? "attention"
     : item.kind === "circuit_open" || item.kind === "attention_only" ? "danger" : "accent";
 
-  return html`<article class="ck-card inbox-card">
+  return html`<article class=${`ck-card inbox-card ${compact ? "decision-card" : ""}`}>
+    ${compact && html`<h3>${heading || "Operator decision"}</h3>`}
     <div class="inbox-card-header">
       <div class="inbox-identity">
-        <${Badge} tone=${kindTone}>${pretty(item.kind)}</${Badge}>
+        ${!compact && html`<${Badge} tone=${kindTone}>${pretty(item.kind)}</${Badge}>`}
         <strong>Owner: ${item.sessionTitle}</strong>
         <span class="ck-caption">${item.projectName} · ${surfaceLabel(item.surface)}</span>
       </div>
@@ -202,18 +204,21 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
     </div>
 
     <div class="inbox-body">
-      <p class="ck-caption">${stages[item.stage || "waiting"]} · ${item.status || "Unknown"} · Last verified: ${item.verifiedAt ? new Date(item.verifiedAt).toLocaleString() : "Unavailable"}</p>
-      ${item.title && html`<strong>${item.title}</strong>`}
-      <ol>${(item.steps?.length ? item.steps : instructions).map((step, i) => html`<li key=${i}>${step}</li>`)}</ol>
+      <p class="ck-caption">${stages[item.stage || "waiting"]} · ${item.status || "Unknown"} · ${item.verifiedAt ? `Last verified: ${new Date(item.verifiedAt).toLocaleString()}` : item.statusReason || "Check owner status"}</p>
+      ${compact && bullets.length > 0 && html`<ul>${bullets.slice(0, 4).map((step, i) => html`<li key=${i}>${step}</li>`)}</ul>`}
+      ${showDetails && html`<details><summary>Details</summary><p class="inbox-prompt preserve-lines">${context}</p></details>`}
     </div>
     ${item.tracked && html`<div class="inbox-body">
-      <p class="inbox-prompt preserve-lines">${context}</p>
-      ${item.conversation.map((entry, i) => html`<div key=${i}>
+      ${!compact && html`<p class="inbox-prompt preserve-lines">${context}</p>`}
+      ${latest && html`<p class="inbox-prompt"><strong>${latest.author}:</strong> <span>${latest.text.length > 140 ? `${latest.text.slice(0, 137)}...` : latest.text}</span></p>`}
+      ${history.length > 0 && html`<details><summary>History (${history.length})</summary>
+      ${history.map((entry, i) => html`<div key=${i}>
         <strong>${entry.author}</strong> <span class="ck-caption">${new Date(entry.at).toLocaleString()}</span>
         <p class="inbox-prompt preserve-lines">${entry.text}</p>
-        ${entry.steps?.length > 0 && html`<ol>${entry.steps.map((step, index) => html`<li key=${index}>${step}</li>`)}</ol>`}
+        ${entry.steps?.length > 0 && html`<ul>${entry.steps.map((step, index) => html`<li key=${index}>${step}</li>`)}</ul>`}
       </div>`)}
-      ${item.kind === "saved" && item.stage === "waiting" && item.canReply && html`<div class="choice-row">
+      </details>`}
+      ${item.sourceId && item.stage === "waiting" && item.canReply && html`<div class="choice-row">
         ${item.choices.map((choice) => html`<button type="button" key=${choice} class="ck-btn ck-btn-sm" disabled=${busy}
           onClick=${() => act("reply", choice)}>${choice}</button>`)}
       </div>`}
@@ -262,7 +267,7 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
       </div>`}
     </div>`}
 
-    ${!item.tracked && (item.kind === "permission" || item.kind === "elicitation" || item.kind === "operator_attention" || item.kind === "paused") && html`<div class="inbox-body">
+    ${!item.tracked && (item.kind === "permission" || item.kind === "elicitation") && html`<div class="inbox-body">
       <p class="inbox-prompt">${item.message || "Approval or interactive sign-in required in the session."}</p>
     </div>`}
 
@@ -283,7 +288,7 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
     </div>`}
 
     ${item.canReply && html`<form class="inline-reply-form" onSubmit=${(e) => { e.preventDefault(); if (freeform.trim()) act("reply"); }}>
-      <textarea class="ck-input" aria-label="Reply to owner" placeholder="Reply to owner (Ctrl+Enter)" value=${freeform} onKeyDown=${shortcut} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
+      <textarea class="ck-input" aria-label="Reply to owner" placeholder="Custom reply (Ctrl+Enter)" value=${freeform} onKeyDown=${shortcut} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
       <button class="ck-btn" type="submit" disabled=${busy || !freeform.trim()}>Send</button>
     </form>`}
     ${feedbackMsg && html`<p class="ck-caption inbox-feedback" role="status">${feedbackMsg}</p>`}
@@ -529,7 +534,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
       <div class="board-toolbar">
         <div>
           <h2 id="fleet-inbox-heading">Operator attention inbox</h2>
-          <p class="ck-caption" role="status">${model.inboxIncomplete ? "Some sources unavailable. Refresh before acting." :
+          <p class="ck-caption" role="status">${model.inboxIncomplete ? "Some sources are unavailable. Check individual owners below." :
             needsAction ? `${needsAction} requiring your attention` : "No action needed."}</p>
         </div>
         <div class="choice-row">

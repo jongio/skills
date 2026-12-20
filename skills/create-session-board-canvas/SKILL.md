@@ -73,7 +73,9 @@ user; primary and subagents report through `session_progress`.
    The shared Inbox shows Waiting on you, With Copilot, and To verify across
    managed projects. Include saved Waiting on you decisions from known managed
    owners even when the source panel is closed. Filter by project and reply to
-   the originating owner. Blocked work alone is not a request for a decision.
+   the originating owner. For operator reports, use one `decisions` entry per
+   action with short bullets and explicit one-click choices. Keep technical
+   details in `detail`. Blocked work alone is not a request for a decision.
    Check status before independently confirming a result with Verify & clear;
    reopen failed verification. An idle session alone does not prove completion.
    In `overview` scope, run bounded local git probes (`core.fsmonitor=false`)

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspaceStore } from "../runtime/canvas-kit/storage.mjs";
-import { createInbox } from "../runtime/inbox.mjs";
+import { createInbox, threadTag } from "../runtime/inbox.mjs";
 import { createCanvasRuntime } from "../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../runtime/canvas.mjs";
 import { createFleetService } from "../runtime/fleet-service.mjs";
@@ -167,6 +167,75 @@ test("one owner's two Inbox threads isolate follow-ups, verification and clearin
   assert.deepEqual(verified.conversation.map((m) => m.text), ["Answer A", "A result"]);
   await service.inboxAction({ ...target(a), operation: "verify", conversationId: verified.conversationId });
   assert.deepEqual(await refresh(), []);
+});
+
+test("saved replies merge across panels, survive metadata edits and require a scoped newer result", async () => {
+  const store = memoryStore();
+  const first = createInbox(store, () => 2000);
+  const second = createInbox(store, () => 3000);
+  const source = { id: "style", title: "Choose style", status: "Closed", version: "one", at: new Date(1000).toISOString() };
+  const replies = [];
+  const owner = { projectId: "root", complete: true, replies };
+  const project = (inbox) => inbox.project([], new Map([["owner", owner]]), [{ sessionId: "owner", items: [source] }]);
+  const [card] = await project(first);
+  const [other] = await project(second);
+  await first.savedAction(card, "reply", "Try large");
+  await second.savedAction(other, "reply", "Try small");
+  await assert.rejects(second.savedAction(other, "verify"), /changed/);
+  source.steps = ["Check the sample"];
+  source.version = "two";
+  replies.push({ at: new Date(2500).toISOString(), text: `${threadTag(card)}\nEarlier result` },
+    { at: new Date(4000).toISOString(), text: "Unrelated response" });
+  const [pending] = await project(first);
+  assert.equal(pending.stage, "working");
+  assert.deepEqual(pending.conversation.map((m) => m.text), ["Try large", "Try small"]);
+  replies.push({ at: new Date(5000).toISOString(), text: `${threadTag(card)}\nResult ready` });
+  owner.complete = false;
+  assert.equal((await project(first))[0].stage, "working");
+  owner.complete = true;
+  const [ready] = await project(second);
+  assert.equal(ready.stage, "verify");
+  assert.equal(ready.conversation.at(-1).text, "Result ready");
+  await second.savedAction(ready, "reopen", "Needs work", 6000);
+  source.steps = ["Updated step"];
+  assert.equal((await project(first))[0].stage, "waiting");
+});
+
+test("truncated lists allow only a fresh matching self report and confirmed current-session delivery", async (t) => {
+  const decisions = [{ id: "format", title: "Choose format", bullets: ["Pick one"], choices: ["Short", "Long"] }];
+  const report = { id: "update", sequence: 1, at: new Date().toISOString(), actorId: "primary", goalId: null,
+    message: "Decision", requiresOperator: true, decisions };
+  const sent = [];
+  let current = "self";
+  let receipt = { ok: false, message: "Owner refused" };
+  const fleet = createFleetService({
+    hostSessionId: "self",
+    executeHostTool: async (name, args) => {
+      if (name === "get_session") {
+        assert.deepEqual(args, { project_session_id: "self" });
+        return { resultType: "success", textResultForLlm: JSON.stringify({ id: current, activity: { status: "busy" } }) };
+      }
+      return { resultType: "success", textResultForLlm: '{"sessions":[{"id":"self"}, [output truncated]' };
+    },
+    askHostAgent: async (message) => { sent.push(message); return receipt; },
+    workerClient: { scan: async () => ({ sessions: [{ id: "self", name: "Sample", board: { operatorReports: [report] } }] }) },
+  });
+  t.after(() => fleet.shutdown());
+  const [item] = (await fleet.refreshFleet()).sharedInbox;
+  const target = { itemId: item.id, projectId: item.projectId, conversationId: item.conversationId };
+  const reply = () => fleet.inboxAction({ ...target, operation: "reply", message: "Short" });
+  assert.ok(item.verifiedAt);
+  assert.equal((await fleet.inboxAction({ ...target, operation: "check" })).status, "Input requested");
+  await assert.rejects(reply(), /Owner refused/);
+  assert.equal(fleet.snapshot().sharedInbox[0].stage, "waiting");
+  receipt = "sample-message-id";
+  await Promise.all([reply(), assert.rejects(reply(), /in progress/)]);
+  assert.equal(sent.length, 2);
+  assert.equal(fleet.snapshot().sharedInbox[0].stage, "working");
+  await assert.rejects(reply(), /changed/);
+  current = "wrong";
+  await assert.rejects(reply(), /changed|owner|available/i);
+  assert.equal(sent.length, 2);
 });
 
 test("mixed questions and elicitations stay independently actionable in either order", async (t) => {

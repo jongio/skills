@@ -7,7 +7,7 @@ if (parentPort) {
   parentPort.on("message", (msg) => {
     if (!msg || typeof msg.id !== "number") return;
     try {
-      const result = msg.managedOwners ? readSavedInbox(msg.copilotHome, msg.managedOwners) : readLocalFleetSnapshot({
+      const result = msg.managedOwners ? readSavedInbox(msg.copilotHome, msg.managedOwners, cache.aliases) : readLocalFleetSnapshot({
         copilotHome: msg.copilotHome,
         maxSessions: msg.maxSessions,
         sqliteTimeoutMs: msg.sqliteTimeoutMs,

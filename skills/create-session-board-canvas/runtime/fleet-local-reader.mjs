@@ -10,7 +10,7 @@ const MAX_BOARD_BYTES = 512 * 1024;
 const EVENTS_TAIL_BYTES = 64 * 1024;
 const SAFE_SESSION_ID = /^(?!^(?:\.{1,2}|__proto__|constructor|prototype)$)[A-Za-z0-9._-]{1,128}$/;
 
-export function readSavedInbox(copilotHome, managedOwners) {
+export function readSavedInbox(copilotHome, managedOwners, aliases = new Map()) {
   const sources = [];
   let incomplete = false;
   let remaining = 4 * 1024 * 1024;
@@ -18,9 +18,18 @@ export function readSavedInbox(copilotHome, managedOwners) {
     if (typeof sessionId !== "string" || !SAFE_SESSION_ID.test(sessionId) || sessionId.includes("..")) continue;
     try {
       let path = resolve(copilotHome);
-      for (const part of ["session-state", sessionId, "extensions", "waiting-on-you", "inbox.json"]) {
+      const root = join(path, "session-state");
+      const directoryId = safeStat(join(root, sessionId)) ? sessionId : aliases.get(sessionId) ?? sessionId;
+      if (!SAFE_SESSION_ID.test(directoryId) || directoryId.includes("..")) throw new Error("Invalid owner directory");
+      for (const part of ["session-state", directoryId, "extensions", "waiting-on-you", "inbox.json"]) {
         path = join(path, part);
         if (lstatSync(path).isSymbolicLink()) throw new Error("Linked inbox path");
+      }
+      if (directoryId !== sessionId) {
+        const workspace = join(root, directoryId, "workspace.yaml");
+        if (lstatSync(workspace).isSymbolicLink()) throw new Error("Linked workspace");
+        const parsed = parseWorkspaceYaml(readBoundedUtf8(workspace, 16 * 1024)?.content);
+        if (![parsed.id, parsed.mc_session_id].includes(sessionId)) throw new Error("Owner alias changed");
       }
       const limit = Math.min(remaining, MAX_BOARD_BYTES);
       if (lstatSync(path).size > limit) throw new Error("Oversized inbox");
@@ -563,6 +572,7 @@ export function readLocalFleetSnapshot({
   const issueCache = readJsonCacheFile(join(home, "issue-statusline", "issue-cache.json"), cache.issueCache);
 
   const stateRoot = join(home, "session-state");
+  cache.aliases = new Map();
   const rootStat = safeStat(stateRoot);
   if (!rootStat || !rootStat.isDirectory()) {
     return { sessions: [], prCache, issueCache, stats };
@@ -717,11 +727,11 @@ export function readLocalFleetSnapshot({
       : scratchBoardStat
         ? { path: scratchBoardPath, stat: scratchBoardStat }
         : null;
-    const boardSig = chosenBoard ? `${chosenBoard.path}:${chosenBoard.stat.mtimeMs}` : null;
+    const boardSig = chosenBoard ? `${chosenBoard.path}:${chosenBoard.stat.ino}:${chosenBoard.stat.mtimeMs}:${chosenBoard.stat.size}` : null;
     let board = cached.board || null;
     if (chosenBoard && boardSig !== cached.boardSig) {
       const boundedBoard = readBoundedUtf8(chosenBoard.path, MAX_BOARD_BYTES);
-      if (boundedBoard) {
+      if (boundedBoard && boundedBoard.size <= MAX_BOARD_BYTES) {
         try {
           const parsedBoard = JSON.parse(boundedBoard.content);
           const goals = Array.isArray(parsedBoard.goals) ? parsedBoard.goals : [];
@@ -762,8 +772,10 @@ export function readLocalFleetSnapshot({
       }
     } else if (!chosenBoard) {
       board = null;
+      cached.board = null;
       cached.boardSig = null;
     }
+    if (cached.boardSig !== boardSig) board = null;
 
     // 6. Stateful incremental events.jsonl reader (bounded 64 KB initial tail, then incremental appends)
     const eventsPath = join(item.sessionDir, "events.jsonl");
@@ -824,6 +836,9 @@ export function readLocalFleetSnapshot({
     const rawMcId = workspace.mc_session_id != null ? String(workspace.mc_session_id).trim() : "";
     const mcSessionId = SAFE_SESSION_ID.test(rawMcId) ? rawMcId : null;
     dirByResolvedId.set(item.id, item.sessionDir);
+    for (const alias of new Set([sessionId, mcSessionId])) {
+      if (alias && alias !== item.id) cache.aliases.set(alias, cache.aliases.has(alias) ? "" : item.id);
+    }
     dirByResolvedId.set(sessionId, item.sessionDir);
     if (mcSessionId) dirByResolvedId.set(mcSessionId, item.sessionDir);
     sessions.push({

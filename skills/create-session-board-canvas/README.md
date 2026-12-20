@@ -132,6 +132,11 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   Blocked or paused work without an operator request appears in **With Copilot**
   without raising the decision count. The source file stays read-only. Replies
   go to the owner session and dashboard actions apply to the displayed version.
+  Operator reports can supply [structured decisions](references/reporting.md)
+  with a heading, bullets and one-click replies. Expand Details or History
+  for longer context. If a fleet list is truncated, the board can recheck
+  its own operator report with a targeted host lookup. Other owners still
+  require their own verified identity.
   **Refresh all** updates the fleet; **Check
   status** rechecks the item's owner without sending a message. **With Copilot**
   keeps answered requests and follow-ups. A new owner response and idle status
