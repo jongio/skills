@@ -29,7 +29,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /stay silent on\s+idle\/archive\/input notices/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
-  assert.match(rule, /only `idle`,\s+verified-merged/);
+  assert.match(rule, /only `idle`, owned code\s+workers with verified delivery or no code/);
   assert.match(rule, /cancelled closed PRs \(matching head, 0 unpushed\)/);
   assert.match(rule, /zero-turn stubs/);
   assert.match(rule, /no open work\/questions\/schedules/);
@@ -46,7 +46,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /One worktree child per queued task that builds,\s+tests,\s+fixes, and merges itself/);
   assert.match(rule, /step in only for real\s+blockers or same-file overlap/);
   assert.doesNotMatch(rule, /ready_to_merge|release-held|merge-tree/);
-  assert.match(rule, /Reconcile unarchived `done`\/`cancelled` non-scheduled\s+code\/PR stragglers on wakeups\/sweeps/);
+  assert.match(rule, /Never archive main or coordinators.*Queue's safety\s+checks on completion and wake/);
   assert.match(rule, /never auto-archive\s+research\/review\/doc-analysis\/planning\/audit sessions/);
   assert.match(rule, /keep open;\s+children\s+never report "ready to archive"/);
   assert.doesNotMatch(rule, /dispositioned\/clean audits|archive once\s+dispositioned/i);

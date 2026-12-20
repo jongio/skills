@@ -32,9 +32,9 @@ alwaysApply: true
   `relay_session_input` or bubble child `ask_user` to main; stay silent on
   idle/archive/input notices.
 - **Verify rendered UI.**
-- **Auto-archive:** Reconcile unarchived `done`/`cancelled` non-scheduled
-  code/PR stragglers on wakeups/sweeps; `archive_session` only `idle`,
-  verified-merged worktrees, cancelled closed PRs (matching head, 0 unpushed),
+- **Auto-archive:** Never archive main or coordinators. Apply Queue's safety
+  checks on completion and wake. `archive_session` only `idle`, owned code
+  workers with verified delivery or no code, cancelled closed PRs (matching head, 0 unpushed),
   or zero-turn stubs (no open work/questions/schedules); never auto-archive
   research/review/doc-analysis/planning/audit sessions (keep open; children
   never report "ready to archive").

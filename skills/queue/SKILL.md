@@ -65,10 +65,11 @@ Children send `QUEUE-ADD: <target repo>: <request>` to the coordinator via `send
   Replace stale workflow rules, preserving user constraints and permissions. Retire only authorized legacy
   `manager_sweep` after verifying owner, ID and prompt. Leave ambiguous schedules untouched.
 - Stay silent after each kickoff and on idle, archive, and status notifications. Idle never proves completion.
+- On verified `done` or `cancelled`, call `archive_session` for [eligible workers](references/archive.md) same turn.
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
   and the other to rebase after it merges. When the first merges, tell the second to continue.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
-- On intake, completion or wake, reconcile verified outcomes first. Fill slots oldest eligible first (FIFO across
+- On intake, done/blocker notice or wake, reconcile verified outcomes. Fill slots oldest eligible first (FIFO across
   `queued` and enabled Triage `decided` via its claim gate). Recount after each launch; never replay uncertain ones.
 - `/queue status` (optional, on request only): sync with `get_sessions_status`; print one line per item. No launches.
 

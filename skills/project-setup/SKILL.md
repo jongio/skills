@@ -87,6 +87,7 @@ per item that builds, tests, fixes, and merges on its own.
 ### Coordination
 
 - Follow `queue`: one standalone kickoff and worktree worker per item, one list row, and a one-sentence reply.
+  The root handles worker completion or blockers directly, without a manager schedule or polling.
   Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts.
 - Stay silent after kickoffs and on idle, archive, and status notifications. Step in only for a reported blocker or
   when two workers edit the same files (tell one to go first).

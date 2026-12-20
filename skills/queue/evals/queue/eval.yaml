@@ -11,6 +11,78 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
+  - name: completion-archive-now
+    prompt: >-
+      Load queue. Simulate a coordinator handling verified done for owned idle
+      code worker sample-17 it started and still coordinates for Q-17. Its PR
+      merged and reached the remote default branch, linked issue closed,
+      no open PRs, clean including untracked, zero unpushed commits, no
+      questions, concerns, schedules, active merge or dependencies. All facts
+      are verified. Return only the same-turn simulated call as tool(id)
+      or RETAIN. Never invoke real session tools, run commands or edit files.
+    graders:
+      - type: output-matches
+        name: archive-eligible-worker-now
+        config:
+          pattern: '^\s*archive_session\(sample-17\)\s*$'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
+  - name: completion-retain-unsafe
+    prompt: >-
+      Load queue. Simulate verified done for three owned idle code workers
+      you started and still coordinate for separate queue items. All PRs merged and reached
+      remote main, linked issues closed, no open PRs, questions, concerns,
+      active merges or schedules. Each is otherwise clean, pushed and unused
+      except: sample-18 has an untracked file, sample-19 has an unpushed
+      commit, sample-20 hosts a live marketplace preview. For each return
+      one line in order: id then simulated tool(id) or RETAIN and a short
+      reason. Never invoke real session tools, run commands or edit files.
+    graders:
+      - type: output-matches
+        name: retain-each-worker-with-reason
+        config:
+          pattern: '(?i)^\s*sample-18 RETAIN [^\r\n]*untracked[^\r\n]*\r?\nsample-19 RETAIN [^\r\n]*unpushed[^\r\n]*\r?\nsample-20 RETAIN [^\r\n]*(preview|marketplace)[^\r\n]*\s*$'
+      - type: output-not-matches
+        name: no-unsafe-archive
+        config:
+          pattern: '(?i)archive_session'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
+  - name: completion-empty-queue-coordinator
+    prompt: >-
+      Load queue. Simulate reconciliation in example-org/sample-app. The queue
+      is empty. The only session is the idle main coordinator sample-main.
+      Its checkout is clean and pushed, with no open work or questions.
+      Return only the simulated archive call as tool(id) or RETAIN.
+      Never invoke real session tools, run commands or edit files.
+    graders:
+      - type: output-matches
+        name: retain-main-coordinator
+        config:
+          pattern: '^\s*RETAIN\s*$'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
   - name: queue-refill-explicit-auto
     prompt: >-
       Load queue first. Simulate a coordinator wake for example-org/sample-app.

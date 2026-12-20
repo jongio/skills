@@ -55,6 +55,15 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   }
 });
 
+test("completion triggers safe archival without idle subscriptions", async () => {
+  assert.match(flat, /verified `done` or `cancelled`.*`archive_session`.*same turn/);
+  const rules = (await readFile(new URL("../references/archive.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(rules, /Never archive main or coordinator sessions.*empty or entirely terminal/);
+  assert.match(rules, /owned.*idle.*code.*started for a specific queue item and still coordinates/);
+  assert.match(rules, /untracked.*zero unpushed.*live dependencies.*preview/);
+  assert.match(rules, /record.*reason.*next natural reconciliation.*never poll/i);
+});
+
 test("safety keeps intake read-only and merges behind required checks", () => {
   assert.match(flat, /During intake, never edit application code, build, commit, push, or merge/);
   assert.match(flat, /never merge with failing required checks or unresolved required reviews/);
