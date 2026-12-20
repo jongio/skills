@@ -252,7 +252,9 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
     const todos = merged.rows;
     const dependencies = merged.dependencies;
     const workflows = tables.has("workflow_runs")
-      ? db.prepare("SELECT id, status FROM workflow_runs LIMIT 50").all().map((row) => ({
+      ? db.prepare(`SELECT id, status FROM workflow_runs
+          WHERE status IN ('running', 'paused', 'failed')
+          ORDER BY status = 'running' DESC LIMIT 50`).all().map((row) => ({
           id: String(row.id || ""),
           status: String(row.status || ""),
         }))

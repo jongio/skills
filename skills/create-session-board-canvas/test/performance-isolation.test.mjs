@@ -106,9 +106,17 @@ test("closed-panel saved decisions survive idle and busy owners and require a cu
   const action = (entry, operation) => fleet.inboxAction({
     itemId: entry.id, projectId: entry.projectId, conversationId: entry.conversationId, operation, message: "Short",
   });
-  await assert.rejects(action(closed, "verify"), /owner status/);
+  assert.equal(closed.canVerify, false);
+  await assert.rejects(action(closed, "verify"), /New evidence/);
   activity = "idle";
-  await action(closed, "verify");
+  const afterBusy = await fleet.refreshFleet();
+  assert.equal(afterBusy.sharedInbox.find((entry) => entry.id === closed.id).stage, "waiting");
+  const resultAt = new Date(Date.now() + 1000).toISOString();
+  write("local-owner", [item, { ...item, id: "sent", status: "Sent" },
+    { ...item, id: "closed", status: "Closed", messages: [{ by: "Resolved", body: "Rechecked.", at: resultAt }] }]);
+  const confirmed = (await fleet.refreshFleet()).sharedInbox.find((entry) => entry.id === closed.id);
+  assert.equal(confirmed.stage, "verify");
+  await action(confirmed, "verify");
   assert.equal((await fleet.refreshFleet()).sharedInbox.length, 2);
   await assert.rejects(action(waiting, "reply"), /Rejected/);
   assert.equal(fleet.snapshot().sharedInbox[0].stage, "waiting");
@@ -142,14 +150,19 @@ test("answered decisions survive report replacement and require readable board a
     const db = new DatabaseSync(join(dir, "session.db"));
     try { db.exec(sql); } finally { db.close(); }
   };
-  writeWorkflow("CREATE TABLE workflow_runs(id TEXT, status TEXT); INSERT INTO workflow_runs VALUES('sample','running')");
+  writeWorkflow(`CREATE TABLE workflow_runs(id TEXT, status TEXT);
+    WITH RECURSIVE history(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM history WHERE id < 55)
+    INSERT INTO workflow_runs SELECT id, 'completed' FROM history;
+    INSERT INTO workflow_runs VALUES('sample','running')`);
   let prompt;
+  let activity = "idle";
+  let time = Date.parse("2026-01-01T12:01:00Z");
   const fleet = createFleetService({
     hostSessionId: "root", workerClient: createFleetWorkerClient({ copilotHome: home }),
-    now: () => Date.parse("2026-01-01T12:01:00Z"),
+    now: () => time,
     askHostAgent: async (text) => { prompt = text; return "message-id"; },
     executeHostTool: async (name) => name === "list_sessions_and_chats" || name === "get_sessions_status"
-      ? [{ id: "root", session_type: "agent", activity: "idle" }] : [],
+      ? name === "get_sessions_status" && !activity ? [] : [{ id: "root", session_type: "agent", activity }] : [],
   });
   t.after(() => fleet.shutdown());
   await fleet.setViewerActive("test", true);
@@ -174,7 +187,17 @@ test("answered decisions survive report replacement and require readable board a
   const [ready] = (await fleet.refreshFleet()).sharedInbox;
   assert.equal(ready.stage, "verify");
   assert.equal(ready.title, "Guide");
-  await fleet.inboxAction({ ...target, operation: "verify", conversationId: ready.conversationId });
+  time = Date.parse("2026-01-01T12:03:00Z");
+  activity = null;
+  await assert.rejects(fleet.inboxAction({ ...target, operation: "verify", conversationId: ready.conversationId }), /New evidence/);
+  activity = "idle";
+  assert.equal((await fleet.refreshFleet()).sharedInbox[0].stage, "waiting");
+  writeFileSync(join(dir, "events.jsonl"), JSON.stringify({
+    type: "assistant.message", timestamp: "2026-01-01T12:04:00Z", data: { content: `${tag}\nRechecked` },
+  }) + "\n");
+  const [rechecked] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(rechecked.stage, "verify");
+  await fleet.inboxAction({ ...target, operation: "verify", conversationId: rechecked.conversationId });
   assert.deepEqual(fleet.snapshot().sharedInbox, []);
 });
 

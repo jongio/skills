@@ -199,6 +199,7 @@ export function createInbox(store, now) {
         }
         if (!row.sentAt || sentAt >= row.sentAt) {
           row.stage = operation === "reply" ? "working" : "waiting";
+          row.recheck = operation === "recheck";
           row.sentAt = sentAt;
         }
         row.replies.push({ author: operation === "reply" ? "You" : "Verification", text, at: new Date(sentAt).toISOString() });
@@ -224,6 +225,7 @@ export function createInbox(store, now) {
             (item.version !== prev.version || item.updated > prev.updated))) {
           row.sentAt = prev.sentAt;
           row.stage = prev.stage;
+          row.recheck = prev.recheck;
           if (prev.decision) row.decision = item;
         }
         if (index < 0) rows.push(row);
@@ -284,11 +286,11 @@ export function createInbox(store, now) {
         if (!item || row.cleared || item.cleared || item.sourceId !== row.sourceId) continue;
         const conversation = [...item.conversation, ...row.replies].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
         const latest = conversation.at(-1);
-        const answered = row.stage === "working" && owner.complete && ["Copilot", "Resolved", "Verified"].includes(latest?.author) &&
+        const answered = (row.stage === "working" || row.recheck) && owner.complete && ["Copilot", "Resolved", "Verified"].includes(latest?.author) &&
           Date.parse(latest.at) > row.sentAt;
         items.push({ ...item, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
           stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
-          canVerify: owner.complete, conversationId: digest([item.sourceId, row.replies]) });
+          canVerify: owner.complete && (!row.stage || answered), conversationId: digest([item.sourceId, row.replies]) });
         continue;
       }
       const current = items.find((i) => i.id === row.id);

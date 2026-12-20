@@ -1099,11 +1099,12 @@ export function createFleetService({
         const local = localById.get(session.id);
         const tail = local?.tailState;
         const liveActivity = extractActivityStatus(local?.liveServer?.status);
-        const unavailable = inboxIncomplete || local?.eventsUnavailable || local?.boardUnavailable;
         const hostActivity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status);
         const activity = hostActivity || liveActivity || tail?.activity;
         const selfConfirmed = verifiedSelf && session.id === hostSessionId;
         const freshStatus = (!hostIncomplete || selfConfirmed) && hostActivity && hostActivity !== "unknown";
+        const unavailable = Boolean(localResult.unavailable || local?.eventsUnavailable || local?.boardUnavailable ||
+          (executeHostTool && !freshStatus));
         const failed = session.rootCancelled || session.wasInterrupted || session.lastError || st?.last_error || session.failedSubagents.length;
         const blocked = session.awaitingInput || session.pendingPlan || session.pendingPermission || session.pendingElicitation;
         owners.set(session.id, {
@@ -1559,7 +1560,12 @@ export function createFleetService({
         await sendMessage({ targetSessionId: item.sessionId, message, deliveryMode: "enqueue" }, item);
       } else if (operation === "reopen" && item.stage === "verify") {
         await threads.savedAction(item, operation, "Verification failed. Follow-up needed.");
-      } else if (operation === "verify" && item.stage === "verify" && item.canVerify) {
+      } else if (operation === "verify" && before.stage === "verify") {
+        if (item.stage !== "verify" || !item.canVerify) {
+          await threads.savedAction(item, "recheck", "Verification failed. Waiting for fresh owner evidence.");
+          await refreshFleet();
+          throw new Error("Check owner status. New evidence is required before clearing.");
+        }
         await threads.savedAction(item, operation);
       } else {
         throw new Error(item.statusReason || "Check owner status in the session before continuing.");
