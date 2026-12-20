@@ -126,6 +126,58 @@ test("closed-panel saved decisions survive idle and busy owners and require a cu
   assert.deepEqual((await fleet.refreshFleet()).sharedInbox, []);
 });
 
+test("answered decisions survive report replacement and require readable board and finished workflows", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const dir = join(home, "session-state", "root");
+  const boardDir = join(dir, "files", "session-progress");
+  mkdirSync(boardDir, { recursive: true });
+  writeFileSync(join(dir, "workspace.yaml"), "id: root\n");
+  const board = join(boardDir, "board.json");
+  const report = { id: "report", actorId: "primary", goalId: null, sequence: 1, at: "2026-01-01T12:00:00Z",
+    requiresOperator: true, message: "Pick format", decisions: [
+      { id: "format", title: "Guide", bullets: ["Choose format"], choices: ["Short"] },
+    ] };
+  writeFileSync(board, JSON.stringify({ reports: [report] }));
+  const writeWorkflow = (sql) => {
+    const db = new DatabaseSync(join(dir, "session.db"));
+    try { db.exec(sql); } finally { db.close(); }
+  };
+  writeWorkflow("CREATE TABLE workflow_runs(id TEXT, status TEXT); INSERT INTO workflow_runs VALUES('sample','running')");
+  let prompt;
+  const fleet = createFleetService({
+    hostSessionId: "root", workerClient: createFleetWorkerClient({ copilotHome: home }),
+    now: () => Date.parse("2026-01-01T12:01:00Z"),
+    askHostAgent: async (text) => { prompt = text; return "message-id"; },
+    executeHostTool: async (name) => name === "list_sessions_and_chats" || name === "get_sessions_status"
+      ? [{ id: "root", session_type: "agent", activity: "idle" }] : [],
+  });
+  t.after(() => fleet.shutdown());
+  await fleet.setViewerActive("test", true);
+  const [card] = fleet.snapshot().sharedInbox;
+  const target = { itemId: card.id, projectId: card.projectId, conversationId: card.conversationId };
+  await fleet.inboxAction({ ...target, operation: "reply", message: "Short" });
+  const [tag] = prompt.match(/\[inbox:[a-f0-9]+\]/);
+  const completed = JSON.stringify({ reports: [{ ...report, requiresOperator: false, status: "result_ready", sequence: 2 }] });
+  writeFileSync(board, completed);
+  writeFileSync(join(dir, "events.jsonl"), JSON.stringify({
+    type: "assistant.message", timestamp: "2026-01-01T12:02:00Z", data: { content: `${tag}\nGuide ready` },
+  }) + "\n");
+  const [working] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(working.stage, "working");
+  assert.equal(working.conversation.at(-1).text, "Guide ready");
+  writeWorkflow("UPDATE workflow_runs SET status='completed'");
+  writeFileSync(board, "{");
+  const [stale] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(stale.canVerify, false);
+  assert.equal(stale.canReply, false);
+  writeFileSync(board, completed);
+  const [ready] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(ready.stage, "verify");
+  assert.equal(ready.title, "Guide");
+  await fleet.inboxAction({ ...target, operation: "verify", conversationId: ready.conversationId });
+  assert.deepEqual(fleet.snapshot().sharedInbox, []);
+});
+
 test("coordinator queue pauses keep scoped child owners alongside unrelated saved decisions without todos", async (t) => {
   const home = makeTempCopilotHome(t);
   const root = join(home, "session-state", "root");

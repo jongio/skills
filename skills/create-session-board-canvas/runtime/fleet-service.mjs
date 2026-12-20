@@ -706,7 +706,7 @@ export function createFleetService({
       // recover the joined session, using its runtime ID and fresh local report.
       let verifiedSelf = false;
       const self = localById.get(hostSessionId);
-      if (hostIncomplete && hostSessionId && self?.board?.operatorReports?.length) {
+      if (hostIncomplete && hostSessionId && !self?.boardUnavailable && self?.board?.operatorReports?.length) {
         const detail = await safeToolCall("get_session", { project_session_id: hostSessionId });
         const current = detail.data?.session || detail.data;
         const matches = (current?.id || current?.project_session_id || current?.session_id) === hostSessionId;
@@ -1099,7 +1099,7 @@ export function createFleetService({
         const local = localById.get(session.id);
         const tail = local?.tailState;
         const liveActivity = extractActivityStatus(local?.liveServer?.status);
-        const unavailable = inboxIncomplete || local?.eventsUnavailable;
+        const unavailable = inboxIncomplete || local?.eventsUnavailable || local?.boardUnavailable;
         const hostActivity = extractActivityStatus(st?.activity) || extractActivityStatus(st?.status);
         const activity = hostActivity || liveActivity || tail?.activity;
         const selfConfirmed = verifiedSelf && session.id === hostSessionId;
@@ -1112,15 +1112,17 @@ export function createFleetService({
           replies: tail?.replies || [],
           unavailable,
           verifiedAt: freshStatus ? new Date(now()).toISOString() : tail?.lastEventAt || null,
-          statusReason: freshStatus ? null : "Live owner status unavailable. Open the owner session and refresh.",
+          statusReason: local?.boardUnavailable ? "Owner board could not be read. Open the owner session and refresh." :
+            freshStatus ? null : "Live owner status unavailable. Open the owner session and refresh.",
           status: failed ? "Interrupted or failed" : session.awaitingOperator ? "Input requested" : activity || "Unknown",
           failed: Boolean(failed),
           complete: !unavailable && activity === "idle" && !session.awaitingOperator && !blocked && !failed && !session.lifecycleUnknown &&
             liveActivity !== "working" && liveActivity !== "busy" &&
             Boolean(tail) && tail.activity !== "busy" && !session.subagents.some((agent) => agent.state === "working") &&
             !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
+            !local?.workflows?.some((run) => run.status === "running") &&
             !["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec?.action),
-          canReply: !blocked && !rec?.hasSignal && session.surface !== "cli" && (!hostIncomplete || selfConfirmed) &&
+          canReply: !local?.boardUnavailable && !blocked && !rec?.hasSignal && session.surface !== "cli" && (!hostIncomplete || selfConfirmed) &&
             (session.id === hostSessionId ? Boolean(askHostAgent) : hostToolsAvailable),
         });
 

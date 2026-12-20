@@ -190,7 +190,13 @@ export function createInbox(store, now) {
       if (operation === "verify") {
         row.cleared = true;
         row.replies = [];
+        delete row.decision;
       } else {
+        if (item.kind === "operator_attention") {
+          row.decision = { id: item.id, savedId: item.savedId, projectId: item.projectId, sessionId: item.sessionId,
+            sourceId: item.sourceId, kind: item.kind, version: item.version, title: item.title, message: item.message,
+            steps: item.steps, choices: item.choices, tracked: true, conversation: [] };
+        }
         if (!row.sentAt || sentAt >= row.sentAt) {
           row.stage = operation === "reply" ? "working" : "waiting";
           row.sentAt = sentAt;
@@ -218,17 +224,18 @@ export function createInbox(store, now) {
             (item.version !== prev.version || item.updated > prev.updated))) {
           row.sentAt = prev.sentAt;
           row.stage = prev.stage;
+          if (prev.decision) row.decision = item;
         }
         if (index < 0) rows.push(row);
         else rows[index] = row;
         changed = true;
       }
-      const bySession = Map.groupBy([...live, ...rows.filter((r) => r.kind !== "saved" || (!r.cleared && saved.has(r.id)))], (item) => item.sessionId);
+      const bySession = Map.groupBy([...live, ...rows.filter((r) => r.kind !== "saved" || (!r.cleared && (r.decision || saved.has(r.id))))], (item) => item.sessionId);
       for (const row of rows) {
         const owner = owners.get(row.sessionId);
         if (!owner || owner.projectId !== row.projectId) continue;
         if (row.kind === "saved") {
-          if (row.cleared || !row.sentAt || !saved.has(row.id)) continue;
+          if (row.cleared || !row.sentAt || (!row.decision && !saved.has(row.id))) continue;
           for (const msg of owner.replies) {
             if (!(Date.parse(msg.at) > row.sentAt) || !msg.text.startsWith(threadTag(row))) continue;
             const text = attributedReply(row, msg, []);
@@ -273,13 +280,14 @@ export function createInbox(store, now) {
       const owner = owners.get(row.sessionId);
       if (!owner || owner.projectId !== row.projectId) continue;
       if (row.kind === "saved") {
-        const item = saved.get(row.id);
+        const item = saved.get(row.id) || row.decision;
         if (!item || row.cleared || item.cleared || item.sourceId !== row.sourceId) continue;
         const conversation = [...item.conversation, ...row.replies].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
         const latest = conversation.at(-1);
         const answered = row.stage === "working" && owner.complete && ["Copilot", "Resolved", "Verified"].includes(latest?.author) &&
           Date.parse(latest.at) > row.sentAt;
-        items.push({ ...item, stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
+        items.push({ ...item, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
+          stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
           canVerify: owner.complete, conversationId: digest([item.sourceId, row.replies]) });
         continue;
       }

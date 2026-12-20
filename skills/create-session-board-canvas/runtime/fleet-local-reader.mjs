@@ -775,7 +775,7 @@ export function readLocalFleetSnapshot({
       cached.board = null;
       cached.boardSig = null;
     }
-    if (cached.boardSig !== boardSig) board = null;
+    const boardUnavailable = cached.boardSig !== boardSig;
 
     // 6. Stateful incremental events.jsonl reader (bounded 64 KB initial tail, then incremental appends)
     const eventsPath = join(item.sessionDir, "events.jsonl");
@@ -862,6 +862,7 @@ export function readLocalFleetSnapshot({
       factories,
       plan,
       board,
+      boardUnavailable,
       tailState,
       eventsUnavailable: !eventsStat?.isFile() || cached.eventsSig !== eventsSig || Boolean(cached.eventsRemainder),
     });
