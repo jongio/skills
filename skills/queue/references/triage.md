@@ -50,10 +50,11 @@ Use UTC times for `reopen`; supply `observed_label` only when verified added aft
 
 ## Heavy capacity
 
-Run `schema` after ensuring `project_queue` exists, including on upgrades. Even with Triage disabled, use `heavy_slots`
-for both paths when its store exists: `active` counts all workers, `occupied` the heavy subset. Until verified, keep
+Run `schema` after ensuring `project_queue` includes `owner_session_id`, even on upgrades. Use `heavy_slots`
+for both paths even with Triage disabled: `active` counts all workers, `occupied` the heavy subset. Until verified, keep
 claimed Triage launches `blocked` and ordinary reservations `in_progress` with empty owner.
-Without a Triage store count `in_progress` rows directly. If the store is unreadable, pause
+Keep `owner_session_id` when a worker blocks. Without a Triage store count `in_progress` and owned `blocked`
+rows until verified completion or cancellation. If the store is unreadable, pause
 dispatch. Merge decision times with ordinary enqueue times; recheck eligibility before each launch.
 
 **Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and

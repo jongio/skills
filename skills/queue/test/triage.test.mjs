@@ -28,7 +28,7 @@ function open(t, path = ":memory:") {
     close,
     init(policy = permissive) {
       db.exec("CREATE TABLE project_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)");
-      db.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, heavy INTEGER, status TEXT)");
+      db.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, heavy INTEGER, status TEXT, owner_session_id TEXT)");
       db.exec(sql.schema);
       db.prepare("INSERT INTO project_config VALUES ('triage_policy_json', ?, '2026-01-01')").run(policy);
     },
@@ -47,8 +47,8 @@ function open(t, path = ":memory:") {
       issue, repo, token, policy: permissive, authorized: 1, ...fields,
     }),
     finish: () => run("finish", { issue, token }),
-    addQueueRow(id, heavy, status) {
-      db.prepare("INSERT INTO project_queue VALUES (?, ?, ?)").run(id, heavy, status);
+    addQueueRow(id, heavy, status, owner = "") {
+      db.prepare("INSERT INTO project_queue VALUES (?, ?, ?, ?)").run(id, heavy, status, owner);
     },
     setQueueStatus(id, status) {
       db.prepare("UPDATE project_queue SET status = ? WHERE id = ?").run(status, id);
@@ -216,6 +216,22 @@ for (const [name, active, heavy, limit] of [
   });
 }
 
+test("a blocked worker retains capacity through refill and resume", (t) => {
+  const store = open(t);
+  store.init();
+  store.limit("max_active_workers", "1");
+  store.addQueueRow("Q-1", 1, "in_progress", "sample-worker");
+  store.reserve();
+  store.decide("investigate", "investigate", { effect_scope: JSON.stringify({ ...eligible, heavy: false }) });
+  for (const status of ["blocked", "in_progress"]) {
+    store.setQueueStatus("Q-1", status);
+    assert.equal(store.claim(), 0);
+    assert.equal(store.heavySlots(), 1);
+  }
+  store.setQueueStatus("Q-1", "done");
+  assert.equal(store.claim(), 1);
+});
+
 test("dispatch: unresolved light launch counts once, even before row insertion", (t) => {
   const store = open(t);
   store.init();
@@ -255,7 +271,7 @@ test("an uncertain heavy Triage launch holds capacity until reconciliation", (t)
   assert.equal(store.decide("go", "go"), 1);
   assert.equal(store.claim(), 1);
   const id = store.row().queue_id;
-  store.addQueueRow(id, 1, "blocked");
+  store.addQueueRow(id, 1, "blocked", "sample-triage");
   assert.equal(store.heavySlots(), 2);
   store.setQueueStatus(id, "in_progress");
   assert.equal(store.finish(), 1);

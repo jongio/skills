@@ -15,14 +15,15 @@ CREATE TABLE IF NOT EXISTS project_triage (
 );
 
 -- Count each unresolved launch even if interrupted between claim and queue insertion.
-CREATE VIEW IF NOT EXISTS worker_slots AS
+CREATE VIEW IF NOT EXISTS queue_worker_slots AS
 SELECT count(*) AS active, coalesce(sum(heavy), 0) AS occupied FROM (
-  SELECT heavy FROM project_queue WHERE status = 'in_progress'
+  SELECT heavy FROM project_queue
+  WHERE status = 'in_progress' OR (status = 'blocked' AND owner_session_id <> '')
   UNION ALL
   SELECT coalesce(q.heavy, json_extract(t.effect_scope, '$.heavy'), 1)
   FROM project_triage AS t LEFT JOIN project_queue AS q ON q.id = t.queue_id
   WHERE t.state = 'claimed' AND t.action IN ('go','investigate')
-    AND (q.id IS NULL OR q.status = 'blocked')
+    AND (q.id IS NULL OR (q.status = 'blocked' AND coalesce(q.owner_session_id, '') = ''))
 );
 
 -- reserve
@@ -59,10 +60,10 @@ WHERE issue_id = :issue AND request_token = :token AND issue_repo = :repo
       AND coalesce(json_extract(repo.value, '$.mode'), 'ask') IN ('ask','auto-go')
       AND (
         (action IN ('go','investigate') AND queue_id IS NOT NULL
-          AND (SELECT active FROM worker_slots) <
+          AND (SELECT active FROM queue_worker_slots) <
             coalesce((SELECT CAST(value AS INTEGER) FROM project_config WHERE key = 'max_active_workers'), 4)
           AND (json_extract(effect_scope, '$.heavy') = 0 OR
-            (SELECT occupied FROM worker_slots) <
+            (SELECT occupied FROM queue_worker_slots) <
               coalesce((SELECT CAST(value AS INTEGER) FROM project_config WHERE key = 'max_heavy_workers'), 2))
           AND json_extract(repo.value, '$.dispatch') = 'on'
           AND (origin = 'user' OR (
@@ -92,7 +93,7 @@ UPDATE project_triage SET state = 'handled'
 WHERE issue_id = :issue AND request_token = :token AND state = 'claimed';
 
 -- heavy_slots
-SELECT active, occupied FROM worker_slots;
+SELECT active, occupied FROM queue_worker_slots;
 
 -- reopen
 UPDATE project_triage
