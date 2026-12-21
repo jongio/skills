@@ -15,8 +15,7 @@ metadata:
 
 # Project Setup
 
-Configure Project settings, delivery, models, and standards. Day-to-day work then runs through `queue`: one worker
-per item that builds, tests, fixes, and merges on its own.
+Configure Project settings and standards. Day-to-day work runs through `queue`.
 
 ## Bias to action
 
@@ -92,8 +91,9 @@ per item that builds, tests, fixes, and merges on its own.
 - Include in every kickoff: record each user action as `blocked` with owner, exact step and issue link if applicable,
   then call `ask_user` yourself this turn with concrete choices. Batch related decisions. Never request secret values.
   The coordinator owns any reported user action unless a matching live prompt exists. Preserve live prompts;
-  a parent report cannot replace a prompt. Auto policies never grant production deployment approval.
-  The root handles worker completion or blockers directly, without a manager schedule or polling.
+  keep unanswered rows blocked. No proxy answers without exact authority. Auto policies cannot authorize production.
+  Default coordinators to `interactive` where supported. Honor explicit modes; report unsupported switches.
+  Dispatch eligible independent work before blocking prompts and on available turns. Never answer to free capacity.
   Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts.
 - Stay silent after kickoffs and on routine notifications. Apply Queue's decision rules at worker stops and natural
   wakes. Intervene when two workers edit the same files (tell one to go first).

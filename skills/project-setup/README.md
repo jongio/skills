@@ -5,6 +5,8 @@ and local multi-session workspaces.
 
 ## What it does
 
+- Defaults to an interactive coordinator and autopilot workers. Explicit choices
+  win. The host controls whether an existing session can switch modes.
 - Detects attached repositories, default branches, `AGENTS.md`, linked design
   or architecture docs, preflight/audit scripts, and CI workflows without
   hardcoding any stack.

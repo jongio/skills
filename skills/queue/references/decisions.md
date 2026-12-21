@@ -44,6 +44,18 @@ Choose one outcome:
    assistance or deferral; request secret setup through the secure UI, never values.
    Keep unresolved work open and blocked. Only mirror a sanitized question on the
    linked issue when authorized. Notes and summaries cannot replace the prompt.
+
+   Before a blocking prompt and on available turns, dispatch independent eligible
+   work under normal limits. Never clear a decision to free the coordinator.
+   The host controls display lifetime and mode switches. Verify effective modes;
+   never claim an unsupported switch. Without explicit authority for this exact
+   decision, never use `answer_session_input`, a default or an inferred choice.
+   A skipped, dismissed, expired or interrupted prompt leaves the visible row
+   `blocked` with its exact next action. Do not cross the gate. On the next
+   relevant interaction, check for an answer or live prompt first, then resurface
+   the unanswered choice. Honor explicit deferrals and cancellations. Never
+   re-prompt on routine wakes or schedule reminders.
+
 3. **External blocker.** If no user action can help, record `blocked`, exact next
    action, owner and observable unblock signal in the row. Recheck on that signal
    or natural wake; resume eligible work when clear.

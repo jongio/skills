@@ -33,6 +33,9 @@ On missing approval, even during an already-merged audit, stop and use `ask_user
 with concrete choices: deploy or defer; if already live, keep or roll back.
 Ask for the next action, never retroactive consent. Keep unresolved work open;
 an issue note, coordinator notice or closing summary cannot replace the prompt.
+Record the pending action before asking. Preserve live prompts; never infer
+consent from dismissal or interruption. Stay blocked and resurface the choice
+at the next relevant interaction, honoring explicit deferrals.
 
 ## Workflow
 

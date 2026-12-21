@@ -31,6 +31,9 @@ test("worker reports trigger a decision in the receiving session without duplica
     assert.match(text, /coordinator.*owns.*unless a matching live prompt/i);
   }
   assert.match(rules, /exact next action, owner and observable unblock signal/);
+  assert.match(rules, /without explicit authority.*never use `answer_session_input`.*default.*inferred choice/i);
+  assert.match(rules, /dismissed, expired or interrupted.*`blocked`.*next relevant interaction.*live prompt.*deferrals/i);
+  assert.match(rules, /never re-prompt on routine wakes or schedule reminders/i);
   assert.match(rules, /without demanding a duplicate relay.*no new permission/);
 });
 

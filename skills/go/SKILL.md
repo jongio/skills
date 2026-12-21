@@ -23,6 +23,9 @@ scope, and existing changes.
   affected action and call `ask_user` now. Ask what to do next (deploy or defer;
   if live, keep or roll back), never retroactive consent. Keep unresolved work
   open. An issue note or closing summary cannot replace the prompt.
+- Record the pending action before asking. Preserve live prompts. Never answer
+  by proxy or default without exact authority. If interrupted or dismissed,
+  stay blocked and resurface on the next relevant interaction, respecting deferrals.
 - If blocked, try another approach before reporting the block.
 - Own provider setup through verification. Respect required native tools and
   explicit choices; otherwise prefer authenticated MCP, API or CLI (e.g. GitHub

@@ -6,6 +6,8 @@ owns the whole job, including the merge, and adds one line to the Project's
 
 ## What it does
 
+- Defaults to an interactive coordinator and autopilot workers where supported.
+  Explicit choices win. Pending decisions block only the affected work.
 - Writes one standalone kickoff per item: your words verbatim, repo context, a
   goal, and "build, test, fix, and merge it yourself".
 - Starts a worktree worker session, records one list row, and replies in one

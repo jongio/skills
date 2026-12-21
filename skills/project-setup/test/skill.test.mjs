@@ -64,6 +64,9 @@ test("state persists session-only and preserves rows on re-run", () => {
 });
 
 test("coordination follows queue's spawn model without sweep or lock machinery", () => {
+  assert.match(flat, /Default coordinators to `interactive` where supported.*Honor explicit modes.*unsupported switches/);
+  assert.match(flat, /`worker_mode`.*`autopilot` default/);
+  assert.match(flat, /Dispatch eligible independent work before blocking prompts and on available turns/);
   assert.match(flat, /Follow `queue`: one standalone kickoff and worktree worker per item/);
   assert.match(flat, /Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts/);
   assert.match(flat, /Stay silent after kickoffs/);
@@ -82,6 +85,7 @@ test("README and evals describe the simplified setup", () => {
   assert.doesNotMatch(readme, /manager-sweep\.md|velocity-audit\.md/);
   const names = [...evalSpec.matchAll(/^  - name: (\S+)$/gm)].map((match) => match[1]);
   assert.deepEqual(names, [
+    "interactive-coordinator-independent-work",
     "setup-org-repo-pr-mode",
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",
