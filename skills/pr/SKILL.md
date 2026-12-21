@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "2.1.0"
+  version: "2.1.1"
 ---
 
 # PR Workflow
@@ -15,6 +15,24 @@ Reuse evidence only for the same worktree, base, changeset, and scope. Rerun
 checks invalidated by later edits. When `go` supplies a board identity,
 continue [session progress](references/session-progress.md); missing canvas
 support never blocks delivery.
+
+## Production approval
+
+Before every push (including fixes), merge, queue admission or enabling automatic
+delivery, trace actual CI triggers through downstream jobs. Match the event,
+destination branch and changed paths against filters and exclusions. If unclear,
+hold the action until verified. A non-deploying action uses normal gates.
+
+For automatic production publishing, require explicit deployment approval for
+the exact target and revision (full head plus base OID for a merge). Design
+selection, merge approval and auto-push or auto-merge policies grant none.
+Recheck after waits and immediately before acting. If the target, revision or
+trigger changes, invalidate approval and ask again that turn when ready.
+
+On missing approval, even during an already-merged audit, stop and use `ask_user`
+with concrete choices: deploy or defer; if already live, keep or roll back.
+Ask for the next action, never retroactive consent. Keep unresolved work open;
+an issue note, coordinator notice or closing summary cannot replace the prompt.
 
 ## Workflow
 

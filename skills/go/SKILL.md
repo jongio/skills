@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.5.1"
+  version: "1.5.2"
 ---
 
 # Go
@@ -19,7 +19,20 @@ scope, and existing changes.
 - Ask first only before actions that can't be undone, delete data, spend money,
   send messages, or publish or share something, or when the request is truly
   ambiguous. Batch those questions and keep working meanwhile.
+- On missing required approval, even in an audit of shipped work, stop the
+  affected action and call `ask_user` now. Ask what to do next (deploy or defer;
+  if live, keep or roll back), never retroactive consent. Keep unresolved work
+  open. An issue note or closing summary cannot replace the prompt.
 - If blocked, try another approach before reporting the block.
+- Own provider setup through verification. Respect required native tools and
+  explicit choices; otherwise prefer authenticated MCP, API or CLI (e.g. GitHub
+  or Cloudflare). Set up missing tools when supported, authorized and allowed
+  by machine policy. Check existing resources first; provision authorized buckets
+  and create/bind provider-managed secrets, then verify via metadata. Never
+  request, store or expose credential values. Open the official sign-in or
+  consent flow when permitted, `ask_user` only for the human step, then resume.
+  Use a site or in-app browser last for unsupported operations. Never bypass
+  denied access, cost, production or permission gates.
 - After a progress update, take the next safe action in the same turn without re-asking.
   Respect read-only scope, required approvals and external blockers. State what would unblock remaining work.
 - A pre-existing failure unrelated to the task never blocks the requested
@@ -57,6 +70,15 @@ prompt. Default to squash merge and delete the PR branch after merge unless the
 user explicitly asks for another strategy or to keep the branch. Pass the
 selected mode, authorization, strategy, and cleanup choice to `pr`. Never merge
 without required checks and explicit authorization.
+
+Before every push (including local-main), merge or enabling automatic delivery,
+trace actual CI triggers through downstream jobs. Match the event, destination
+branch and changed paths including exclusions. Hold unknown effects; non-deploying
+actions use normal gates. Production requires explicit deployment approval for
+the exact target and revision (full head plus base OID for merges). Design
+selection and auto-push or auto-merge grant none. Pass this constraint to `pr`.
+Recheck before acting; invalidate approval if target, revision or trigger changes
+and ask again that turn when ready.
 
 ## Workflow
 

@@ -4,11 +4,45 @@ import test from "node:test";
 
 const readSkill = async (name) =>
   (await readFile(new URL(`../../${name}/SKILL.md`, import.meta.url), "utf8")).replace(/\s+/g, " ");
-const [go, doctor, pr, refactor] = await Promise.all(
-  ["go", "test-doctor", "pr", "refactor"].map(readSkill),
+const [go, doctor, pr, refactor, queue] = await Promise.all(
+  ["go", "test-doctor", "pr", "refactor", "queue"].map(readSkill),
 );
 
 // These synthetic scenarios protect instruction wiring, not observed agent behavior.
+test("direct PR, local-main and queued delivery guard the triggering action and late discoveries", async () => {
+  assert.match(queue, /references\/decisions\.md\) in every kickoff/);
+  const decisions = await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8");
+  for (const text of [go, pr, decisions.replace(/\s+/g, " ")]) {
+    assert.match(text, /Before every push.*merge.*automatic delivery.*CI triggers.*branch.*paths.*exclusions/i);
+    assert.match(text, /explicit deployment approval for the exact target and revision/i);
+    assert.match(text, /recheck.*invalidate.*ask.*when ready/i);
+    assert.match(text, /audit.*(keep or roll back|roll back).*never retroactive consent/i);
+    assert.match(text, /stop.*`ask_user`/i);
+  }
+});
+
+test("worker reports trigger a decision in the receiving session without duplicating live prompts", async () => {
+  const setup = await readSkill("project-setup");
+  const rules = (await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8"))
+    .replace(/\s+/g, " ");
+  assert.match(queue, /worker stop and every natural wake.*blocked, waiting and done-but-unarchived/);
+  for (const text of [setup, rules]) {
+    assert.match(text, /`blocked` with owner, exact .*issue .*`ask_user`.*this turn/i);
+    assert.match(text, /coordinator.*owns.*unless a matching live prompt/i);
+  }
+  assert.match(rules, /exact next action, owner and observable unblock signal/);
+  assert.match(rules, /without demanding a duplicate relay.*no new permission/);
+});
+
+test("workers automate supported provider operations and reserve interactive steps for the user", async () => {
+  const rules = await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8");
+  for (const text of [go, rules.replace(/\s+/g, " ")]) {
+    assert.match(text, /authenticated MCP.*API.*CLI.*machine policy.*existing resources.*buckets.*secrets.*metadata/i);
+    assert.match(text, /never request, store or expose.*official sign-in.*human step.*resume/i);
+    assert.match(text, /browser last.*unsupported.*never bypass/i);
+  }
+});
+
 test("two green entry points with incompatible approval order require one intended contract", () => {
   assert.match(go, /Map affected journeys, equivalent entry points, their shared behavior owner/);
   assert.match(go, /Keep equivalent entry points consistent, including approvals, cancellation, retries, and recovery/);

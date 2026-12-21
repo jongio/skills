@@ -12,7 +12,10 @@ owns the whole job, including the merge, and adds one line to the Project's
   sentence.
 - Workers rebase, run the repo's checks, merge when clean, and fix their own
   conflicts. There is no READY handoff, merge lock, or clearance step.
-- The coordinator handles blockers and file overlap quietly. On completion it
+- At worker stops and natural wakes, [resolve decisions](references/decisions.md)
+  with direct prompts for user actions and named retry signals for external waits.
+  Automatic delivery requires separate approval when it publishes to production.
+- The coordinator handles file overlap. On completion it
   [checks archive eligibility](references/archive.md) and keeps workers with
   unsaved or unpushed work, live previews or other unresolved dependencies.
 - Queue fills the oldest eligible slots across ordinary and Triage work

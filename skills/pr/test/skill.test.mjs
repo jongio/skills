@@ -234,6 +234,7 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
   assert.doesNotMatch(evalSpec, /devx|devy/i);
   const cases = [...evalSpec.matchAll(/^  - name: (.+)$/gm)].map(([, name]) => name);
   assert.deepEqual(cases, [
+    "production-trigger-and-stale-approval",
     "verified-private-owner-exception",
     "long-running-gate-and-approval-wait",
     "other-private-owner-requires-current-head-review",

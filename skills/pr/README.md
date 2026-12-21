@@ -62,6 +62,9 @@ overrides it. Conflicting choices require clarification. This is invocation-only
 not a saved preference; standing policies and reviewer approvals do not override
 the default.
 
+If CI automatically publishes to production, the triggering action needs separate
+deployment approval for the exact target and revision, even in auto mode.
+
 In approval mode, the final prompt identifies the PR, repository, full head OID,
 and strategy and offers "Merge this head", "Auto merge for this invocation", or
 "Not yet". Declined or unavailable confirmation pauses delivery as awaiting merge

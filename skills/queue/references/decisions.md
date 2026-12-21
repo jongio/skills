@@ -1,0 +1,49 @@
+# Resolve each stop
+
+At worker stop and each natural coordinator wake, check live evidence for blocked,
+waiting and done-but-unarchived rows. Correct stale status now. Preserve kickoff,
+ownership, capacity and prerequisite rules. Never schedule sweeps.
+
+Accept clear in-scope coordinator instructions without demanding a duplicate relay.
+Keep host provenance: use the host relay for user quotes. Coordination grants no
+new permission, exact approval or authority over detached sessions.
+
+Before assigning manual steps, include this in worker kickoffs: own provider
+setup through verification. Honor required native tools and user choices; prefer
+authenticated MCP/API/CLI. Set up relevant missing tools only when supported,
+authorized and allowed by machine policy. Inspect existing resources, provision
+authorized buckets, create and bind provider-managed secrets, and verify metadata.
+Never request, store or expose credentials. When permitted, open the official
+sign-in or consent flow, prompt only for the human step, then resume. Use sites
+or the in-app browser last for unsupported operations. Never bypass an access
+denial, cost, production or permission gate.
+
+Before every push, merge or enabling automatic delivery, trace actual CI triggers
+through downstream jobs, matching event, branch and changed paths including exclusions.
+Hold unknown effects. Apply normal gates to non-deploying actions. Production needs
+explicit deployment approval for the exact target and revision (full head plus base
+OID for merges). Design selection and auto-push or auto-merge grant none.
+Recheck before acting; invalidate changed scope, target, revision or trigger and
+re-ask that turn when ready.
+
+Choose one outcome:
+
+1. **Verified completion.** Verify delivery and acceptance criteria. Close and
+   verify a fully resolved linked issue when authorized. Otherwise route any
+   outstanding requirement below. The coordinator applies [archive checks](archive.md)
+   to eligible owned idle workers this turn; retain others with reason and retry trigger.
+2. **Needs user.** Stop affected work. First record each row as `blocked` with
+   owner, exact unblock action and linked issue URL if applicable. The session
+   holding the action calls `ask_user` itself this turn with choices and impact,
+   even in autopilot. A coordinator receiving a worker report owns the ask unless
+   a matching live prompt already exists. Preserve that prompt without duplication.
+   Batch related actions and independent coordinator decisions. Never just forward
+   to a parent. For missing approval found during an audit or closure, ask what
+   to do next (deploy or defer; if live, keep or roll back), never retroactive
+   consent. For user-only steps offer completion,
+   assistance or deferral; request secret setup through the secure UI, never values.
+   Keep unresolved work open and blocked. Only mirror a sanitized question on the
+   linked issue when authorized. Notes and summaries cannot replace the prompt.
+3. **External blocker.** If no user action can help, record `blocked`, exact next
+   action, owner and observable unblock signal in the row. Recheck on that signal
+   or natural wake; resume eligible work when clear.

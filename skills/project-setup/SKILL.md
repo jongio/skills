@@ -10,7 +10,7 @@ description: >-
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.2.0"
+  version: "2.2.1"
 ---
 
 # Project Setup
@@ -87,12 +87,18 @@ per item that builds, tests, fixes, and merges on its own.
 ### Coordination
 
 - Follow `queue`: one standalone kickoff and worktree worker per item, one list row, and a one-sentence reply.
+  Workers own authorized provider setup through verification. Prefer authenticated MCP/API/CLI, respect required
+  tools and machine policy, and use sites last. Ask only for human steps such as sign-in, then resume.
+- Include in every kickoff: record each user action as `blocked` with owner, exact step and issue link if applicable,
+  then call `ask_user` yourself this turn with concrete choices. Batch related decisions. Never request secret values.
+  The coordinator owns any reported user action unless a matching live prompt exists. Preserve live prompts;
+  a parent report cannot replace a prompt. Auto policies never grant production deployment approval.
   The root handles worker completion or blockers directly, without a manager schedule or polling.
   Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts.
-- Stay silent after kickoffs and on idle, archive, and status notifications. Step in only for a reported blocker or
-  when two workers edit the same files (tell one to go first).
+- Stay silent after kickoffs and on routine notifications. Apply Queue's decision rules at worker stops and natural
+  wakes. Intervene when two workers edit the same files (tell one to go first).
 - Route missing prerequisites in another attached repo as a new `queue` item; never ask the user just to route repos.
-- Call `ask_user` only for `merge_policy=ask` merges and the decisions in Bias to action. Put
+- Call `ask_user` for user actions, missing approvals, `merge_policy=ask` merges and decisions in Bias to action. Put
   `<repo/task/session>: <decision>` in `title` and impact in `description`. **Never call `relay_session_input` or
   bubble a child session's `ask_user` prompt up to the main coordinator:** each child asks the user directly.
 
