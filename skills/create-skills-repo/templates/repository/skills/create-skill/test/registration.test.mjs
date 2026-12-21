@@ -200,6 +200,8 @@ updates:
     for (const config of [
       grouped,
       grouped.replace("/skills/*", "/skills/* # all skills"),
+      grouped.replace("/site", "/site\n"),
+      grouped.replace("/site", "/site\n      # all skills"),
       grouped.replace("\n      - /site\n      - /skills/*", ' ["/site", "/skills/*"]'),
     ]) {
       writeFileSync(dependabot, config);

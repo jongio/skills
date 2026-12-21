@@ -114,7 +114,10 @@ function addDependabotEntry(text, manifest, skillsRelative) {
   const directory = `/${skillsRelative}/${manifest.name}`;
   const escaped = directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const wildcard = `/${skillsRelative}/*`;
-  const config = text.replace(/[ \t]+#.*$/gm, "").replace(/\r\n/g, "\n");
+  const config = text.split(/\r?\n/)
+    .map((line) => line.replace(/(?:^|[ \t]+)#.*$/, "").trimEnd())
+    .filter(Boolean)
+    .join("\n");
   for (const block of config.split(/^[ \t]*- package-ecosystem:\s*/m).slice(1)) {
     if (!/^["']?npm["']?[ \t]*\n/.test(block)) continue;
     const list = block.match(/^[ \t]+directories:[ \t]*(?:\[([^\]]*)\]|\n((?:[ \t]+- .+\n?)+))/m);
