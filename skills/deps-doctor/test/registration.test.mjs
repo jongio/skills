@@ -359,6 +359,12 @@ assert.equal(
 // Fixtures referenced by the spec have to exist, or the stimulus silently runs
 // against an empty workspace and grades a hallucinated answer as correct.
 const evalDir = path.join(skillDir, "evals", skillId);
+for (const [, src, dest] of evalSpec.matchAll(/^ +- src: fixtures\/[^/]+\/(\S+)\n +dest: (\S+)$/gm)) {
+  if (/^(?:package\.json|.*\.csproj|pom\.xml|go\.mod|.*Cargo\.toml|.*\.lock|pnpm-lock\.yaml|pyproject\.toml|Dockerfile|main\.tf)$/.test(dest)) {
+    assert.equal(src, `${dest}.fixture`, `keep ${dest} out of dependency discovery`);
+  }
+  if (src.endsWith(".fixture")) assert.equal(dest, src.slice(0, -8), `restore ${src} in trials`);
+}
 const referenced = [...evalSpec.matchAll(/^ +- src: (fixtures\/\S+)$/gm)].map(([, file]) => file);
 assert.ok(referenced.length > 0, "eval spec must ground stimuli in fixture files");
 const missingFixtures = [...new Set(referenced)].filter(

@@ -31,10 +31,9 @@ test("pr is registered in every applicable distribution surface", async () => {
   assert.ok(plugin.keywords.includes("pr"));
   assert.match(catalog, /^repoPath: skills\/pr$/m);
   assert.match(catalog, /--skill pr/);
-  assert.match(dependabot, /directory: ["']?\/skills\/pr["']?\s*$/m);
   assert.match(
     dependabot.replace(/\r\n/g, "\n"),
-    /directory: \/skills\/pr\n    cooldown:\n      default-days: 7\n/,
+    /- \/skills\/\*\n[\s\S]*?cooldown:\n      default-days: 7\n/,
   );
   assert.equal((await read("skills", "pr", ".npmrc")).trim(), "min-release-age=7");
   assert.match(workflow, /skills\/\*\/evals\/\*\/eval\.yaml/);

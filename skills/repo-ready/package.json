@@ -20,6 +20,6 @@
     "koffi": false
   },
   "devDependencies": {
-    "@microsoft/vally-cli": "0.22.0"
+    "@microsoft/vally-cli": "0.23.0"
   }
 }

@@ -35,7 +35,7 @@ test("go delegates reports and pr preserves approval and verified-merge semantic
 test("the final skill slug is maintained by Dependabot and exposed in the catalog", async () => {
   const dependabot = await read(".github/dependabot.yml");
   const catalog = await read("site/src/content/skills/create-session-board-canvas.md");
-  assert.match(dependabot, /directory: \/skills\/create-session-board-canvas\b/);
+  assert.match(dependabot, /^      - \/skills\/\*$/m);
   assert.match(catalog, /repoPath: skills\/create-session-board-canvas\b/);
   assert.match(catalog, /--skill create-session-board-canvas\b/);
 });

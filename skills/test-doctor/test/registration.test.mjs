@@ -31,9 +31,8 @@ test("test-doctor is registered in every applicable distribution surface", async
   assert.ok(plugin.keywords.includes("test-doctor"));
   assert.match(catalog, /^repoPath: skills\/test-doctor$/m);
   assert.match(catalog, /--skill test-doctor/);
-  assert.match(dependabot, /directory: ["']?\/skills\/test-doctor["']?\s*$/m);
   assert.match(dependabot.replace(/\r\n/g, "\n"),
-    /directory: \/skills\/test-doctor\n    cooldown:\n      default-days: 7\n/);
+    /- \/skills\/\*\n[\s\S]*?cooldown:\n      default-days: 7\n/);
   assert.equal((await read("skills", "test-doctor", ".npmrc")).trim(), "min-release-age=7");
   assert.match(workflow, /skills\/\*\/evals\/\*\/eval\.yaml/);
   assert.match(images, /`thumb-test-doctor\.png`/);

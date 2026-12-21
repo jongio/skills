@@ -27,7 +27,7 @@ test("new skill is registered across the existing distribution surfaces", async 
     /\[`backlog-groom`\]\(skills\/backlog-groom\/\)/);
   assert.match(catalog, /^repoPath: skills\/backlog-groom$/m);
   assert.match(catalog, /--skill backlog-groom/);
-  assert.match(dependabot, /directory: \/skills\/backlog-groom\n    cooldown:\n      default-days: 7/);
+  assert.match(dependabot, /- \/skills\/\*\n[\s\S]*?cooldown:\n      default-days: 7/);
   assert.equal((await read("skills", "backlog-groom", ".npmrc")).trim(), "min-release-age=7");
   assert.match(workflow, /skills\/\*\/evals\/\*\/eval\.yaml/);
   assert.match(images, /`thumb-backlog-groom\.png`/);

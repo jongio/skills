@@ -378,16 +378,35 @@ new plugin content.
 
 ## Dependency maintenance
 
-Active development tooling uses Vally **0.22.0**, pinned in the shared CI tools
+Active development tooling uses Vally **0.23.0**, pinned in the shared CI tools
 and each skill's manifest and lockfile. The active `create-skill` generator uses
 the same pin. The `create-skills-repo` bundled authoring snapshot and its shared
-Vally tooling also use 0.22.0 to preserve byte-for-byte authoring parity and
+Vally tooling also use 0.23.0 to preserve byte-for-byte authoring parity and
 generated-skill compatibility. Intentional evaluation fixtures and unrelated
 template dependencies retain their independent version snapshots.
 
-Each independent npm root enforces `min-release-age=7` in its `.npmrc`;
-Dependabot's npm entries use a seven-day cooldown. Use a supported npm release
-that implements this setting. No permanent release-age exclusions are configured.
+Dependabot checks npm and GitHub Actions weekly with a seven-day cooldown.
+The steady-state target is 3-5 open dependency PRs: three npm version slots
+and one grouped Actions slot. `group-by: dependency-name` combines compatible
+npm version updates across directories. Different names or incompatible
+constraints can split updates. Existing PRs may remain open after a policy change.
+
+[GitHub's security updates](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
+use separate groups and a fixed limit of ten, outside the version budget and
+cooldown. Review release age before merging them too. Keep `min-release-age=7`
+in each npm root and use an npm release that enforces it. Fixture paths are
+excluded from scheduled updates. The dependency eval stores manifests with a
+`.fixture` suffix so the dependency graph skips synthetic packages; Vally
+restores the original names in each trial.
+
+Upgrade `@microsoft/vally-cli` and `@microsoft/vally` together in one PR.
+Their version-only ignores leave security fixes eligible. Check both release
+dates and feed availability, then update the exact pins and regenerate npm
+locks with scripts disabled in `.github/tools/vally`, the skills, and the
+template runner. Align `vally-version` in `skill-lint.yml`, the `create-skill`
+renderer, tests and catalog docs. Sync the bundled `create-skill` copy, run
+frozen installs, and check dependency policy, snapshot parity and strict eval
+lint before merging. Apply the same coordination to a Vally security PR.
 
 Vally 0.18's preferred `agent_environment` key replaces the deprecated
 `environment` alias in active eval specs. Fixture staging, scoring thresholds,
@@ -397,7 +416,7 @@ The site resolves patched `http-cache-semantics` (4.3.0), `sharp` (0.35.6), and
 `undici` (8.14.0) directly through Astro 7.4.13 and `unifont`, so the earlier
 scoped overrides have been removed.
 
-Vally 0.22.0 tooling locks resolve `@github/copilot-sdk` 1.0.34 (with `zod`
+Vally 0.23.0 tooling locks resolve `@microsoft/copilot-sdk` 2.0.12 (with `zod`
 4.6.7 directly), `cross-spawn` 7.1.2, `hono` 4.13.23, and `@hono/node-server`
 2.1.11 without temporary overrides. `skills/create-skill` and its bundled
 `create-skills-repo` snapshot resolve `@azure/msal-node` 7.2.4 directly through
@@ -490,8 +509,8 @@ the repository's locked runner.
    stay aligned.
 4. `site/src/content/skills/<name>.md`, with `thumb:` pointing at
    `images/thumb-<name>.png`.
-5. An npm entry for `/skills/<name>` in `.github/dependabot.yml` with a 7-day
-   cooldown (`cooldown: default-days: 7`).
+5. Keep the skill directly under `skills/` so the shared `/skills/*` Dependabot
+   entry covers it without a separate update block.
 6. A tracked thumbnail at `skills/<name>/thumbnail.png`, generated from a
    prompt recorded in [`docs/thumbnail-prompts.md`](docs/thumbnail-prompts.md)
    and listed in [`site/public/images/IMAGES.md`](site/public/images/IMAGES.md).

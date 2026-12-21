@@ -1,7 +1,7 @@
 import { encodeDeterministicPlaceholderPng } from "./png.mjs";
 
 export const VALLY_PACKAGE = "@microsoft/vally-cli";
-export const VALLY_VERSION = "0.22.0";
+export const VALLY_VERSION = "0.23.0";
 export const SKILL_NAME_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 export function validateSkillName(value) {
@@ -88,8 +88,7 @@ export function renderPackageLock(name, source) {
     throw new Error(`Vally tool lockfile must pin ${VALLY_VERSION}, found ${installed}`);
   }
   for (const sdkPath of Object.keys(lock.packages)) {
-    if (sdkPath !== "node_modules/@github/copilot-sdk" &&
-      !sdkPath.endsWith("/node_modules/@github/copilot-sdk")) continue;
+    if (!/(?:^|\/)node_modules\/@(?:github|microsoft)\/copilot-sdk$/.test(sdkPath)) continue;
     let parent = sdkPath;
     let sdkZod;
     while (parent && !sdkZod) {

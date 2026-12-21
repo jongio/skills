@@ -29,7 +29,7 @@ test("skill names and manifests are strict", () => {
     assert.throws(() => validateSkillName(value));
   }
   assert.equal(VALLY_PACKAGE, "@microsoft/vally-cli");
-  assert.equal(VALLY_VERSION, "0.22.0");
+  assert.equal(VALLY_VERSION, "0.23.0");
   assert.match(manifest.description, /USE FOR:/);
   assert.match(manifest.description, /DO NOT USE FOR:/);
   assert.throws(() => createSkillManifest({ name: "ok", summary: "short" }), /Summary/);
@@ -100,12 +100,12 @@ test("renderer creates the complete portable skill shape", () => {
   assert.ok(Buffer.isBuffer(files.get("thumbnail.png")));
   assert.equal(
     JSON.parse(files.get("package.json")).devDependencies[VALLY_PACKAGE],
-    "0.22.0",
+    "0.23.0",
   );
   assert.equal(JSON.parse(files.get("package.json")).overrides, undefined);
   assert.equal(
     JSON.parse(files.get("package-lock.json")).packages[`node_modules/${VALLY_PACKAGE}`].version,
-    "0.22.0",
+    "0.23.0",
   );
   assert.equal(renderSkillFiles(manifest).has("package-lock.json"), false);
   const withRepository = renderSkillFiles(manifest, { repository: "octocat/skills" });
@@ -133,7 +133,7 @@ test("renderer refuses a source lock with an older Copilot SDK Zod resolution", 
 test("renderer checks nested SDK copies and their nearest hoisted Zod", () => {
   const source = minimalVallyLock();
   const sdk = { version: "1.0.15", dependencies: { zod: "4.3.6" } };
-  const nested = "node_modules/@microsoft/vally/node_modules/@github/copilot-sdk";
+  const nested = "node_modules/@microsoft/vally/node_modules/@microsoft/copilot-sdk";
   const hoistedZod = "node_modules/@microsoft/vally/node_modules/zod";
   source.packages["node_modules/@github/copilot-sdk"] = sdk;
   source.packages["node_modules/zod"] = { version: "4.6.7" };

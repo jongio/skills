@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
+const yaml = createRequire(new URL(".github/tools/vally/package.json", root))("yaml");
 const read = async (path) => (await readFile(new URL(path, root), "utf8")).replace(/\r\n/g, "\n");
 const json = async (path) => JSON.parse(await read(path));
 
@@ -19,18 +21,37 @@ async function activeRoots() {
 }
 
 test("active npm roots enforce seven-day release age without permanent exemptions", async () => {
-  const dependabot = await read(".github/dependabot.yml");
-  const entries = dependabot.split(/^\s{2}- package-ecosystem: /m).slice(1);
   for (const path of await activeRoots()) {
     const config = await read(`${path}/.npmrc`);
     assert.match(config, /^min-release-age=7$/m, path);
     assert.doesNotMatch(config, /min-release-age-exclude/, path);
-    const entry = entries.find((block) =>
-      block.startsWith("npm\n") && block.includes(`    directory: /${path}\n`),
-    );
-    assert.ok(entry, `Dependabot must cover ${path}`);
-    assert.match(entry, /^    cooldown:\n      default-days: 7$/m, path);
   }
+});
+
+test("Dependabot covers all active roots once and budgets version updates separately", async () => {
+  const { updates } = yaml.parse(await read(".github/dependabot.yml"));
+  assert.equal(updates.length, 2);
+  const npm = updates.find((entry) => entry["package-ecosystem"] === "npm");
+  const actions = updates.find((entry) => entry["package-ecosystem"] === "github-actions");
+  assert.deepEqual(npm.directories.toSorted(), [...new Set((await activeRoots())
+    .map((dir) => dir.startsWith("skills/") ? "/skills/*" : `/${dir}`))].sort());
+  assert.equal(actions.directory, "/");
+  assert.equal(npm["open-pull-requests-limit"], 3);
+  assert.equal(actions["open-pull-requests-limit"], 1);
+  for (const entry of updates) {
+    assert.deepEqual(entry.cooldown, { "default-days": 7 });
+    assert.deepEqual(entry["exclude-paths"], ["**/fixtures/**"]);
+    const groups = Object.values(entry.groups);
+    const versions = groups.find((group) => group["applies-to"] === "version-updates");
+    assert.deepEqual(versions.patterns, ["*"]);
+    assert.equal(versions["group-by"], entry === npm ? "dependency-name" : undefined);
+    assert.deepEqual(groups.find((group) => group["applies-to"] === "security-updates"),
+      { "applies-to": "security-updates", patterns: ["*"] });
+  }
+  assert.deepEqual(npm.ignore, ["@microsoft/vally", "@microsoft/vally-cli"].map((name) => ({
+    "dependency-name": name,
+    "update-types": ["major", "minor", "patch"].map((type) => `version-update:semver-${type}`),
+  })));
 });
 
 test("CI selects skill policy edits and shared Vally changes for lint", async () => {
@@ -52,18 +73,28 @@ test("CI selects skill policy edits and shared Vally changes for lint", async ()
   assert.ok(selectAll.test(".github/tools/vally/.npmrc"));
 });
 
-test("active Vally manifests and resolved packages share the exact 0.22.0 pin", async () => {
-  for (const path of await activeRoots()) {
+test("Vally tooling, skills and templates share the CI pin", async () => {
+  const version = (await json(".github/tools/vally/package.json")).devDependencies["@microsoft/vally-cli"];
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.ok((await read(".github/workflows/skill-lint.yml")).includes(`vally-version: "${version}"`));
+  for (const path of [...await activeRoots(), "skills/create-skills-repo/templates/repository/.github/tools/vally",
+    "skills/create-skills-repo/templates/repository/skills/create-skill"]) {
     const manifest = await json(`${path}/package.json`);
     const lock = await json(`${path}/package-lock.json`);
     assert.equal(lock.lockfileVersion, 3, path);
     const dependencies = { ...manifest.dependencies, ...manifest.devDependencies };
-    for (const name of ["@microsoft/vally-cli", "@microsoft/vally"]) {
-      if (!dependencies[name]) continue;
-      assert.equal(dependencies[name], "0.22.0", `${path}: ${name}`);
+    if (path.startsWith("skills/") || path === ".github/tools/vally") {
+      assert.equal(dependencies["@microsoft/vally-cli"], version, path);
+      for (const name of ["@microsoft/vally-cli", "@microsoft/vally", "@microsoft/vally-server"]) {
+        assert.equal(lock.packages[`node_modules/${name}`].version, version, `${path}: ${name}`);
+      }
       const locked = { ...lock.packages[""].dependencies, ...lock.packages[""].devDependencies };
-      assert.equal(locked[name], dependencies[name], `${path}: lockfile root`);
-      assert.equal(lock.packages[`node_modules/${name}`].version, "0.22.0", path);
+      for (const name of ["@microsoft/vally-cli", "@microsoft/vally"]) {
+        if (dependencies[name] || locked[name]) {
+          assert.equal(dependencies[name], version, `${path}: ${name}`);
+          assert.equal(locked[name], version, `${path}: lockfile root`);
+        }
+      }
       assert.equal(manifest.overrides, undefined, `${path}: obsolete overrides removed`);
       assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", `${path}: zod`);
       assert.equal(lock.packages["node_modules/cross-spawn"].version, "7.1.2", `${path}: cross-spawn`);
@@ -75,7 +106,7 @@ test("active Vally manifests and resolved packages share the exact 0.22.0 pin", 
 
 test("CI compatibility tests declare their Vally core dependency directly", async () => {
   const manifest = await json(".github/tools/vally/package.json");
-  assert.equal(manifest.devDependencies["@microsoft/vally"], "0.22.0");
+  assert.equal(manifest.devDependencies["@microsoft/vally"], manifest.devDependencies["@microsoft/vally-cli"]);
 });
 
 test("site resolves patched transitive packages without obsolete overrides", async () => {
