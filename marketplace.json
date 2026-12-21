@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "3.1.3"
+      "version": "3.1.5"
     },
     {
       "name": "statuslines",
@@ -36,13 +36,13 @@
       "name": "create-skill",
       "source": "./skills/create-skill",
       "description": "Create and register a complete portable agent skill with instructions, tests, Vally evals, catalog metadata, and optional validated thumbnail art.",
-      "version": "1.3.0"
+      "version": "1.3.1"
     },
     {
       "name": "create-skills-repo",
       "source": "./skills/create-skills-repo",
       "description": "Create or safely upgrade a cross-agent skills marketplace repository with manifests, Vally, secure CI, Dependabot, a starter skill, and an optional GitHub Pages catalog.",
-      "version": "1.1.7"
+      "version": "1.1.8"
     },
     {
       "name": "naming-is-hard",
@@ -72,7 +72,7 @@
       "name": "deps-doctor",
       "source": "./skills/deps-doctor",
       "description": "Audit, update, and secure dependencies across npm, pnpm, Yarn, pip, Pipenv, Poetry, uv, Go, Cargo, Bundler, Composer, NuGet, Maven, Gradle, Swift, pub, and Hex, plus Docker base images, GitHub Actions, Terraform, and dev container features. Finds outdated, unused, and undeclared packages, withholds releases too new to have been vetted, ranks vulnerabilities by exploitation evidence, screens supply-chain risk, and fixes breaking changes forward without ever opening an empty pull request.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "git-tidy",

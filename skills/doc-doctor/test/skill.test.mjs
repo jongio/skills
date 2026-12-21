@@ -48,6 +48,6 @@ test("registered in every existing distribution surface", async () => {
   assert.ok(JSON.parse(marketplace).plugins.some((entry) => entry.name === "doc-doctor"));
   assert.ok(JSON.parse(plugin).keywords.includes("doc-doctor"));
   assert.match(readme, /\[`doc-doctor`\]\(skills\/doc-doctor\/\)/);
-  assert.match(dependabot, /directory: \/skills\/doc-doctor/);
+  assert.match(dependabot, /^      - \/skills\/\*$/m);
   assert.match(catalog, /repoPath: skills\/doc-doctor/);
 });

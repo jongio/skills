@@ -188,6 +188,25 @@ test("Dependabot registration distinguishes skill-name prefixes", () => {
     const result = updates.get(dependabot);
     assert.match(result, /^\s*directory: \/skills\/foo\s*$/m);
     assert.match(result, /^\s*directory: \/skills\/foobar\s*$/m);
+    const grouped = `version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /site
+      - /skills/*
+    schedule:
+      interval: weekly
+`;
+    for (const config of [
+      grouped,
+      grouped.replace("/skills/*", "/skills/* # all skills"),
+      grouped.replace("\n      - /site\n      - /skills/*", ' ["/site", "/skills/*"]'),
+    ]) {
+      writeFileSync(dependabot, config);
+      assert.equal(buildRegistrationUpdates(profile, prefixedManifest, placeholderArt()).get(dependabot), config);
+    }
+    writeFileSync(dependabot, grouped.replace("npm", "docker"));
+    assert.match(buildRegistrationUpdates(profile, prefixedManifest, placeholderArt()).get(dependabot), /directory: \/skills\/foo$/m);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

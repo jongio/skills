@@ -113,6 +113,18 @@ function addEvalEntry(text, manifest, skillsRelative) {
 function addDependabotEntry(text, manifest, skillsRelative) {
   const directory = `/${skillsRelative}/${manifest.name}`;
   const escaped = directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wildcard = `/${skillsRelative}/*`;
+  const config = text.replace(/[ \t]+#.*$/gm, "").replace(/\r\n/g, "\n");
+  for (const block of config.split(/^[ \t]*- package-ecosystem:\s*/m).slice(1)) {
+    if (!/^["']?npm["']?[ \t]*\n/.test(block)) continue;
+    const list = block.match(/^[ \t]+directories:[ \t]*(?:\[([^\]]*)\]|\n((?:[ \t]+- .+\n?)+))/m);
+    if (!list) continue;
+    const entries = list[1]?.split(",") ?? list[2].split(/^[ \t]+- /m);
+    for (const entry of entries) {
+      const path = entry.trim().replace(/^["']|["']$/g, "");
+      if (path === directory || path === wildcard) return text;
+    }
+  }
   if (new RegExp(`^\\s*directory:\\s*["']?${escaped}["']?\\s*$`, "m").test(text)) {
     return text;
   }

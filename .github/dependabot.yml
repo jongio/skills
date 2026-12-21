@@ -1,252 +1,45 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /runtime/github-client
-    cooldown:
-      default-days: 7
+    directories:
+      - /.github/tools/vally
+      - /runtime/github-client
+      - /site
+      - /skills/*
+    exclude-paths:
+      - "**/fixtures/**"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    # Upgrade both pins, the CI action and the generators together (see README).
+    ignore:
+      - dependency-name: "@microsoft/vally"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "@microsoft/vally-cli"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+    groups:
+      shared-npm:
+        applies-to: version-updates
+        group-by: dependency-name
+        patterns: ["*"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
+    exclude-paths:
+      - "**/fixtures/**"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /site
     cooldown:
       default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /.github/tools/vally
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/create-canvas-app
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/create-gh-pages-site
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/create-skill
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/create-skills-repo
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/naming-is-hard
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/dns-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/deps-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/eli5
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/git-tidy
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/repo-ready
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/test-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/pr
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/go
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/retro
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/doc-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/backlog-groom
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/refactor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/skill-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/ci-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/session-statusline
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/create-session-board-canvas
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/repo-maintain
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/eval-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/secops-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/release-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/diff
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/ready
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/gut-check
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/project-setup
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/queue
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/interview
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-  - package-ecosystem: npm
-    directory: /skills/network-doctor
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]

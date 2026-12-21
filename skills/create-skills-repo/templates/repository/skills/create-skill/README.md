@@ -56,7 +56,7 @@ npm run eval:lint
 Tests are deterministic. They use temporary repositories, injected clients, and local PNG buffers.
 They never perform a real network request or billed image generation.
 
-Generated skills pin `@microsoft/vally-cli` to `0.22.0` and reuse a matching
+Generated skills pin `@microsoft/vally-cli` to `0.23.0` and reuse a matching
 repository Vally tool lockfile whose Copilot SDK resolves Zod `4.6.7`;
 otherwise generation stops before writing files. Update older repository
 tooling before authoring.

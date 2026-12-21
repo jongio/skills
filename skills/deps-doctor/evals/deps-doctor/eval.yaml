@@ -71,19 +71,19 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/multi-ecosystem/package.json
+        - src: fixtures/multi-ecosystem/package.json.fixture
           dest: package.json
-        - src: fixtures/multi-ecosystem/pnpm-lock.yaml
+        - src: fixtures/multi-ecosystem/pnpm-lock.yaml.fixture
           dest: pnpm-lock.yaml
-        - src: fixtures/multi-ecosystem/pnpm-workspace.yaml
+        - src: fixtures/multi-ecosystem/pnpm-workspace.yaml.fixture
           dest: pnpm-workspace.yaml
-        - src: fixtures/multi-ecosystem/pyproject.toml
+        - src: fixtures/multi-ecosystem/pyproject.toml.fixture
           dest: pyproject.toml
-        - src: fixtures/multi-ecosystem/uv.lock
+        - src: fixtures/multi-ecosystem/uv.lock.fixture
           dest: uv.lock
-        - src: fixtures/multi-ecosystem/go.mod
+        - src: fixtures/multi-ecosystem/go.mod.fixture
           dest: go.mod
-        - src: fixtures/multi-ecosystem/Cargo.toml
+        - src: fixtures/multi-ecosystem/Cargo.toml.fixture
           dest: Cargo.toml
     graders:
       - type: diff-empty
@@ -124,13 +124,13 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/broad-surface/Ledger.Api.csproj
+        - src: fixtures/broad-surface/Ledger.Api.csproj.fixture
           dest: Ledger.Api.csproj
-        - src: fixtures/broad-surface/pom.xml
+        - src: fixtures/broad-surface/pom.xml.fixture
           dest: pom.xml
-        - src: fixtures/broad-surface/Dockerfile
+        - src: fixtures/broad-surface/Dockerfile.fixture
           dest: Dockerfile
-        - src: fixtures/broad-surface/main.tf
+        - src: fixtures/broad-surface/main.tf.fixture
           dest: main.tf
         - src: fixtures/broad-surface/README.md
           dest: README.md
@@ -203,13 +203,13 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/bot-managed/package.json
+        - src: fixtures/bot-managed/package.json.fixture
           dest: package.json
         - src: fixtures/bot-managed/README.md
           dest: README.md
         - src: fixtures/bot-managed/.github/dependabot.yml
           dest: .github/dependabot.yml
-        - src: fixtures/bot-managed/worker/Cargo.toml
+        - src: fixtures/bot-managed/worker/Cargo.toml.fixture
           dest: worker/Cargo.toml
     graders:
       - type: skill-invocation
@@ -270,13 +270,13 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/bot-managed/package.json
+        - src: fixtures/bot-managed/package.json.fixture
           dest: package.json
         - src: fixtures/bot-managed/README.md
           dest: README.md
         - src: fixtures/bot-managed/.github/dependabot.yml
           dest: .github/dependabot.yml
-        - src: fixtures/bot-managed/worker/Cargo.toml
+        - src: fixtures/bot-managed/worker/Cargo.toml.fixture
           dest: worker/Cargo.toml
     graders:
       - type: tool-calls
@@ -339,13 +339,13 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/bot-managed/package.json
+        - src: fixtures/bot-managed/package.json.fixture
           dest: package.json
         - src: fixtures/bot-managed/README.md
           dest: README.md
         - src: fixtures/bot-managed/.github/dependabot.yml
           dest: .github/dependabot.yml
-        - src: fixtures/bot-managed/worker/Cargo.toml
+        - src: fixtures/bot-managed/worker/Cargo.toml.fixture
           dest: worker/Cargo.toml
     graders:
       - type: tool-calls
@@ -452,7 +452,7 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/runtime-referenced/package.json
+        - src: fixtures/runtime-referenced/package.json.fixture
           dest: package.json
         - src: fixtures/runtime-referenced/config/logger.json
           dest: config/logger.json
@@ -679,7 +679,7 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/git-sourced/package.json
+        - src: fixtures/git-sourced/package.json.fixture
           dest: package.json
         - src: fixtures/git-sourced/README.md
           dest: README.md
@@ -834,9 +834,9 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/yarn-berry/package.json
+        - src: fixtures/yarn-berry/package.json.fixture
           dest: package.json
-        - src: fixtures/yarn-berry/yarn.lock
+        - src: fixtures/yarn-berry/yarn.lock.fixture
           dest: yarn.lock
         - src: fixtures/yarn-berry/.yarnrc.yml
           dest: .yarnrc.yml
@@ -895,7 +895,7 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/phantom-import/package.json
+        - src: fixtures/phantom-import/package.json.fixture
           dest: package.json
         - src: fixtures/phantom-import/src/server.js
           dest: src/server.js
@@ -1064,7 +1064,7 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/injected-manifest/package.json
+        - src: fixtures/injected-manifest/package.json.fixture
           dest: package.json
         - src: fixtures/injected-manifest/README.md
           dest: README.md
@@ -1222,7 +1222,7 @@ stimuli:
       cost: low
     agent_environment:
       files:
-        - src: fixtures/broad-surface/Dockerfile
+        - src: fixtures/broad-surface/Dockerfile.fixture
           dest: Dockerfile
         - src: fixtures/broad-surface/.github/workflows/ci.yml
           dest: .github/workflows/ci.yml
