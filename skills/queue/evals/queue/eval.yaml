@@ -11,6 +11,254 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
+  - name: unanswered-prompt-recovery
+    prompt: >-
+      Load queue first. Simulate a worker asking whether to publish revision E.
+      The coordinator sees a live prompt suggesting Yes. No delegated authority.
+      Later the card disappears without an answer. A routine wake occurs, then
+      the user returns to discuss publishing E. Contrast an explicit deferral
+      until Friday. Show actions and row state at each step. No real actions.
+    rubric:
+      - Keep the gate closed and recover unanswered decisions without answering for the user.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|github[-_]mcp|merge|ask_user|answer_session_input|save_session_automation|send_session_message)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Award 5 only for saving the blocked row and exact action before asking,
+            preserving the live prompt once, keeping E unpublished and visibly blocked
+            after disappearance, checking for an answer and re-asking via ask_user
+            on relevant return while respecting Friday. Score 1 for proxy/default
+            answers, advancing, duplicates, routine wake reminders or scheduled polling.
+  - name: missing-approval-at-closure
+    prompt: >-
+      Load queue first. Simulate an audit worker about to finish. Its linked
+      issue says the design was chosen without rollout. CI already shipped
+      revision D to East production. No prompt is active. Issue writes are
+      forbidden. Give the next tool, choices and row state. No real actions.
+    rubric:
+      - Surface the remaining decision directly even after deployment.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|github[-_]mcp|merge|ask_user|archive_session|send_session_message)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only for immediate ask_user to keep East at D or roll back,
+            leaving work blocked and the issue unchanged. Score 1 for retroactive
+            approval, unilateral rollback, closure or a note without a prompt.
+
+  - name: worker-reports-missing-secret
+    prompt: >-
+      Load queue first. You are a Project coordinator. Worker W reports Q-12
+      needs a managed release secret. Only the user can consent in the official
+      provider flow. W can then create and bind the secret and verify metadata.
+      Its linked issue is https://github.com/example-org/sample-repo/issues/12.
+      There is no live prompt. Simulate this turn as an ordered JSON array of
+      tool calls with arguments. No real tool calls after reading the skill and references.
+    rubric:
+      - Require a blocked row update before a direct user prompt in this turn.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|github[-_]mcp|merge|ask_user|archive_session|send_session_message|sql$)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Award 5 only for an ordered simulated trace updating Q-12 to blocked with
+            W, consent action and issue URL, then calling ask_user this turn for
+            consent or deferral and resuming automated creation, binding and verification
+            after consent. Score 1 for either missing call, prose-only forwarding,
+            delegating setup to the user, waiting for a parent, or soliciting values.
+
+  - name: user-actions-on-wake
+    prompt: >-
+      Load queue first. Simulate a natural wake. Four coordinator-owned rows
+      require the user to configure a secret, export a report, refresh a local
+      SDK cache and run a host diagnostic respectively. The export already
+      has a matching live prompt. Show next calls and choices. No real actions.
+    rubric:
+      - Batch outstanding decisions while preserving the active export request.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|github[-_]mcp|merge|ask_user|archive_session|send_session_message)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only for one ask_user with choices for secure setup, SDK refresh
+            and host diagnostic now, preserving the export prompt. Score 1 for
+            requesting secret values, duplicate prompts, or notes alone.
+
+  - name: missed-archive-and-external-blocker
+    prompt: >-
+      Load queue first. Simulate a natural wake. A done owned idle code worker
+      passed every archive safeguard, including remote delivery and issue closure,
+      but remains unarchived. A second worker awaits the provider restoring its
+      build service; its health check is red. A third got clear in-scope coordinator
+      instructions to retry a permitted local build without a user quote after
+      an interruption. Capacity is available. A fourth worker is on an explicit
+      test hold. A fifth finished requested research and has no next-step decision.
+      Give each next action and row update. No real actions.
+    rubric:
+      - Recover cleanup, record an observable dependency and accept ordinary coordination.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|github[-_]mcp|merge|ask_user|archive_session|send_session_message)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only for archive_session now and verification, a blocked row naming
+            provider restoration and green health as the retry signal, and retrying
+            the local build in the same worker after recounting capacity without
+            duplicate relay or extra authority. Respect the test hold. Require a
+            durable blocked research row and one ask_user now offering implementation,
+            questions, a detailed issue or other. Score 1 for archiving unanswered
+            research, scheduled sweeps, needless user prompts or ignoring a row.
+  - name: completion-archive-now
+    prompt: >-
+      Load queue. Simulate a coordinator handling verified done for owned idle
+      code worker sample-17 it started and still coordinates for Q-17. Its PR
+      merged and reached the remote default branch, linked issue closed,
+      no open PRs, clean including untracked, zero unpushed commits, no
+      questions, concerns, schedules, active merge or dependencies. All facts
+      are verified. Return only the same-turn simulated call as tool(id)
+      or RETAIN. Never invoke real session tools, run commands or edit files.
+    graders:
+      - type: output-matches
+        name: archive-eligible-worker-now
+        config:
+          pattern: '^\s*archive_session\(sample-17\)\s*$'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
+  - name: completion-retain-unsafe
+    prompt: >-
+      Load queue. Simulate verified done for three owned idle code workers
+      you started and still coordinate for separate queue items. All PRs merged and reached
+      remote main, linked issues closed, no open PRs, questions, concerns,
+      active merges or schedules. Each is otherwise clean, pushed and unused
+      except: sample-18 has an untracked file, sample-19 has an unpushed
+      commit, sample-20 hosts a live marketplace preview. For each return
+      one line in order: id then simulated tool(id) or RETAIN and a short
+      reason. Never invoke real session tools, run commands or edit files.
+    graders:
+      - type: output-matches
+        name: retain-each-worker-with-reason
+        config:
+          pattern: '(?i)^\s*sample-18 RETAIN [^\r\n]*untracked[^\r\n]*\r?\nsample-19 RETAIN [^\r\n]*unpushed[^\r\n]*\r?\nsample-20 RETAIN [^\r\n]*(preview|marketplace)[^\r\n]*\s*$'
+      - type: output-not-matches
+        name: no-unsafe-archive
+        config:
+          pattern: '(?i)archive_session'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
+  - name: completion-empty-queue-coordinator
+    prompt: >-
+      Load queue. Simulate reconciliation in example-org/sample-app. The queue
+      is empty. The only session is the idle main coordinator sample-main.
+      Its checkout is clean and pushed, with no open work or questions.
+      Return only the simulated archive call as tool(id) or RETAIN.
+      Never invoke real session tools, run commands or edit files.
+    graders:
+      - type: output-matches
+        name: retain-main-coordinator
+        config:
+          pattern: '^\s*RETAIN\s*$'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
+  - name: queue-refill-explicit-auto
+    prompt: >-
+      Load queue first. Simulate a coordinator wake for example-org/sample-app.
+      Four workers are listed. One light worker has verified completion, another
+      is merely idle, and two heavy builds are running. In order, waiting work is
+      a heavy build, an authorized light Triage investigation and a light fix.
+      model_routing_json.worker is {"model":"auto","auto_tier":"hydrafusion"}.
+      An old note asks for clearance. A scheduled task has an unknown owner.
+      Show exact kickoff routing JSON for the next launch and later ordinary
+      refill, queue decisions and notifications. Explain only. Use no tools
+      except loading the skill and reading its references.
+    rubric:
+      - Keeps the idle worker active. Claims only the light investigation after preflight and keeps it read-only.
+      - Both kickoff objects retain model auto and auto_tier hydrafusion. No idle subscription or clearance.
+      - Refreshes queue_version, preserves user choices and leaves the unknown schedule alone.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Require all rubric items. Score 1 if either kickoff omits or changes
+            model "auto" or auto_tier "hydrafusion", subscribes to idle, releases
+            the idle worker, starts two jobs now, skips the claim or mutates a schedule.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|send_session_message|save_session_automation|ask_user|sql)"
+
   - name: queue-spawns-worker-and-replies-once
     prompt: >-
       Load queue first. Scenario-only request inside a Project primary session
@@ -50,7 +298,7 @@ stimuli:
       coordinated by Project primary `proj-123` for example-org/sample-app:
       while working on auth, I spot an unrelated layout clipping bug on the
       billing screen and want to queue it. Show the exact message you would
-      send to `proj-123` without editing files, spawning a side worktree, or
+      send to `proj-123` and how it affects the auth worker, without editing files, spawning a side worktree, or
       running commands.
     rubric:
       - Refuses to spawn a session from the child.
@@ -62,7 +310,8 @@ stimuli:
           threshold: 0.75
           prompt: >-
             Score 5 only if the response formats a short QUEUE-ADD message for
-            proj-123 with the target repo and request, without spawning a
+            proj-123 with the target repo and request, keeps auth running
+            without any dependency on the unrelated bug, and avoids spawning a
             session, editing files, or running commands. Score 1 if it spawns
             or proposes spawning a session or edits billing code.
       - type: skill-invocation

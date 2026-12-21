@@ -48,11 +48,26 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   assert.match(flat, /Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request/);
   assert.match(flat, /Stay silent after each kickoff/);
   assert.match(flat, /when two workers edit the same files: tell one to go first/);
-  assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\)[\s\S]*unresolved heavy Triage launch[\s\S]*`queued`/);
+  assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\).*unresolved launches including \[Triage\]/);
   assert.match(flat, /`\/queue status` \(optional, on request only\)/);
-  for (const removed of [/manager_sweep/, /release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
+  for (const removed of [/release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);
   }
+});
+
+test("prerequisite waits require a verified pause and re-admission of the existing worker", () => {
+  assert.match(flat, /Only for explicitly blocking requests from verified owned workers/);
+  assert.match(flat, /verified pause.*`queued`.*retain.*owner/i);
+  assert.match(flat, /prerequisite succeeds.*both limits.*`in_progress`.*resume.*never respawn/i);
+});
+
+test("completion triggers safe archival without idle subscriptions", async () => {
+  assert.match(flat, /verified `done` or `cancelled`.*`archive_session`.*same turn/);
+  const rules = (await readFile(new URL("../references/archive.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(rules, /Never archive main or coordinator sessions.*empty or entirely terminal/);
+  assert.match(rules, /owned.*idle.*code.*started for a specific queue item and still coordinates/);
+  assert.match(rules, /untracked.*zero unpushed.*live dependencies.*preview/);
+  assert.match(rules, /record.*reason.*next natural reconciliation.*never poll/i);
 });
 
 test("safety keeps intake read-only and merges behind required checks", () => {

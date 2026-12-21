@@ -7,7 +7,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 import { createCanvasRuntime } from "../../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../../runtime/canvas.mjs";
-import { readLocalFleetSnapshot } from "../../runtime/fleet-local-reader.mjs";
+import { readLocalFleetSnapshot, readSavedInbox } from "../../runtime/fleet-local-reader.mjs";
 import { createFleetService } from "../../runtime/fleet-service.mjs";
 import { createGithubBuildsClient } from "../../runtime/github-builds.mjs";
 import { createProgressService } from "../../runtime/progress.mjs";
@@ -131,7 +131,7 @@ async function launchBrowser() {
   }
 }
 
-async function startFixtureCanvas(t) {
+async function startFixtureCanvas(t, saved = [], reports = []) {
   const home = makeTempDir(t);
   const coordDir = join(home, "session-state", "coord-root");
   const workerRelDir = join(home, "session-state", "worker-release");
@@ -143,11 +143,28 @@ async function startFixtureCanvas(t) {
   writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 14 Release Prep\n");
   writeFileSync(join(workerUiDir, "workspace.yaml"), "id: worker-ui\nrepository: example-org/web-ui\nname: Browser Layout Ratchet\n");
   seedProjectDb(join(coordDir, "session.db"));
+  const savedDir = join(home, "session-state", "other-root", "extensions", "waiting-on-you");
+  mkdirSync(savedDir, { recursive: true });
+  writeFileSync(join(savedDir, "inbox.json"), JSON.stringify({ items: saved }));
+  if (reports.length) {
+    const boardDir = join(coordDir, "files", "session-progress");
+    mkdirSync(boardDir, { recursive: true });
+    writeFileSync(join(boardDir, "board.json"), JSON.stringify({ reports }));
+    writeFileSync(join(savedDir, "inbox.json"), "{");
+  }
 
+  const messages = [];
+  let answered = false;
   const fleetService = createFleetService({
     hostSessionId: "coord-root",
+    askHostAgent: async (prompt) => { messages.push(prompt); return "sample-message-id"; },
     pollIntervalMs: 60_000,
-    executeHostTool: async (name) => {
+    executeHostTool: async (name, args) => {
+      if (name === "answer_session_input" || name === "send_session_message") {
+        messages.push(args);
+        answered = true;
+        return { ok: true };
+      }
       if (name === "list_repositories") {
         return [
           { id: "repo-core", github_repo: "example-org/core-app", default_branch: "main", in_this_project: true },
@@ -159,17 +176,24 @@ async function startFixtureCanvas(t) {
           { id: "coord-root", name: "Sample Platform Project", repo_full_name: "example-org/core-app" },
           { id: "worker-release", name: "Build 14 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-14", coordinating_creator_session_id: "coord-root" },
           { id: "worker-ui", name: "Browser Layout Ratchet", repo_full_name: "example-org/web-ui", branch: "feat/layout-ratchet", coordinating_creator_session_id: "coord-root" },
+          { id: "other-root", name: "Sample Docs" },
+          { id: "docs", name: "Docs worker", coordinating_creator_session_id: "other-root" },
         ];
       }
       if (name === "get_sessions_status") {
+        if (reports.length) return { resultType: "success", textResultForLlm: JSON.stringify({ sessions: [
+          { project_session_id: "coord-root", activity: { status: "busy" } },
+        ] }) };
         return [
-          {
+          { id: "docs", activity: "waiting", awaiting_input: { request_id: "req-1", question: "Which guide?" } },
+          answered ? { id: "worker-release", activity: "idle" } : {
             id: "worker-release",
             activity: "waiting",
             mode: "autopilot",
             coordinating_creator_session_id: "coord-root",
             awaiting_input: {
               request_id: "req-1",
+              allow_freeform: true,
               prompt: "Approve Build 14 cutover window?",
               questions: [{ id: "q1", prompt: "Approve Build 14 cutover window?", choices: ["Approve now", "Hold for QA"] }],
             },
@@ -199,6 +223,7 @@ async function startFixtureCanvas(t) {
       return [];
     },
     workerClient: {
+      readSavedInbox: async (owners) => readSavedInbox(home, owners),
       scan: async (opts) => readLocalFleetSnapshot({ copilotHome: home, ...opts }),
       stop: async () => {},
       isRunning: () => false,
@@ -300,8 +325,116 @@ async function startFixtureCanvas(t) {
     input: { scope: "overview" },
     ctx: { sessionId: "coord-root", agentId: null },
   });
-  return { panel, runtime };
+  return { panel, runtime, messages, complete(text) {
+    writeFileSync(join(workerRelDir, "events.jsonl"), JSON.stringify({
+      type: "assistant.message", timestamp: new Date().toISOString(), data: { content: text },
+    }) + "\n");
+  } };
 }
+
+test("compact owner decisions stay actionable despite an unrelated broken saved source", async (t) => {
+  const decisions = ["Guide", "Theme"].map((title) => ({
+    id: title, title, bullets: [`Pick a ${title.toLowerCase()}`], choices: [`Use ${title}`], detail: "Technical context ".repeat(20),
+  }));
+  const { panel, messages } = await startFixtureCanvas(t, [], [
+    { id: "r1", actorId: "primary", goalId: null, at: "2026-01-01T12:00:00Z", requiresOperator: true,
+      message: "Unrelated summary", decisions },
+    { id: "r2", actorId: "helper", goalId: null, at: "2026-01-01T12:00:00Z", requiresOperator: true,
+      message: "Approve the proposal? This is a plain report." },
+  ]);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 660 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  const card = page.locator(".decision-card").filter({ has: page.getByRole("heading", { name: "Guide", exact: true }) });
+  await card.getByText("Pick a guide").waitFor();
+  assert.equal(await page.locator(".decision-card").count(), 3);
+  assert.equal(await page.getByRole("button", { name: /Approve/ }).count(), 0);
+  assert.doesNotMatch(await card.innerText(), /Technical context|Unrelated summary|Unavailable/);
+  await card.getByRole("button", { name: "Check status" }).click();
+  await card.locator(".inbox-feedback").waitFor();
+  assert.equal(await card.locator(".inbox-feedback").innerText(), "Input requested");
+  assert.deepEqual((await auditLayout(page, "compact-decisions")).issues, []);
+  await card.getByRole("button", { name: "Use Guide" }).evaluate((button) => { button.click(); button.click(); });
+  await page.getByRole("button", { name: "With Copilot (1)" }).waitFor();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Pick a guide[\s\S]*Use Guide$/);
+  assert.doesNotMatch(messages[0], /Theme|Unrelated summary/);
+  assert.equal(await page.getByRole("button", { name: "Use Theme" }).count(), 1);
+});
+
+test("saved follow-up is visible without a live prompt and submits the preset to its owner", async (t) => {
+  const { panel, messages } = await startFixtureCanvas(t, [{
+    id: "guide", version: "v-next", title: "Guide format", detail: "Select a format.",
+    status: "Waiting", at: "2026-01-01T12:00:00Z", answer: "Old answer",
+    choices: ["Use compact format"], steps: ["Review the options"],
+    messages: [{ by: "Copilot", body: "New follow-up", at: "2026-01-01T12:05:00Z" }],
+  }]);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  await page.getByLabel("Filter by project").selectOption("other-root");
+  const card = page.locator(".inbox-card").filter({ hasText: "Guide format" });
+  await card.locator(".inbox-prompt span").filter({ hasText: "New follow-up" }).waitFor();
+  assert.doesNotMatch(await card.innerText(), /Old answer/);
+  assert.equal(await card.locator("ul li").first().innerText(), "Review the options");
+  assert.deepEqual((await auditLayout(page, "saved-inbox")).issues, []);
+  await card.getByRole("button", { name: "Use compact format" }).click();
+  await page.getByRole("button", { name: "With Copilot (1)" }).click();
+  await card.locator(".inbox-prompt span").filter({ hasText: "Use compact format" }).waitFor();
+  assert.equal(await card.locator(".inbox-prompt span").innerText(), "Use compact format");
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].session_id, "other-root");
+});
+
+test("Inbox filters by coordinator, keeps replies and verifies the latest result", async (t) => {
+  const { panel, messages, complete } = await startFixtureCanvas(t);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 480, height: 860 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  const click = (name) => page.getByRole("button", { name }).click();
+  await click(/^Inbox/);
+  const filter = page.getByLabel("Filter by project");
+  await filter.selectOption("other-root");
+  assert.equal(await page.locator(".inbox-prompt").innerText(), "Which guide?");
+  await filter.selectOption("coord-root");
+  await page.getByLabel("Answer", { exact: true }).fill("Check the build.");
+  assert.equal(messages.length, 0);
+  await page.getByRole("button", { name: "Approve now" }).evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await click("With Copilot (1)");
+  assert.deepEqual(messages, [{ project_session_id: "worker-release", request_id: "req-1", answer: "Approve now" }]);
+  const reply = page.getByLabel("Reply to owner");
+  assert.equal(await reply.inputValue(), "Check the build.");
+  await reply.press("Control+Enter");
+  await page.locator(".inbox-prompt span").filter({ hasText: "Check the build." }).waitFor();
+  assert.equal(messages[1].session_id, "worker-release");
+  complete("Build checked.");
+  await click("Refresh all");
+  await click("To verify (1)");
+  await page.locator(".inbox-prompt span").filter({ hasText: "Build checked." }).waitFor();
+  await click("Verification failed");
+  await click("Waiting on you (2)");
+  await reply.fill("Check again.");
+  await click(/^Send$/);
+  await click("With Copilot (1)");
+  complete("Confirmed again.");
+  await click("Check status");
+  await click("To verify (1)");
+  await page.locator(".inbox-prompt span").filter({ hasText: "Confirmed again." }).waitFor();
+  await click("Verify & clear");
+  await page.getByText("No items in To verify.").waitFor();
+  assert.equal(await page.locator(".inbox-card").count(), 0);
+});
 
 async function auditLayout(page, label) {
   return page.evaluate((viewLabel) => {

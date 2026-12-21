@@ -5,6 +5,8 @@ and local multi-session workspaces.
 
 ## What it does
 
+- Defaults to an interactive coordinator and autopilot workers. Explicit choices
+  win. The host controls whether an existing session can switch modes.
 - Detects attached repositories, default branches, `AGENTS.md`, linked design
   or architecture docs, preflight/audit scripts, and CI workflows without
   hardcoding any stack.
@@ -15,10 +17,12 @@ and local multi-session workspaces.
   `merge_policy`, `issue_tracking`, PR reviewers, and worker defaults.
 - Configures supported models, effort and context by role in
   `model_routing_json`, preserving overrides.
-- Limits heavy local work (native builds, emulators, VMs) by count with
-  `max_heavy_workers`.
+- Limits active workers (`max_active_workers`, default 4) and heavy local
+  work (`max_heavy_workers`, default 2), including Triage.
 - Optionally schedules an `architect` child (`off`, `1h`, `daily`, or `weekly`)
   that reports findings via `send_session_message` and stays silent when clean.
+  Daily is suggested; scheduling requires confirmation. Opt-in adaptive
+  schedules slow down after three clean runs per interval. Fixed choices stay fixed.
 - Initializes session SQLite `project_config`, a small `project_queue` list,
   and a `project_releases` record (or untracked
   `<git-common-dir>/project-state.json`) without modifying tracked repository

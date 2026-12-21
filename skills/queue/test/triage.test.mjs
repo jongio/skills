@@ -28,12 +28,15 @@ function open(t, path = ":memory:") {
     close,
     init(policy = permissive) {
       db.exec("CREATE TABLE project_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)");
-      db.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, heavy INTEGER, status TEXT)");
+      db.exec("CREATE TABLE project_queue (id TEXT PRIMARY KEY, heavy INTEGER, status TEXT, owner_session_id TEXT)");
       db.exec(sql.schema);
       db.prepare("INSERT INTO project_config VALUES ('triage_policy_json', ?, '2026-01-01')").run(policy);
     },
     setPolicy(policy) {
       db.prepare("UPDATE project_config SET value = ? WHERE key = 'triage_policy_json'").run(policy);
+    },
+    limit(key, value) {
+      db.prepare("INSERT INTO project_config VALUES (?, ?, '2026-01-01')").run(key, value);
     },
     reserve: (fields = {}) => run("reserve", { issue, repo, token, manual_only: 0, ...fields }),
     decide: (decision, action, fields = {}) => run("decide", {
@@ -44,8 +47,8 @@ function open(t, path = ":memory:") {
       issue, repo, token, policy: permissive, authorized: 1, ...fields,
     }),
     finish: () => run("finish", { issue, token }),
-    addQueueRow(id, heavy, status) {
-      db.prepare("INSERT INTO project_queue VALUES (?, ?, ?)").run(id, heavy, status);
+    addQueueRow(id, heavy, status, owner = "") {
+      db.prepare("INSERT INTO project_queue VALUES (?, ?, ?, ?)").run(id, heavy, status, owner);
     },
     setQueueStatus(id, status) {
       db.prepare("UPDATE project_queue SET status = ? WHERE id = ?").run(status, id);
@@ -193,6 +196,91 @@ test("auto-go requires complete evidence and the first matching route to be pre-
   }
 });
 
+for (const [name, active, heavy, limit] of [
+  ["default total", 4, false],
+  ["configured total", 2, false, "max_active_workers"],
+  ["default heavy", 2, true],
+  ["configured heavy", 1, true, "max_heavy_workers"],
+]) {
+  test(`dispatch: ${name} waits then resumes once`, (t) => {
+    const store = open(t);
+    store.init();
+    if (limit) store.limit(limit, String(active));
+    for (let i = 0; i < active; i++) store.addQueueRow(`Q-${i}`, Number(heavy), "in_progress");
+    store.reserve();
+    store.decide("go", "go", { effect_scope: JSON.stringify({ ...eligible, heavy }) });
+    assert.equal(store.claim(), 0);
+    store.setQueueStatus("Q-0", "done");
+    assert.equal(store.claim(), 1);
+    assert.equal(store.claim(), 0);
+  });
+}
+
+test("a blocked worker retains capacity through refill and resume", (t) => {
+  const store = open(t);
+  store.init();
+  store.limit("max_active_workers", "1");
+  store.addQueueRow("Q-1", 1, "in_progress", "sample-worker");
+  store.reserve();
+  store.decide("investigate", "investigate", { effect_scope: JSON.stringify({ ...eligible, heavy: false }) });
+  for (const status of ["blocked", "in_progress"]) {
+    store.setQueueStatus("Q-1", status);
+    assert.equal(store.claim(), 0);
+    assert.equal(store.heavySlots(), 1);
+  }
+  store.setQueueStatus("Q-1", "done");
+  assert.equal(store.claim(), 1);
+});
+
+test("a paused parent yields its only slot to a prerequisite and reserves it again before resume", (t) => {
+  const store = open(t);
+  store.init();
+  store.limit("max_active_workers", "1");
+  store.addQueueRow("Q-parent", 1, "blocked", "sample-worker");
+  store.reserve();
+  store.decide("go", "go", { effect_scope: JSON.stringify({ ...eligible, heavy: true }) });
+  assert.equal(store.claim(), 0);
+  store.setQueueStatus("Q-parent", "queued");
+  assert.equal(store.claim(), 1);
+  assert.equal(store.heavySlots(), 1);
+  store.addQueueRow(store.row().queue_id, 1, "in_progress", "sample-prerequisite");
+  store.finish();
+  assert.equal(store.heavySlots(), 1);
+  store.setQueueStatus(store.row().queue_id, "done");
+  assert.equal(store.heavySlots(), 0);
+  store.setQueueStatus("Q-parent", "in_progress");
+  assert.equal(store.heavySlots(), 1);
+});
+
+test("dispatch: unresolved light launch counts once, even before row insertion", (t) => {
+  const store = open(t);
+  store.init();
+  store.limit("max_active_workers", "1");
+  store.reserve();
+  store.decide("investigate", "investigate", { effect_scope: JSON.stringify({ ...eligible, heavy: false }) });
+  assert.equal(store.claim(), 1);
+  assert.equal(store.heavySlots(), 0);
+  const other = { issue: "I_second", token: "second" };
+  store.reserve(other);
+  store.decide("go", "go", other);
+  assert.equal(store.claim(other), 0);
+  store.addQueueRow(store.row().queue_id, 0, "blocked");
+  assert.equal(store.claim(other), 0);
+  store.setQueueStatus(store.row().queue_id, "done");
+  store.finish();
+  assert.equal(store.claim(other), 1);
+});
+
+test("dispatch: a full heavy lane still admits light work", (t) => {
+  const store = open(t);
+  store.init();
+  store.addQueueRow("Q-1", 1, "in_progress");
+  store.addQueueRow("Q-2", 1, "in_progress");
+  store.reserve();
+  store.decide("investigate", "investigate", { effect_scope: JSON.stringify({ ...eligible, heavy: false }) });
+  assert.equal(store.claim(), 1);
+});
+
 test("an uncertain heavy Triage launch holds capacity until reconciliation", (t) => {
   const store = open(t);
   store.init();
@@ -203,7 +291,7 @@ test("an uncertain heavy Triage launch holds capacity until reconciliation", (t)
   assert.equal(store.decide("go", "go"), 1);
   assert.equal(store.claim(), 1);
   const id = store.row().queue_id;
-  store.addQueueRow(id, 1, "blocked");
+  store.addQueueRow(id, 1, "blocked", "sample-triage");
   assert.equal(store.heavySlots(), 2);
   store.setQueueStatus(id, "in_progress");
   assert.equal(store.finish(), 1);

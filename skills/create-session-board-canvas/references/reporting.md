@@ -58,6 +58,17 @@ stream to resolve that request. It cannot create a new unscoped delegate stream
 or bypass a task's goal identity.
 
 Set `requiresOperator: true` only when an operator decision/action is required.
+Send `decisions` on that report for one-click replies. Use one entry per
+decision (up to 12), with a unique stable `id`, short `title`, 1-4 concise
+`bullets`, 1-6 distinct literal `choices`, and optional `detail` for technical
+context. Each click sends the selected label and only that decision's context
+to its owner. The Inbox never infers permission or options from prose.
+Use a new `updateId` and higher `sequence` when changing a report.
+
+```json
+{"action":"report","updateId":"guide-1","sequence":1,"status":"blocked","requiresOperator":true,"message":"Guide format needed","decisions":[{"id":"format","title":"Choose guide format","bullets":["The short guide fits on one page."],"choices":["Short guide","Full guide"],"detail":"Both formats use the same examples."}]}
+```
+
 It defaults to false. **Needs attention** contains only explicit operator
 requests, observed pending permission/input prompts, and final merge-approval
 waits. Ordinary blocked work, failures, and dependency waits belong in

@@ -123,7 +123,38 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   handles immediately in `finally` and caching by `mtime` so active sessions and
   Windows workspace archival are never blocked. Server registry files are
   sanitized on read so tokens and ports are never retained or serialized.
-- **Unified operator inbox:** Answer `ask_user` prompts (`choices` and freeform)
+- **Shared Inbox:** The dashboard counts **Waiting on you** and **To verify**
+  across visible managed projects by default. Filter by coordinator, including
+  its workers across repositories. The board reads saved Waiting on you
+  requests from each known managed session even when its panel is closed.
+  Waiting takes precedence over an earlier answer; Sent appears in **With
+  Copilot**, Closed in **To verify**, and cleared requests stay hidden.
+  Blocked or paused work without an operator request appears in **With Copilot**
+  without raising the decision count. The source file stays read-only. Replies
+  go to the owner session and dashboard actions apply to the displayed version.
+  Operator reports can supply [structured decisions](references/reporting.md)
+  with a heading, bullets and one-click replies. Expand Details or History
+  for longer context. If a fleet list is truncated, the board can recheck
+  its own operator report with a targeted host lookup. Other owners still
+  require their own verified identity.
+  **Refresh all** updates the fleet; **Check
+  status** rechecks the item's owner without sending a message. **With Copilot**
+  keeps answered requests and follow-ups. A new owner response and idle status
+  with no known unfinished work move the thread to **To verify**. Inspect the
+  result independently, then use **Verify & clear** to recheck and remove it,
+  or reopen a failed verification and reply with the correction. After a
+  status outage, fresh owner evidence can return a thread to **To verify**
+  without another operator reply. A manual reopen waits for follow-up. Choosing a
+  preset sends it immediately and keeps a different draft for follow-up.
+  Use Send or Ctrl+Enter for custom text. Follow-ups include the original
+  question and a thread tag for the owner to echo. When an owner has multiple
+  threads, only a matching request ID or echoed tag can identify a result.
+  Unattributed messages stay in the originating session.
+  The per-user `session-progress` artifact `inbox.json`
+  keeps open threads across restarts. Owner replies come from bounded local
+  session event tails; open the originating session for older or unavailable
+  history. Session-only mode does no fleet discovery.
+- **Operator controls:** Answer `ask_user` prompts (`choices` and freeform)
   inline via `answer_session_input`, preview `plan.md` and approve/reject
   coordinated child plans (falling back to confirmation-gated `ghapp://sessions/<id>`
   links for uncoordinated root sessions), jump to permission/MCP prompts, and

@@ -1,5 +1,5 @@
 import { parentPort } from "node:worker_threads";
-import { createLocalFleetCache, readLocalFleetSnapshot } from "./fleet-local-reader.mjs";
+import { createLocalFleetCache, readLocalFleetSnapshot, readSavedInbox } from "./fleet-local-reader.mjs";
 
 const cache = createLocalFleetCache();
 
@@ -7,7 +7,7 @@ if (parentPort) {
   parentPort.on("message", (msg) => {
     if (!msg || typeof msg.id !== "number") return;
     try {
-      const result = readLocalFleetSnapshot({
+      const result = msg.managedOwners ? readSavedInbox(msg.copilotHome, msg.managedOwners, cache.aliases) : readLocalFleetSnapshot({
         copilotHome: msg.copilotHome,
         maxSessions: msg.maxSessions,
         sqliteTimeoutMs: msg.sqliteTimeoutMs,

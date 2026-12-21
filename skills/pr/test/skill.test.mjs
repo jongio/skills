@@ -88,7 +88,9 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /Standing policies and reviewer approvals do not override approval mode/);
   assert.match(normalizedSkill, /unless the user explicitly chose another strategy or to keep the branch; carry those choices into the final prompt/);
   assert.match(normalizedSkill, /If the chosen strategy is unavailable, stop and ask; never switch strategy silently/);
-  assert.match(normalizedSkill, /"Merge this head", "Auto merge for this invocation", or "Not yet"/);
+  assert.match(normalizedSkill, /ask one yes\/no question in plain words that leads with the effect/);
+  assert.match(normalizedSkill, /Keep the repository, full head OID, strategy, and cleanup choice as supporting context/);
+  assert.doesNotMatch(normalizedSkill, /"Auto merge for this invocation", or "Not yet"/);
   assert.match(normalizedSkill, /A new head or changed strategy invalidates the confirmation; ask again/);
   assert.match(normalizedSkill, /After any wait, including this prompt, recheck every gate on the same full head before merging; a stale or failed read never passes/);
   assert.match(normalizedSkill, /report "awaiting merge approval; not merged"/);
@@ -234,6 +236,7 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
   assert.doesNotMatch(evalSpec, /devx|devy/i);
   const cases = [...evalSpec.matchAll(/^  - name: (.+)$/gm)].map(([, name]) => name);
   assert.deepEqual(cases, [
+    "production-trigger-and-stale-approval",
     "verified-private-owner-exception",
     "long-running-gate-and-approval-wait",
     "other-private-owner-requires-current-head-review",

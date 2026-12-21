@@ -39,7 +39,7 @@ test("settings cover delivery, merge policy, workers, heavy-work limit, models, 
     "**`max_heavy_workers`**",
     "model_routing_json",
     "accepted_unverified_ui_platforms_json",
-    "`off` (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`",
+    "leave off until confirmed. Offer `off`, `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`",
     "without `notify_on_idle`",
     'input: { scope: "fleet" }',
   ]) {
@@ -56,7 +56,7 @@ test("state persists session-only and preserves rows on re-run", () => {
     "heavy INTEGER DEFAULT 0",
     "PRAGMA table_info(project_queue)",
     "keep legacy columns and rows",
-    "clear any legacy `manager_sweep` automation",
+    "owner, ID and prompt checks before retiring an authorized legacy `manager_sweep`",
     "Preserve existing `project_queue` and `project_releases` rows on re-run",
   ]) {
     assert.ok(flat.includes(phrase), `missing persistence contract: ${phrase}`);
@@ -79,6 +79,9 @@ test("release records follow the published project_releases contract", () => {
 });
 
 test("coordination follows queue's spawn model without sweep or lock machinery", () => {
+  assert.match(flat, /Default coordinators to `interactive` where supported.*Honor explicit modes.*unsupported switches/);
+  assert.match(flat, /`worker_mode`.*`autopilot` default/);
+  assert.match(flat, /Dispatch eligible independent work before blocking prompts and on available turns/);
   assert.match(flat, /Follow `queue`: one standalone kickoff and worktree worker per item/);
   assert.match(flat, /Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts/);
   assert.match(flat, /Stay silent after kickoffs/);
@@ -97,6 +100,7 @@ test("README and evals describe the simplified setup", () => {
   assert.doesNotMatch(readme, /manager-sweep\.md|velocity-audit\.md/);
   const names = [...evalSpec.matchAll(/^  - name: (\S+)$/gm)].map((match) => match[1]);
   assert.deepEqual(names, [
+    "interactive-coordinator-independent-work",
     "setup-org-repo-pr-mode",
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",

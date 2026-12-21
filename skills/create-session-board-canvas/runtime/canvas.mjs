@@ -211,12 +211,17 @@ export function createProgressCanvas(
           projects: [],
           sessions: [],
           inbox: [],
+          sharedAttention: fleetSnap.sharedAttention,
+          inboxIncomplete: fleetSnap.inboxIncomplete,
           workflows: [],
           overview: fleetSnap.overview,
           error: fleetSnap.error,
         };
       } else {
-        snapshot.fleet = fleetSnap;
+        const { sharedInbox, ...scoped } = fleetSnap;
+        snapshot.fleet = activeScope === "inbox" && sharedInbox
+          ? { ...scoped, inbox: sharedInbox, summary: { ...scoped.summary, attention: scoped.sharedAttention } }
+          : scoped;
       }
     }
     return snapshot;
@@ -348,6 +353,26 @@ export function createProgressCanvas(
         const detail = await fleetService.selectSession(input.targetSessionId);
         set(composeSnapshot(operatorDomainId));
         return { selectedSessionId: input.targetSessionId, found: Boolean(detail) };
+      },
+    };
+    actions.inbox_action = {
+      description: "Check, reply to, reopen or verify an inbox thread.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          itemId: { type: "string" }, projectId: { type: "string" },
+          operation: { type: "string", enum: ["check", "reply", "reopen", "verify"] },
+          message: { type: "string" }, conversationId: { type: "string" },
+        },
+        required: ["itemId", "projectId", "operation"],
+        additionalProperties: false,
+      },
+      handler: async ({ input, set, ctx }) => {
+        requireOperatorUi(ctx);
+        if (activeScope !== "inbox") throw new Error("Open the Inbox first.");
+        const result = await fleetService.inboxAction(input);
+        set(composeSnapshot(operatorDomainId));
+        return result;
       },
     };
     actions.answer_input = {

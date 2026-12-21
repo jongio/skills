@@ -53,6 +53,207 @@ function seedSessionDb(dbPath, { todos = [], deps = [], workflowStatus = null } 
   }
 }
 
+test("closed-panel saved decisions survive idle and busy owners and require a current version and positive receipt", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const stamp = (n) => new Date(1000 * n).toISOString();
+  const item = {
+    id: "guide", version: "first", title: "Choose a guide", detail: "A new decision is needed.",
+    at: stamp(1), answer: "Earlier choice", answeredAt: stamp(2), status: "Waiting",
+    steps: ["Read the guide", "Choose the format"], choices: ["Short", "Long"],
+    messages: [{ by: "You", body: "Earlier choice", at: stamp(2) },
+      { by: "Copilot", body: "Which format?", steps: ["Review options"], at: stamp(3) }],
+  };
+  const write = (id, items) => {
+    const dir = join(home, "session-state", id, "extensions", "waiting-on-you");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "inbox.json"), JSON.stringify({ items }));
+  };
+  write("local-owner", [item, { ...item, version: "older", status: "Sent", messages: [] },
+    { ...item, id: "sent", status: "Sent" }, { ...item, id: "closed", status: "Closed" },
+    { ...item, id: "cleared", status: "Closed", clearedAt: stamp(4) }]);
+  write("unrelated", [{ ...item, title: "Excluded" }]);
+  write("archived", [{ ...item, title: "Archived" }]);
+  const dir = join(home, "session-state", "local-owner");
+  writeFileSync(join(dir, "workspace.yaml"), "id: local-owner\nmc_session_id: owner\n");
+  writeFileSync(join(dir, "events.jsonl"), '{"type":"session.idle"}\n');
+  let activity = "busy";
+  let receipt = { ok: false, message: "Rejected" };
+  const sent = [];
+  const fleet = createFleetService({
+    hostSessionId: "dashboard", workerClient: createFleetWorkerClient({ copilotHome: home }),
+    executeHostTool: async (name, args) => {
+      if (name === "list_sessions_and_chats") return [
+        { id: "dashboard", session_type: "agent" }, { id: "owner", name: "Sample project", project_repo: "example-org/guide" },
+        { id: "child", coordinating_creator_session_id: "owner" }, { id: "unrelated" },
+        { id: "archived", parent_session_id: "owner", archived_at: stamp(1) },
+      ];
+      if (name === "get_sessions_status") return [{ id: "dashboard", session_type: "agent" }, { id: "owner", activity }];
+      if (name === "send_session_message") { sent.push(args); return receipt; }
+      return [];
+    },
+  });
+  t.after(() => fleet.shutdown());
+  await fleet.setViewerActive("sample", true);
+  const snapshot = fleet.snapshot();
+  assert.equal(snapshot.sharedAttention, 2);
+  assert.deepEqual(snapshot.inbox, []);
+  assert.deepEqual(snapshot.sharedInbox.map((entry) => entry.stage), ["waiting", "working", "verify"]);
+  const [waiting, , closed] = snapshot.sharedInbox;
+  assert.equal(waiting.sessionId, "owner");
+  assert.equal(waiting.projectId, "owner");
+  assert.deepEqual(waiting.conversation.map((entry) => entry.text), ["Earlier choice", "Which format?"]);
+  assert.deepEqual(waiting.conversation[1].steps, ["Review options"]);
+  const action = (entry, operation) => fleet.inboxAction({
+    itemId: entry.id, projectId: entry.projectId, conversationId: entry.conversationId, operation, message: "Short",
+  });
+  assert.equal(closed.canVerify, false);
+  await assert.rejects(action(closed, "verify"), /New evidence/);
+  activity = "idle";
+  const afterBusy = await fleet.refreshFleet();
+  assert.equal(afterBusy.sharedInbox.find((entry) => entry.id === closed.id).stage, "waiting");
+  const resultAt = new Date(Date.now() + 1000).toISOString();
+  write("local-owner", [item, { ...item, id: "sent", status: "Sent" },
+    { ...item, id: "closed", status: "Closed", messages: [{ by: "Resolved", body: "Rechecked.", at: resultAt }] }]);
+  const confirmed = (await fleet.refreshFleet()).sharedInbox.find((entry) => entry.id === closed.id);
+  assert.equal(confirmed.stage, "verify");
+  await action(confirmed, "verify");
+  assert.equal((await fleet.refreshFleet()).sharedInbox.length, 2);
+  await assert.rejects(action(waiting, "reply"), /Rejected/);
+  assert.equal(fleet.snapshot().sharedInbox[0].stage, "waiting");
+  write("local-owner", [{ ...item, version: "next", at: stamp(5) }]);
+  await assert.rejects(action(waiting, "reply"), /changed/);
+  assert.equal(sent.length, 1);
+  receipt = { status: "accepted" };
+  await action(fleet.snapshot().sharedInbox[0], "reply");
+  assert.equal(sent[1].session_id, "owner");
+  assert.match(sent[1].message, /Choose a guide[\s\S]+Short/);
+  assert.equal(fleet.snapshot().sharedInbox[0].stage, "working");
+  write("local-owner", [{ ...item, version: "follow-up", at: stamp(6) }]);
+  assert.equal((await fleet.refreshFleet()).sharedInbox[0].stage, "waiting");
+  write("local-owner", [{ ...item, version: "follow-up", clearedAt: stamp(7) }]);
+  assert.deepEqual((await fleet.refreshFleet()).sharedInbox, []);
+});
+
+test("answered decisions survive report replacement and require readable board and finished workflows", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const dir = join(home, "session-state", "root");
+  const boardDir = join(dir, "files", "session-progress");
+  mkdirSync(boardDir, { recursive: true });
+  writeFileSync(join(dir, "workspace.yaml"), "id: root\n");
+  const board = join(boardDir, "board.json");
+  const report = { id: "report", actorId: "primary", goalId: null, sequence: 1, at: "2026-01-01T12:00:00Z",
+    requiresOperator: true, message: "Pick format", decisions: [
+      { id: "format", title: "Guide", bullets: ["Choose format"], choices: ["Short"] },
+    ] };
+  writeFileSync(board, JSON.stringify({ reports: [report] }));
+  const writeWorkflow = (sql) => {
+    const db = new DatabaseSync(join(dir, "session.db"));
+    try { db.exec(sql); } finally { db.close(); }
+  };
+  writeWorkflow(`CREATE TABLE workflow_runs(id TEXT, status TEXT);
+    WITH RECURSIVE history(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM history WHERE id < 55)
+    INSERT INTO workflow_runs SELECT id, 'completed' FROM history;
+    INSERT INTO workflow_runs VALUES('sample','running')`);
+  let prompt;
+  let activity = "idle";
+  let time = Date.parse("2026-01-01T12:01:00Z");
+  const fleet = createFleetService({
+    hostSessionId: "root", workerClient: createFleetWorkerClient({ copilotHome: home }),
+    now: () => time,
+    askHostAgent: async (text) => { prompt = text; return "message-id"; },
+    executeHostTool: async (name) => name === "list_sessions_and_chats" || name === "get_sessions_status"
+      ? name === "get_sessions_status" && !activity ? [] : [{ id: "root", session_type: "agent", activity }] : [],
+  });
+  t.after(() => fleet.shutdown());
+  await fleet.setViewerActive("test", true);
+  const [card] = fleet.snapshot().sharedInbox;
+  const target = { itemId: card.id, projectId: card.projectId, conversationId: card.conversationId };
+  await fleet.inboxAction({ ...target, operation: "reply", message: "Short" });
+  const [tag] = prompt.match(/\[inbox:[a-f0-9]+\]/);
+  const completed = JSON.stringify({ reports: [{ ...report, requiresOperator: false, status: "result_ready", sequence: 2 }] });
+  writeFileSync(board, completed);
+  writeFileSync(join(dir, "events.jsonl"), JSON.stringify({
+    type: "assistant.message", timestamp: "2026-01-01T12:02:00Z", data: { content: `${tag}\nGuide ready` },
+  }) + "\n");
+  const [working] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(working.stage, "working");
+  assert.equal(working.conversation.at(-1).text, "Guide ready");
+  writeWorkflow("UPDATE workflow_runs SET status='completed'");
+  writeFileSync(board, "{");
+  const [stale] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(stale.canVerify, false);
+  assert.equal(stale.canReply, false);
+  writeFileSync(board, completed);
+  const [ready] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(ready.stage, "verify");
+  assert.equal(ready.title, "Guide");
+  time = Date.parse("2026-01-01T12:03:00Z");
+  activity = null;
+  await assert.rejects(fleet.inboxAction({ ...target, operation: "verify", conversationId: ready.conversationId }), /New evidence/);
+  activity = "idle";
+  assert.equal((await fleet.refreshFleet()).sharedInbox[0].stage, "waiting");
+  writeFileSync(join(dir, "events.jsonl"), JSON.stringify({
+    type: "assistant.message", timestamp: "2026-01-01T12:04:00Z", data: { content: `${tag}\nRechecked` },
+  }) + "\n");
+  const [rechecked] = (await fleet.refreshFleet()).sharedInbox;
+  assert.equal(rechecked.stage, "verify");
+  await fleet.inboxAction({ ...target, operation: "verify", conversationId: rechecked.conversationId });
+  assert.deepEqual(fleet.snapshot().sharedInbox, []);
+});
+
+test("coordinator queue pauses keep scoped child owners alongside unrelated saved decisions without todos", async (t) => {
+  const home = makeTempCopilotHome(t);
+  const root = join(home, "session-state", "root");
+  mkdirSync(root, { recursive: true });
+  const db = new DatabaseSync(join(root, "session.db"));
+  try {
+    db.exec(`CREATE TABLE project_queue (id TEXT, title TEXT, status TEXT, owner_session_id TEXT);
+      INSERT INTO project_queue VALUES ('A','Build guide','blocked','child'), ('B','Review guide','paused','child'),
+        ('C','Check sample','blocked','outside'), ('D','Finished','done','child');`);
+  } finally {
+    db.close();
+  }
+  const saved = join(home, "session-state", "child", "extensions", "waiting-on-you");
+  mkdirSync(saved, { recursive: true });
+  writeFileSync(join(saved, "inbox.json"), JSON.stringify({ items: [
+    { id: "choice", title: "Choose theme", status: "Waiting", at: "2026-01-01T00:00:00Z", version: "alpha" },
+  ] }));
+  const fleet = createFleetService({
+    hostSessionId: "root", workerClient: createFleetWorkerClient({ copilotHome: home }),
+    executeHostTool: async (name) => name === "list_sessions_and_chats" ? [
+      { id: "root" }, { id: "child", parent_session_id: "root" }, { id: "outside", session_type: "agent" },
+    ] : [],
+  });
+  t.after(() => fleet.shutdown());
+  const { sharedInbox, sharedAttention } = await fleet.refreshFleet();
+  assert.equal(sharedAttention, 1);
+  assert.deepEqual(sharedInbox.map((i) => [i.title, i.sessionId, i.stage]), [
+    ["Choose theme", "child", "waiting"], ["Build guide", "child", "working"],
+    ["Review guide", "child", "working"], ["Check sample", "root", "working"],
+  ]);
+});
+
+test("managed reports remain distinct while blocked and paused work alone needs no decision", async (t) => {
+  const fleet = createFleetService({
+    hostSessionId: "root",
+    executeHostTool: async (name) => name === "list_sessions_and_chats" ? [
+      { id: "root" }, { id: "worker", parent_session_id: "root" }, { id: "paused", parent_session_id: "root" },
+    ] : [],
+    workerClient: { scan: async () => ({ sessions: [
+      { id: "root", board: { operatorReports: ["first", "second"].map((actorId) => ({
+        actorId, goalId: null, requiresOperator: true, message: actorId,
+      })) } },
+      { id: "worker", todos: [{ id: "work", status: "blocked" }] },
+      { id: "paused", workflows: [{ id: "run", status: "paused" }] },
+    ] }) },
+  });
+  t.after(() => fleet.shutdown());
+  const { sharedAttention, sharedInbox } = await fleet.refreshFleet();
+  assert.equal(sharedAttention, 2);
+  assert.deepEqual(sharedInbox.filter((i) => i.stage === "waiting").map((i) => i.message), ["first", "second"]);
+  assert.deepEqual(sharedInbox.filter((i) => i.stage === "working").map((i) => i.sessionId), ["worker", "paused"]);
+});
+
 test("default session scope performs zero fleet scans, zero host RPCs, and zero worker/timer activity", async (t) => {
   let hostRpcCalls = 0;
   let workerScans = 0;
@@ -1430,4 +1631,13 @@ test("local fleet reader tails lifecycle, prompt, subagent, error, and root-abor
   const s3 = snap3.sessions.find((s) => s.id === sid);
   assert.equal(s3?.tailState.rootCancelled, false);
   assert.equal(s3?.tailState.completedTurns, 1);
+  renameSync(eventsPath, join(dir, "saved-events"));
+  mkdirSync(eventsPath);
+  const stale = readLocalFleetSnapshot({ copilotHome: home, cache }).sessions.find((s) => s.id === sid);
+  assert.equal(stale.eventsUnavailable, true);
+  renameSync(eventsPath, join(dir, "unreadable-events"));
+  writeFileSync(eventsPath, `${JSON.stringify({ type: "assistant.turn_start", timestamp: "2026-12-01T00:02:00Z", data: {} })}\n`);
+  const fresh = readLocalFleetSnapshot({ copilotHome: home, cache }).sessions.find((s) => s.id === sid);
+  assert.equal(fresh.eventsUnavailable, false);
+  assert.equal(fresh.tailState.activity, "busy");
 });

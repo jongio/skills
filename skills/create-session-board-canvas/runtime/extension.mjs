@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createProgressService } from "./progress.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "./canvas.mjs";
 import { createCanvasRuntime } from "./canvas-kit/server.mjs";
-import { workspaceStore, sessionStore } from "./canvas-kit/storage.mjs";
+import { workspaceStore, sessionStore, userStore } from "./canvas-kit/storage.mjs";
 import { validate } from "./canvas-kit/validate.mjs";
 import { createFleetService } from "./fleet-service.mjs";
 import { createFleetWorkerClient } from "./fleet-worker-client.mjs";
@@ -181,6 +181,7 @@ if (lease) {
     const copilotHome = process.env.COPILOT_HOME || join(homedir(), ".copilot");
     const workerClient = createFleetWorkerClient({ copilotHome });
     fleetService = createFleetService({
+      inboxStore: userStore("session-progress", "inbox.json"),
       hostSessionId: session.sessionId,
       executeHostTool: (name, args) => session.rpc.tools.execute({ name, arguments: args }),
       askHostAgent: (prompt) => session.send({ prompt }),

@@ -6,16 +6,28 @@ owns the whole job, including the merge, and adds one line to the Project's
 
 ## What it does
 
+- Defaults to an interactive coordinator and autopilot workers where supported.
+  Explicit choices win. Pending decisions block only the affected work.
 - Writes one standalone kickoff per item: your words verbatim, repo context, a
   goal, and "build, test, fix, and merge it yourself".
 - Starts a worktree worker session, records one list row, and replies in one
   sentence.
 - Workers rebase, run the repo's checks, merge when clean, and fix their own
   conflicts. There is no READY handoff, merge lock, or clearance step.
-- The coordinator stays quiet. It steps in only for a reported blocker or when
-  two workers edit the same files.
-- Heavy local work (native builds, emulators, VMs) is limited by count with
-  `max_heavy_workers` (default 2).
+- At worker stops and natural wakes, [resolve decisions](references/decisions.md)
+  with direct prompts for user actions and named retry signals for external waits.
+  Automatic delivery requires separate approval when it publishes to production.
+  Interrupted workers resume only after a capacity check and clearance of any holds.
+  Research stays open until you choose implementation, questions, a detailed issue or another next step.
+- The coordinator handles file overlap. On completion it
+  [checks archive eligibility](references/archive.md) and keeps workers with
+  unsaved or unpushed work, live previews or other unresolved dependencies.
+- Queue fills the oldest eligible slots across ordinary and Triage work
+  (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
+  Workers report completion or blockers directly, without idle subscriptions.
+  Explicit Auto tiers travel with the model on every launch.
+  A verified pause lets a prerequisite use the parent's slot. The same
+  worker resumes after dependency success and capacity recheck.
 - `/queue status` reads the list and live sessions on request.
 - Keeps [release records](references/releases.md) in `project_releases`
   current (`planned` -> `in_progress` -> `testing` -> `shipping` ->
@@ -40,3 +52,9 @@ pre-approved route. Deferred issues stay quiet until reopened.
 npm test
 npm run eval:lint
 ```
+
+For a version comparison, use Copilot Evals to open the repository's
+`experiments/queue-continuity.experiment.yaml` in a checkout containing
+the pinned commit. Verify it with `git cat-file -e e2b4fdf462464d13366389a69cdd60dd2d9f88f8:skills/queue`.
+After run approval, the native runtime prepares the ignored baseline directory
+from Git. Plain Vally cannot prepare that directory. Model trials may cost credits.

@@ -78,6 +78,8 @@ and feedback gates pass, without a final merge prompt. Use `--merge=approval`
 `pr` for this invocation only; standing policies and reviewer approvals do not
 override the default. Conflicting choices require clarification. Auto mode
 does not enable GitHub's `--auto` queue or bypass other approval boundaries.
+If CI would deploy to production, approve that exact target and revision
+separately before the triggering push or merge.
 Without final confirmation in approval mode, delivery pauses as awaiting
 merge approval, not merged.
 

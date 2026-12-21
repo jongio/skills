@@ -62,9 +62,13 @@ overrides it. Conflicting choices require clarification. This is invocation-only
 not a saved preference; standing policies and reviewer approvals do not override
 the default.
 
-In approval mode, the final prompt identifies the PR, repository, full head OID,
-and strategy and offers "Merge this head", "Auto merge for this invocation", or
-"Not yet". Declined or unavailable confirmation pauses delivery as awaiting merge
+If CI automatically publishes to production, the triggering action needs separate
+deployment approval for the exact target and revision, even in auto mode.
+Hold queue admission unless a gate enforces approval of the actual revision before deployment.
+
+In approval mode, the final prompt is one plain yes/no question that leads with
+what merging does and what waits on "no"; the repository, full head OID, and
+strategy stay as supporting context. Declined or unavailable confirmation pauses delivery as awaiting merge
 approval, not merged. A changed head or strategy requires fresh confirmation.
 Auto mode skips only this prompt, not publication or other approval boundaries.
 It does not enable GitHub's `--auto` queue.

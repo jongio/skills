@@ -67,8 +67,9 @@ export function ScopeNav({ activeScope, inboxCount = 0, switching, onSelectScope
   </nav>`;
 }
 
-function InboxCard({ item, invoke, onInspectSession }) {
-  const [freeform, setFreeform] = useState("");
+const stages = { waiting: "Waiting on you", working: "With Copilot", verify: "To verify" };
+
+function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
   const [planFeedback, setPlanFeedback] = useState("");
   const [planMode, setPlanMode] = useState("autopilot");
   const [busy, setBusy] = useState(false);
@@ -78,6 +79,40 @@ function InboxCard({ item, invoke, onInspectSession }) {
 
   const safeLink = safeDeepLinkUrl(item.deepLink);
   const safeRestart = safeDeepLinkUrl(item.restartDeepLink);
+  const context = item.question || item.summary || item.message || item.reason;
+  const compact = ["operator_attention", "saved", "paused"].includes(item.kind);
+  const lines = text(context).split(/\n+|(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const heading = item.title || (lines[0]?.length > 96 ? `${lines[0].slice(0, 93)}...` : lines[0]);
+  const bullets = item.steps?.length ? item.steps : lines.slice(item.title ? 0 : 1).filter((s) => s.length <= 140);
+  const history = list(item.conversation);
+  const latest = history.at(-1);
+  const showDetails = compact && context && (item.steps?.length || lines.length > 3 || lines.some((s) => s.length > 96));
+
+  async function act(operation, reply = freeform) {
+    if (busy) return;
+    setBusy(true);
+    setFeedbackMsg("");
+    try {
+      const result = await invoke("inbox_action", {
+        itemId: item.id, projectId: item.projectId, operation,
+        ...(operation === "reply" ? { message: reply.trim() } : {}),
+        ...(operation === "verify" || item.sourceId ? { conversationId: item.conversationId } : {}),
+      });
+      if (operation === "reply" && reply.trim() === freeform.trim()) setFreeform("");
+      setFeedbackMsg(result?.status || "Updated.");
+    } catch (err) {
+      setFeedbackMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function shortcut(e) {
+    if (e.ctrlKey && e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      e.currentTarget.form.requestSubmit();
+    }
+  }
 
   async function submitAnswer(answerText) {
     if (busy || !text(answerText).trim()) return;
@@ -89,7 +124,7 @@ function InboxCard({ item, invoke, onInspectSession }) {
         requestId: item.requestId,
         answer: text(answerText).trim(),
       });
-      setFreeform("");
+      if (freeform.trim() === text(answerText).trim()) setFreeform("");
       setFeedbackMsg("Answer sent.");
     } catch (err) {
       setFeedbackMsg(err?.message || "Could not submit answer.");
@@ -151,22 +186,48 @@ function InboxCard({ item, invoke, onInspectSession }) {
   const kindTone = item.kind === "ask_user" || item.kind === "pending_plan" ? "attention"
     : item.kind === "circuit_open" || item.kind === "attention_only" ? "danger" : "accent";
 
-  return html`<article class="ck-card inbox-card">
+  return html`<article class=${`ck-card inbox-card ${compact ? "decision-card" : ""}`}>
+    ${compact && html`<h3>${heading || "Operator decision"}</h3>`}
     <div class="inbox-card-header">
       <div class="inbox-identity">
-        <${Badge} tone=${kindTone}>${pretty(item.kind)}</${Badge}>
-        <strong>${item.sessionTitle}</strong>
+        ${!compact && html`<${Badge} tone=${kindTone}>${pretty(item.kind)}</${Badge}>`}
+        <strong>Owner: ${item.sessionTitle}</strong>
         <span class="ck-caption">${item.projectName} · ${surfaceLabel(item.surface)}</span>
       </div>
       <div class="inbox-links">
-        <button type="button" class="ck-btn ck-btn-sm" onClick=${() => onInspectSession(item.sessionId)}>Inspect</button>
+        <button type="button" class="ck-btn ck-btn-sm" disabled=${busy} onClick=${() => act("check")}>Check status</button>
+        ${!item.external && html`<button type="button" class="ck-btn ck-btn-sm" onClick=${() => onInspectSession(item.sessionId)}>Inspect</button>`}
         ${safeLink && html`<a class=${`ck-btn ck-btn-sm ${needsDeepLink ? "ck-btn-primary" : ""}`} href=${safeLink} target="_blank" rel="noopener noreferrer">
           Open session <${Icon} name="arrow-up-right" size=${12} />
         </a>`}
       </div>
     </div>
 
-    ${item.kind === "ask_user" && html`<div class="inbox-body">
+    <div class="inbox-body">
+      <p class="ck-caption">${stages[item.stage || "waiting"]} · ${item.status || "Unknown"} · ${item.verifiedAt ? `Last verified: ${new Date(item.verifiedAt).toLocaleString()}` : item.statusReason || "Check owner status"}</p>
+      ${compact && bullets.length > 0 && html`<ul>${bullets.slice(0, 4).map((step, i) => html`<li key=${i}>${step}</li>`)}</ul>`}
+      ${showDetails && html`<details><summary>Details</summary><p class="inbox-prompt preserve-lines">${context}</p></details>`}
+    </div>
+    ${item.tracked && html`<div class="inbox-body">
+      ${!compact && html`<p class="inbox-prompt preserve-lines">${context}</p>`}
+      ${latest && html`<p class="inbox-prompt"><strong>${latest.author}:</strong> <span>${latest.text.length > 140 ? `${latest.text.slice(0, 137)}...` : latest.text}</span></p>`}
+      ${history.length > 0 && html`<details><summary>History (${history.length})</summary>
+      ${history.map((entry, i) => html`<div key=${i}>
+        <strong>${entry.author}</strong> <span class="ck-caption">${new Date(entry.at).toLocaleString()}</span>
+        <p class="inbox-prompt preserve-lines">${entry.text}</p>
+        ${entry.steps?.length > 0 && html`<ul>${entry.steps.map((step, index) => html`<li key=${index}>${step}</li>`)}</ul>`}
+      </div>`)}
+      </details>`}
+      ${item.sourceId && item.stage === "waiting" && item.canReply && html`<div class="choice-row">
+        ${item.choices.map((choice) => html`<button type="button" key=${choice} class="ck-btn ck-btn-sm" disabled=${busy}
+          onClick=${() => act("reply", choice)}>${choice}</button>`)}
+      </div>`}
+      ${item.stage === "verify" && html`<div class="choice-row">
+        <button class="ck-btn ck-btn-primary" disabled=${busy || item.canVerify === false} onClick=${() => act("verify")}>Verify & clear</button>
+        <button class="ck-btn" disabled=${busy} onClick=${() => act("reopen")}>Verification failed - reopen</button>
+      </div>`}
+    </div>`}
+    ${!item.tracked && item.kind === "ask_user" && html`<div class="inbox-body">
       <p class="inbox-prompt">${item.question}</p>
       ${item.canAnswerInline ? html`
         ${list(item.choices).length > 0 && html`<div class="choice-row">
@@ -177,15 +238,15 @@ function InboxCard({ item, invoke, onInspectSession }) {
           `)}
         </div>`}
         ${item.allowFreeform && html`<form class="inline-reply-form" onSubmit=${(e) => { e.preventDefault(); submitAnswer(freeform); }}>
-          <input class="ck-input" type="text" placeholder="Type response…" value=${freeform} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
+          <textarea class="ck-input" aria-label="Answer" placeholder="Type response (Ctrl+Enter)" value=${freeform} onKeyDown=${shortcut} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
           <button type="submit" class="ck-btn ck-btn-sm" disabled=${busy || !freeform.trim()}>
-            <${Icon} name="send" size=${12} /> Reply
+            <${Icon} name="send" size=${12} /> Send
           </button>
         </form>`}
       ` : html`<p class="ck-caption">Respond inside the target ${item.surface === "cli" ? "terminal" : "session"}.</p>`}
     </div>`}
 
-    ${item.kind === "pending_plan" && html`<div class="inbox-body">
+    ${!item.tracked && item.kind === "pending_plan" && html`<div class="inbox-body">
       <p class="inbox-prompt preserve-lines">${item.summary}</p>
       ${item.planContent && html`<details class="plan-disclosure">
         <summary>Preview full plan.md</summary>
@@ -206,12 +267,12 @@ function InboxCard({ item, invoke, onInspectSession }) {
       </div>`}
     </div>`}
 
-    ${(item.kind === "permission" || item.kind === "elicitation" || item.kind === "operator_attention") && html`<div class="inbox-body">
+    ${!item.tracked && (item.kind === "permission" || item.kind === "elicitation") && html`<div class="inbox-body">
       <p class="inbox-prompt">${item.message || "Approval or interactive sign-in required in the session."}</p>
     </div>`}
 
-    ${["wake_verify", "attention_only", "cli_resume", "zombie_stall", "circuit_open"].includes(item.kind) && html`<div class="inbox-body">
-      <p class="inbox-prompt">${item.reason || "Session requires recovery attention."}</p>
+    ${(!item.tracked || item.reason) && ["wake_verify", "attention_only", "cli_resume", "zombie_stall", "circuit_open"].includes(item.kind) && html`<div class="inbox-body">
+      ${!item.tracked && html`<p class="inbox-prompt">${item.reason || "Session requires recovery attention."}</p>`}
       <div class="choice-row">
         ${item.attempts > 0 && html`<span class="ck-caption">Recovery attempts: ${item.attempts} / ${item.maxRetries}</span>`}
         ${item.canWakeInline && html`<button type="button" class="ck-btn ck-btn-sm" disabled=${busy} onClick=${submitWake}>
@@ -226,6 +287,10 @@ function InboxCard({ item, invoke, onInspectSession }) {
       </div>
     </div>`}
 
+    ${item.canReply && html`<form class="inline-reply-form" onSubmit=${(e) => { e.preventDefault(); if (freeform.trim()) act("reply"); }}>
+      <textarea class="ck-input" aria-label="Reply to owner" placeholder="Custom reply (Ctrl+Enter)" value=${freeform} onKeyDown=${shortcut} onInput=${(e) => setFreeform(e.target.value)} disabled=${busy} />
+      <button class="ck-btn" type="submit" disabled=${busy || !freeform.trim()}>Send</button>
+    </form>`}
     ${feedbackMsg && html`<p class="ck-caption inbox-feedback" role="status">${feedbackMsg}</p>`}
   </article>`;
 }
@@ -397,10 +462,19 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
   const [search, setSearch] = useState("");
   const [surfaceFilter, setSurfaceFilter] = useState("");
   const [activityFilter, setActivityFilter] = useState("");
+  const [stage, setStage] = useState("waiting");
+  const [project, setProject] = useState("");
+  const [refreshError, setRefreshError] = useState("");
+  const [drafts, setDrafts] = useState({});
 
   const model = fleet || {};
   const summary = model.summary || { totalSessions: 0, busy: 0, waiting: 0, attention: 0, idle: 0, totalProjects: 0 };
   const inbox = list(model.inbox);
+  const groups = new Map(inbox.map((item) => [item.projectId || item.projectName, item.projectName]));
+  const filtered = inbox.filter((item) => !project || (item.projectId || item.projectName) === project);
+  const byStage = (key) => filtered.filter((item) => (item.stage || "waiting") === key);
+  const visible = byStage(stage);
+  const needsAction = filtered.length - byStage("working").length;
   const projects = list(model.projects);
   const chatsLink = buildChatsDeepLink();
   const newAutoLink = buildNewAutomationDeepLink({});
@@ -438,7 +512,7 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
       </div>
     </section>
 
-    ${model.projectScoped && html`<div class="ck-callout freshness-notice" role="status">
+    ${model.projectScoped && activeScope !== "inbox" && html`<div class="ck-callout freshness-notice" role="status">
       Project-scoped view: showing this Project and its coordinated child sessions.
     </div>`}
     ${model.coordinatorScoped && !model.projectScoped && html`<div class="ck-callout freshness-notice" role="status">
@@ -460,16 +534,37 @@ export function FleetWorkspace({ fleet, activeScope, invoke, onSelectScope }) {
       <div class="board-toolbar">
         <div>
           <h2 id="fleet-inbox-heading">Operator attention inbox</h2>
-          <p class="ck-caption">Answer questions, review plans, jump to permissions, and wake stalled runs across all sessions.</p>
+          <p class="ck-caption" role="status">${model.inboxIncomplete ? "Some sources are unavailable. Check individual owners below." :
+            needsAction ? `${needsAction} requiring your attention` : "No action needed."}</p>
+        </div>
+        <div class="choice-row">
+          <select class="ck-select" aria-label="Filter by project" value=${project} onChange=${(e) => setProject(e.target.value)}>
+            <option value="">All projects</option>
+            ${project && !groups.has(project) && html`<option value=${project}>Selected project</option>`}
+            ${[...groups].map(([id, name]) => html`<option key=${id} value=${id}>${name}</option>`)}
+          </select>
+          <button class="ck-btn" onClick=${async () => {
+            setRefreshError("");
+            try { await invoke("refresh_fleet", {}); } catch (err) { setRefreshError(err.message); }
+          }}>Refresh all</button>
         </div>
       </div>
-      ${inbox.length > 0 ? html`<div class="inbox-stack">
-        ${inbox.map((item) => html`<${InboxCard} key=${item.id} item=${item} invoke=${invoke} onInspectSession=${inspectSession} />`)}
-      </div>` : html`<div class="ck-card board-empty"><p class="ck-muted">Zero sessions awaiting operator action.</p></div>`}
+      ${refreshError && html`<p class="ck-callout ck-error" role="alert">${refreshError}</p>`}
+      <nav class="choice-row inbox-tabs" aria-label="Inbox status">
+        ${Object.entries(stages).map(([key, label]) => html`<button key=${key} class=${`ck-btn ${stage === key ? "ck-btn-primary" : ""}`} aria-pressed=${stage === key} onClick=${() => setStage(key)}>${label} (${byStage(key).length})</button>`)}
+      </nav>
+      <div class="inbox-stack">
+        ${visible.map((item) => {
+          const key = JSON.stringify([item.projectId, item.id, item.version]);
+          return html`<${InboxCard} key=${key} item=${item} invoke=${invoke} onInspectSession=${inspectSession}
+            freeform=${drafts[key] || ""} setFreeform=${(value) => setDrafts((prev) => ({ ...prev, [key]: value }))} />`;
+        })}
+        ${!visible.length && html`<p class="ck-muted">No items in ${stages[stage]}.</p>`}
+      </div>
     </section>` : html`<section aria-labelledby="fleet-projects-heading">
-      ${inbox.length > 0 && html`<div class="ck-card inbox-banner">
+      ${summary.attention > 0 && html`<div class="ck-card inbox-banner">
         <div class="minor-spread">
-          <span><${Icon} name="bell" size=${14} /> <strong>${inbox.length} ${inbox.length === 1 ? "session needs" : "sessions need"} operator attention</strong></span>
+          <span><${Icon} name="bell" size=${14} /> <strong>${summary.attention} ${summary.attention === 1 ? "item needs" : "items need"} operator attention</strong></span>
           <button type="button" class="ck-btn ck-btn-sm" onClick=${() => onSelectScope("inbox")}>Open attention inbox</button>
         </div>
       </div>`}
