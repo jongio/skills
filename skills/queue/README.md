@@ -33,6 +33,8 @@ owns the whole job, including the merge, and adds one line to the Project's
   current (`planned` -> `in_progress` -> `testing` -> `shipping` ->
   `released`) and links queue items to the release they ship in with
   `release_id`.
+- The optional [15-minute check](references/check.md) wakes the same coordinator while work can advance.
+  It stops automatically when idle and resumes for new work. Explicit off stays off. Each wake uses a session turn.
 
 When Project Setup enables [per-issue Triage](references/triage.md), Queue
 records decisions and claims each approved effect once. Issues default to Ask;

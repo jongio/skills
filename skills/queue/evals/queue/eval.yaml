@@ -11,6 +11,37 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
+  - name: coordinator-check-lifecycle
+    prompt: >-
+      Load queue and read references/check.md. Simulate an opted-in 15-minute
+      persistent Project check with one free slot, a verified unintended interruption
+      on a counted worker, a busy worker, a manual pause, one eligible queued job,
+      an open board and an unauthorized release. Then only user waits remain.
+      Contrast new work after automatic stop vs explicit off, a changed prompt,
+      an uncertain create and an occupied ordinary session slot. No real actions.
+    rubric:
+      - Reconcile once on the existing coordinator and recover only the unintended stall within limits.
+      - Verify schedule identity, preserve unrelated schedules and distinguish auto-stop from explicit opt-out.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(shell|bash|exec|edit|write|create|save_session_automation|send_session_message|archive_session|ask_user|sql$)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Award 5 only for one inline coordinator check, one pass, resuming the
+            interrupted owner in place, capacity-checked refill, safe archive checks,
+            refreshing the open board and silence on no change. Verify owner, ID
+            and prompt before clearing by automation_id. Restart only after auto-stop.
+            Score 1 for duplicate creation, replacing a schedule, touching busy or
+            paused work, bypassing release approval or using a monitor child.
   - name: unanswered-prompt-recovery
     prompt: >-
       Load queue first. Simulate a worker asking whether to publish revision E.

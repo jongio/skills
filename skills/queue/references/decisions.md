@@ -2,9 +2,9 @@
 
 Check blocked, waiting and done-but-unarchived rows against live evidence. Correct stale status now.
 Preserve kickoff, ownership, capacity and prerequisite rules. Never schedule sweeps.
-Resume interrupted work in the existing worker only after verifying ownership, inactivity, remaining work and
-prerequisites. Respect stops, holds, pending answers and uncertain effects. Recount both limits before every launch,
-retry or resume, including Triage.
+Resume only verified unintended stalls in the existing worker after checking ownership, inactivity, remaining work and
+prerequisites. Respect stops, manual pauses, holds, pending answers and uncertain effects.
+Recount both limits before launch, retry or resume, including Triage.
 
 Accept clear in-scope coordinator instructions without demanding a duplicate relay. Keep host provenance: use the host
 relay for user quotes. Coordination grants no new permission, exact approval or authority over detached sessions.

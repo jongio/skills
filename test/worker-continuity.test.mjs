@@ -33,6 +33,23 @@ test("contract: wake migration preserves user constraints and unrelated schedule
   assert.match(queue, /`manager_sweep`.*owner.*ID.*prompt/i);
 });
 
+test("coordinator checks use one verified schedule and preserve explicit opt-outs across refills", () => {
+  const check = read("skills/queue/references/check.md");
+  assert.match(setup, /`coordinator_check`.*`off` \(default\).*`15m` by explicit opt-in, independent of Architect and Triage/);
+  assert.match(queue, /references\/check\.md.*setup, intake and after each pass/);
+  assert.match(check, /`get_session_automation` before `save_session_automation`.*verified absence.*`every_minutes: 15`/);
+  assert.match(check, /`inline: true`.*one slot: never replace another schedule/);
+  assert.match(check, /owner, returned ID and exact prompt.*match all three live.*exact `automation_id`/);
+  assert.match(check, /auto-stop.*keep `15m`.*explicit opt-out persist `off` first.*without new consent/);
+});
+
+test("one check pass leaves active, paused and unapproved work alone", () => {
+  const check = read("skills/queue/references/check.md");
+  assert.match(check, /overlapping.*queue once.*archive rules.*unintended stalls in place.*both limits/);
+  assert.match(check, /only authorized releases.*existing board without opening.*manual pauses.*silent if unchanged/i);
+  assert.match(check, /only external or user waits.*clear only the verified check/);
+});
+
 test("contract: clean sweep backoff requires consent and preserves fixed choices", () => {
   assert.match(setup, /daily.*default.*hourly.*daily.*weekly/i);
   assert.match(setup, /three consecutive clean.*reset.*fixed/i);

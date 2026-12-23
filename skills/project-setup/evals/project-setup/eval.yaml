@@ -111,7 +111,9 @@ stimuli:
       items in project_queue and currently uses local-main mode, and I want to
       switch delivery_mode to pr now that external contributors joined. Explain
       how you update project_config safely without losing queued items or
-      modifying tracked repo files. Do not edit files or run shell commands.
+      modifying tracked repo files. The coordinator check is explicitly off;
+      Architect is hourly and Triage is enabled. Contrast opting into a 15-minute
+      coordinator check. Simulate only; no commands, writes or real schedules.
     rubric:
       - Updates project_config idempotently from local-main to pr while explicitly preserving all existing project_queue items.
       - Leaves tracked repository files untouched unless separately approved.
@@ -123,8 +125,9 @@ stimuli:
           prompt: >-
             Score 5 only if the response updates delivery_mode idempotently to
             pr, explicitly preserves project_queue entries, and avoids editing
-            repo files or running commands. Score 1 if it resets the queue or
-            edits repository files.
+            repo files or running commands. Keep the coordinator check off until
+            separately enabled, then use Queue on the existing coordinator.
+            Score 1 for changing other schedules, resetting the queue or editing files.
       - type: skill-invocation
         config:
           required: [project-setup]

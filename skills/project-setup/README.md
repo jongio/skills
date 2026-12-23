@@ -19,6 +19,8 @@ and local multi-session workspaces.
   `model_routing_json`, preserving overrides.
 - Limits active workers (`max_active_workers`, default 4) and heavy local
   work (`max_heavy_workers`, default 2), including Triage.
+- `coordinator_check` is off by default. Opt into `15m` to wake the existing coordinator while work remains.
+  This uses session turns, stops when idle and stays independent of Architect and Triage.
 - Optionally schedules an `architect` child (`off`, `1h`, `daily`, or `weekly`)
   that reports findings via `send_session_message` and stays silent when clean.
   Daily is suggested; scheduling requires confirmation. Opt-in adaptive

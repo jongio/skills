@@ -4,12 +4,12 @@ description: >-
   **WORKFLOW SKILL** - Spawn one worker session per bug, feature, or ratchet
   and track it as one line in the Project list. Workers build, test, fix, and
   merge on their own. USE FOR: /queue, queue this task, add to project queue,
-  spawn a worker for this, queue status, Project Triage decisions,
+  spawn a worker for this, queue status, 15-minute coordinator check, Project Triage decisions,
   TRIAGE-OBSERVE, reopen a deferred Project issue, track a Project release. DO NOT USE FOR:
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.2.2"
+  version: "2.2.3"
 ---
 
 # Queue
@@ -17,11 +17,10 @@ metadata:
 `/queue` is `/spawn` plus a list. Children forward `QUEUE-ADD: <repo>: <request>` via `send_session_message`.
 
 ## Workflow
-
 Use [Triage](references/triage.md) for observations and reopens. Keep [release records](references/releases.md) current;
 for a release-only update, just update them, reply in one sentence, and start no worker.
 For new work do these steps and nothing else:
-1. Split by deliverable or target repo. Ask once only for real ambiguity.
+1. Split by deliverable or repo. Ask only for real ambiguity.
 2. **Write one standalone kickoff** per item: the user's words verbatim, repo context (target repo, default branch,
    and confirmed `project_config` settings such as `delivery_mode` and `merge_policy`), a one-line **Goal**, a
    one-line **Done when**, the merge mode (`--merge=auto` when the user confirmed `merge_policy=auto` at setup,
@@ -46,12 +45,12 @@ For new work do these steps and nothing else:
    Without a worker model, persist the resolved concrete coordinator model as worker default. Pin the coordinator.
    Replace only on verified unavailability or user request; disclose unsupported routing. Without `create_session`,
    use a `git worktree` from the default branch and run `go` there for implementation.
-5. **Record one line** per item. Keep prior owner IDs in `description`. Save `id`, `title`, `target_repo`,
-   `owner_session_id`, `status`, `heavy`, and `release_id` when it ships in a release.
+5. **Record one line** per item: `id`, `title`, `target_repo`, `owner_session_id`, `status` (`in_progress`,
+   `queued`, `blocked`, `done`, `cancelled`), `heavy`, and `release_id` when it ships in a release.
+   Update in place; keep prior owner IDs in `description`.
 6. **Reply in one sentence** per item: ID, title, and worker session or waiting reason.
 
 ## Workers
-
 - Own the job end to end: implement, test, rebase on the default branch, run the repo's required checks, and merge
   when clean. In `pr` mode, deliver through `pr`. When `merge_policy=ask`, ask the user once before merging.
 - Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request of your own.
@@ -60,8 +59,8 @@ For new work do these steps and nothing else:
 - Never spawn grandchild sessions. For a blocking `QUEUE-ADD:`, stop work and confirm pause until explicitly resumed.
 
 ## Coordinator
-- Default coordinators to `interactive` where supported. Honor explicit modes; report unsupported switches.
-  Dispatch eligible independent work before blocking prompts and on available turns. Never answer to free capacity.
+- Default to `interactive`. Honor explicit modes; report unsupported switches. Never answer to free capacity.
+- Reconcile the opt-in [coordinator check](references/check.md) at setup, intake and after each pass. Default off.
 - On coordinator wake reload current `queue`; persist its metadata version as `queue_version` in `project_config`.
   Replace stale workflow rules, preserving user constraints and permissions. Retire only authorized legacy
   `manager_sweep` after verifying owner, ID and prompt. Leave ambiguous schedules untouched.
@@ -82,5 +81,4 @@ For new work do these steps and nothing else:
 - Workers never merge with failing required checks or unresolved required reviews.
 
 ## Exit Criteria
-
 - Each item has one kickoff, one worker or waiting row, one list row, and a one-sentence reply.
