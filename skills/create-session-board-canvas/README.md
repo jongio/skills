@@ -105,9 +105,11 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
 
 - **Project Overview (`scope: "overview"`):** Displays a top-level Mission
   Control view for the verified Project owner (`session.db` `project_config`
-  allowlist + structured `project_queue` across all 6 canonical statuses),
+  allowlist + structured `project_queue`, including planned and deferred work),
   with a release summary showing completed queue items, status, current owners and blockers.
-  Optional `target_build` takes precedence over title and description matches.
+  `target_build` takes precedence; a null target leaves a row unassigned. Legacy queues still use text matches.
+  Deferred items stay visible outside progress totals, even with completed builds hidden.
+  Shipped requires matching published release evidence for every participating repository.
   `active_release_scope` takes priority, then in-progress work and the first unfinished queue track.
   Current work appears first, upcoming builds in ascending order, then history (newest first).
   Hide completed filters both release views. Tasks done does not imply shipped; pending reviews stay visible.

@@ -3,9 +3,11 @@ export const STATUS_RANK = Object.freeze({
   ready_to_merge: 1,
   in_progress: 2,
   queued: 3,
-  unknown: 4,
-  done: 5,
-  cancelled: 6,
+  planned: 4,
+  unknown: 5,
+  deferred: 6,
+  done: 7,
+  cancelled: 8,
 });
 
 const BUILD_TOKEN_RE = /\bbuild[\s#_-]*(\d+(?:\.\d+)*)\b/i;
@@ -105,7 +107,11 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
     tracks.delete(source.id);
   };
 
+  const assignedOwners = new Set();
   for (const item of queueItems) {
+    // A canonical null leaves the item unassigned. Legacy queues lack the column.
+    if (item.ownerSessionId && item.targetBuild !== undefined) assignedOwners.add(item.ownerSessionId);
+    if (item.targetBuild === null) continue;
     const isReleaseKind = item.kind === "release";
     const ident =
       targetIdentity(item.targetBuild) ||
@@ -205,6 +211,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
   }
 
   for (const session of sessions) {
+    if (assignedOwners.has(session.id)) continue;
     const branchIsRelease = /^release\//i.test(session.branch || "");
     const titleIsRelease = /\b(release|build)\b/i.test(session.title || "");
     const ident =
@@ -260,7 +267,8 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       const allQ = [...track.queueItems.values()].sort(
         (a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9) || a.id.localeCompare(b.id),
       );
-      const activeQ = allQ.filter((q) => q.status !== "cancelled");
+      const deferred = allQ.filter((q) => q.status === "deferred").length;
+      const activeQ = allQ.filter((q) => q.status !== "cancelled" && q.status !== "deferred");
       const childSessions = [...track.sessions.values()].sort((a, b) => {
         const score = (s) => (s.awaitingOperator ? 0 : s.activity === "busy" ? 1 : s.activity === "waiting" ? 2 : 3);
         return score(a) - score(b) || a.title.localeCompare(b.title);
@@ -276,7 +284,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       const allParticipatingReposPublished = Boolean(
         trackReleases.length > 0 &&
           (track.repos.size === 0 || [...track.repos].every((r) => track.githubReleases.has(r))) &&
-          trackReleases.every((r) => !r.isDraft && !r.isPrerelease),
+          trackReleases.every((r) => !r.isDraft && !r.isPrerelease && Number.isFinite(Date.parse(r.publishedAt))),
       );
 
       const queueBacked = allQ.length > 0;
@@ -297,8 +305,9 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       );
       const anyInProgressQueue = activeQ.some((q) => q.status === "in_progress" || q.status === "queued");
       const anyReadyQueue = activeQ.some((q) => q.status === "ready_to_merge");
+      const anyPlanned = activeQ.some((q) => q.status === "planned");
       const allDoneQueue = activeQ.length > 0 && activeQ.every((q) => q.status === "done");
-      const allCancelledQueue = allQ.length > 0 && activeQ.length === 0 && childSessions.length === 0;
+      const allCancelledQueue = queueBacked && !deferred && activeQ.length === 0 && childSessions.length === 0;
 
       let status = "unknown";
       if (!queueEvidenceTrusted) {
@@ -311,10 +320,14 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
         status = "cancelled";
       } else if (anyBlockedQueue || anyWaitingSession || anyFailingCi) {
         status = "blocked";
-      } else if (allParticipatingReposPublished && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession && !anyUnverifiedOpenPr) {
+      } else if (allParticipatingReposPublished && !anyPlanned && !anyInProgressQueue && !anyReadyQueue && !anyBusySession && !anyIncompleteSession && !anyUnverifiedOpenPr) {
         status = "shipped";
       } else if (anyInProgressQueue || anyBusySession || anyIncompleteSession || anyUnverifiedOpenPr) {
         status = "in_progress";
+      } else if (anyPlanned) {
+        status = "planned";
+      } else if (deferred && !activeQ.length) {
+        status = "deferred";
       } else if (anyReadyQueue) {
         status = "ready_to_ship";
       } else if (allDoneQueue || anyCompleteSessionTasks) {
@@ -325,12 +338,13 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       }
 
       let progress;
-      if (activeQ.length > 0) {
+      if (activeQ.length > 0 || deferred) {
         const done = activeQ.filter((q) => q.status === "done").length;
         progress = {
           done,
           total: activeQ.length,
-          percent: ownerQueueVerified ? Math.floor((done * 100) / activeQ.length) : null,
+          percent: ownerQueueVerified && activeQ.length ? Math.floor((done * 100) / activeQ.length) : null,
+          ...(deferred ? { deferred } : {}),
           unit: "queue_items",
         };
       } else if (childSessions.length > 0) {
@@ -352,7 +366,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
         label: track.label,
         sortNum: track.sortNum,
         status,
-        completed: (status === "shipped" || status === "queue_done") &&
+        completed: !deferred && (status === "shipped" || status === "queue_done") &&
           !trackReleases.some((r) => r.isDraft || r.isPrerelease) &&
           !childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN")),
         sources: [...track.sources],
@@ -364,7 +378,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
           title: q.title,
           priority: q.priority,
           status: q.status,
-          blocker: q.status === "blocked" ? q.blocker : null,
+          blocker: ["blocked", "deferred"].includes(q.status) ? q.blocker : null,
           targetRepo: q.targetRepo,
           ownerSessionId: q.ownerSessionId,
           ownerTitle: q.ownerSession?.title || null,
@@ -381,7 +395,8 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
   const matches = scope ? candidates.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
   const current = matches.find((t) => t.repos.some((repo) => scopeLabel.includes(`(${repo})`))) ||
     matches[0] || candidates.find((t) => t.queueItems.some((item) => item.status === "in_progress")) ||
-    candidates.find((t) => !t.completed);
+    candidates.find((t) => t.progress.done < t.progress.total) ||
+    candidates.find((t) => !t.completed && !t.progress.deferred);
   if (current) current.current = true;
   for (const track of ranked) {
     const older = current?.sortNum && track.sortNum && track.sortNum < current.sortNum;

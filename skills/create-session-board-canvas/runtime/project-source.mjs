@@ -39,6 +39,8 @@ const ALLOWED_JSON_KEYS = new Set([
 ]);
 
 const KNOWN_QUEUE_STATUSES = new Set([
+  "planned",
+  "deferred",
   "queued",
   "in_progress",
   "ready_to_merge",
@@ -387,7 +389,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       kind: (cleanScalar(row.kind, 32) || "feature").toLowerCase(),
       priority: (cleanScalar(row.priority, 16) || "P1").toUpperCase(),
       targetRepo,
-      targetBuild: cleanScalar(row.target_build),
+      targetBuild: row.target_build === null ? null : cleanScalar(row.target_build) ?? undefined,
       blocker: cleanScalar(row.blocker),
       predictedSurfaces: parseStringList(row.predicted_surfaces, 20, 120),
       ratchet: Boolean(row.ratchet && row.ratchet !== "0" && row.ratchet !== "false"),

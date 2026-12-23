@@ -395,6 +395,8 @@ export function buildProjectOverview({
 
   // Workstream signal counts
   const counts = {
+    planned: 0,
+    deferred: 0,
     queued: 0,
     inProgress: 0,
     readyToMerge: 0,
@@ -405,7 +407,9 @@ export function buildProjectOverview({
   };
   let activeP0Count = 0;
   for (const item of queueItems) {
-    if (item.status === "queued") counts.queued += 1;
+    if (item.status === "planned") counts.planned += 1;
+    else if (item.status === "deferred") counts.deferred += 1;
+    else if (item.status === "queued") counts.queued += 1;
     else if (item.status === "in_progress") counts.inProgress += 1;
     else if (item.status === "ready_to_merge") counts.readyToMerge += 1;
     else if (item.status === "blocked") counts.blocked += 1;
@@ -415,13 +419,13 @@ export function buildProjectOverview({
 
     if (
       item.priority === "P0" &&
-      !["done", "cancelled"].includes(item.status) &&
+      !["done", "cancelled", "deferred", "planned"].includes(item.status) &&
       (item.kind === "release" || Boolean(extractReleaseIdentity(item.title, { allowBareSemver: false })))
     ) {
       activeP0Count += 1;
     }
   }
-  const activeTotal = queueItems.length - counts.cancelled;
+  const activeTotal = queueItems.length - counts.cancelled - counts.deferred;
   const ownerQueueVerified = Boolean(
     ownership?.dbStatus === "ok" && projectQueue?.hasTable && !projectQueue?.truncated,
   );
@@ -780,6 +784,8 @@ export function buildProjectOverview({
         inProgress: counts.inProgress,
         blocked: counts.blocked,
         queued: counts.queued,
+        planned: counts.planned,
+        deferred: counts.deferred,
         cancelled: counts.cancelled,
         unknown: counts.unknown,
         percent: workstreamPercent,

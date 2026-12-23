@@ -377,6 +377,7 @@ test("github-builds classifies outcomes, handles partial errors, missing gh bina
       if (repo === "example-org/core-app" && args[0] === "release") {
         return JSON.stringify([
           { tagName: "v2.8.1", name: "Release 2.8.1", isLatest: true, isDraft: false, isPrerelease: false, publishedAt: "2026-12-14T12:00:00Z" },
+          { tagName: "v2.8.0", name: "Build 17", createdAt: "2026-12-10T12:00:00Z" },
         ]);
       }
       if (repo === "example-org/partial-err" && args[0] === "run") {
@@ -400,6 +401,7 @@ test("github-builds classifies outcomes, handles partial errors, missing gh bina
   assert.equal(core.runs[0].outcome, "passed");
   assert.equal(core.runs[1].url, null); // unsafe javascript: URL stripped
   assert.equal(core.releases[0].tagName, "v2.8.1");
+  assert.equal(core.releases[1].publishedAt, null);
 
   const partial = client.snapshot().get("example-org/partial-err");
   assert.equal(partial.status, "fetched"); // runs succeeded even though releases failed
@@ -694,6 +696,53 @@ test("overview uses explicit build assignments before text and shows only curren
   assert.equal(older.progress.total, 2);
   assert.equal(older.progress.done, 1);
   assert.deepEqual(older.queueItems.map((q) => q.blocker), ["Waiting for access", null, null]);
+});
+
+test("canonical assignments exclude historical references without dropping legacy releases", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_queue (id TEXT, title TEXT, description TEXT, target_repo TEXT, owner_session_id TEXT);
+    INSERT INTO project_queue VALUES ('old', 'Diagnostics', 'Previous branch release/build-17', 'example-org/tools', 'w');
+  `);
+  const tracks = (sessions = []) => buildReleaseTracks({ queueItems: readProjectQueueDetailsFromDb(db).items, sessions });
+  const owners = [{ id: "w", title: "Diagnostics", repo: "example-org/tools", branch: "release/build-17" }];
+  assert.equal(tracks()[0].id, "example-org/tools::build:17");
+  db.exec("ALTER TABLE project_queue ADD COLUMN target_build INTEGER");
+  assert.deepEqual(tracks(owners), []);
+  db.exec("INSERT INTO project_queue (id, title, target_repo, target_build) VALUES ('new', 'Package', 'example-org/app', 17)");
+  assert.deepEqual(tracks().map((t) => t.id), ["example-org/app::build:17"]);
+  db.exec("UPDATE project_queue SET target_build = 18 WHERE id = 'old'");
+  assert.deepEqual(tracks(owners).map((t) => t.id), ["example-org/app::build:17", "example-org/tools::build:18"]);
+});
+
+test("deferred work stays visible outside completion totals; only published builds are shipped", () => {
+  const repo = "example-org/app";
+  const queueItems = ["done", "done", "deferred"].map((status, i) => ({
+    id: `q${i}`, targetRepo: repo, targetBuild: 17, status,
+  }));
+  const track = (release) => buildReleaseTracks({ queueItems, repos: [
+    { repo, releases: { items: [{ name: "Build 17", ...release }] } },
+  ] })[0];
+  const done = track({ createdAt: "2026-04-01" });
+  assert.equal(done.status, "queue_done");
+  assert.equal(done.completed, false);
+  assert.deepEqual(done.progress, { done: 2, total: 2, percent: 100, deferred: 1, unit: "queue_items" });
+  const shipped = track({ publishedAt: "2026-04-02", isDraft: false, isPrerelease: false });
+  assert.equal(shipped.status, "shipped");
+  assert.equal(shipped.completed, false);
+  const [deferred] = buildReleaseTracks({ queueItems: queueItems.slice(2) });
+  assert.equal(deferred.status, "deferred");
+  assert.equal(deferred.progress.total, 0);
+  assert.equal(deferred.current, undefined);
+  const planned = { id: "p", targetBuild: 19, status: "planned" };
+  const overview = buildProjectOverview({
+    ownership: { dbStatus: "ok" }, projectQueue: { hasTable: true, items: [...queueItems, planned] },
+  });
+  assert.equal(overview.releaseTracks[0].status, "planned");
+  assert.equal(overview.signals.workstream.activeTotal, 3);
+  assert.equal(overview.signals.workstream.deferred, 1);
+  assert.equal(overview.signals.workstream.unknown, 0);
 });
 
 test("current work precedes numeric upcoming builds and history keeps pending reviews visible", () => {

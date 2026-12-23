@@ -35,6 +35,7 @@ function priorityTone(priority) {
 }
 
 function queueStatusBadge(status) {
+  if (status === "planned" || status === "deferred") return { label: pretty(status), tone: "muted" };
   if (status === "in_progress") return { label: "Doing", tone: "accent" };
   if (status === "ready_to_merge") return { label: "Ready", tone: "attention" };
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
@@ -72,6 +73,7 @@ function WorkstreamDonutCard({ workstream }) {
     { id: "doing", label: "Doing", count: w.inProgress, color: "var(--ck-accent)" },
     { id: "blocked", label: "Blocked", count: w.blocked, color: "var(--ck-danger)" },
     { id: "queued", label: "Queued", count: w.queued, color: "var(--ck-border)" },
+    { id: "planned", label: "Planned", count: w.planned, color: "var(--ck-muted)" },
   ];
 
   let offset = 0;
@@ -128,6 +130,8 @@ function WorkstreamDonutCard({ workstream }) {
     <div class="ov-kpi-foot">
       <span><strong>${w.done} / ${w.activeTotal}</strong> items</span>
       ${w.queued > 0 && html`<span class="ck-caption">${w.queued} queued</span>`}
+      ${w.planned > 0 && html`<span class="ck-caption">${w.planned} planned</span>`}
+      ${w.deferred > 0 && html`<span class="ck-caption">${w.deferred} deferred</span>`}
     </div>
   </article>`;
 }
@@ -272,6 +276,7 @@ function ReleaseGateCard({ releaseGate }) {
 }
 
 function releaseTrackStatusBadge(status) {
+  if (status === "planned" || status === "deferred") return queueStatusBadge(status);
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
   if (status === "ready_to_ship") return { label: "Ready to ship", tone: "attention" };
   if (status === "in_progress") return { label: "In progress", tone: "accent" };
@@ -284,13 +289,13 @@ function releaseTrackStatusBadge(status) {
 
 function ReleaseItem({ item }) {
   const status = queueStatusBadge(item.status);
-  const waiting = item.ownerWaiting && item.status !== "done";
+  const waiting = item.ownerWaiting && !["done", "planned", "deferred"].includes(item.status);
   const action = waiting ? "Needs input" : item.status === "in_progress" ? "In progress" :
     item.status === "ready_to_merge" ? "Ready to merge" : status.label;
   return html`<div class="ov-summary-item">
     <div>
       <strong>${item.title}</strong>
-      ${item.blocker && html`<div class="tone-danger">${item.blocker}</div>`}
+      ${item.blocker && html`<div class=${item.status === "blocked" ? "tone-danger" : "ck-caption"}>${item.blocker}</div>`}
       <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"} · <code>${item.id}</code></div>
     </div>
     <${Badge} tone=${waiting ? "attention" : status.tone}>${action}</${Badge}>
@@ -299,10 +304,11 @@ function ReleaseItem({ item }) {
 
 function ReleaseCount({ progress, remaining = false }) {
   if (progress?.unit !== "queue_items") return html`<span class="ck-caption">No queue items</span>`;
-  const { done, total, percent } = progress;
+  const { done, total, percent, deferred } = progress;
+  if (!total && deferred) return html`<span class="ck-caption">${deferred} deferred</span>`;
   return html`<span class="ov-summary-count">
     ${percent != null && html`<span class="progress-track ov-mini-track"><span style=${{ width: `${percent}%` }}></span></span>`}
-    ${done}/${total} done${remaining ? ` · ${total - done} remaining` : ""}${percent == null ? " (partial)" : ""}
+    ${done}/${total} done${remaining ? ` · ${total - done} remaining` : ""}${percent == null ? " (partial)" : ""}${deferred ? ` · ${deferred} deferred` : ""}
   </span>`;
 }
 
@@ -392,7 +398,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
                 )}
               </div>
               <div class="ov-release-track-prog">
-                ${prog.total > 0 ? html`
+                ${prog.deferred ? html`<${ReleaseCount} progress=${prog} />` : prog.total > 0 ? html`
                   <span class="ck-caption"><strong>${prog.done} / ${prog.total}</strong> ${prog.unit === "queue_items" ? "items" : "tasks"}${prog.percent != null ? ` (${prog.percent}%)` : ""}</span>
                   <div class="progress-track ov-mini-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${prog.percent ?? 0}>
                     <span style=${{ width: `${prog.percent ?? 0}%` }}></span>
@@ -466,6 +472,8 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
   const cancelled = allItems.filter((item) => item.status === "cancelled");
 
   const counts = {
+    planned: nonCancelled.filter((i) => i.status === "planned").length,
+    deferred: nonCancelled.filter((i) => i.status === "deferred").length,
     queued: nonCancelled.filter((i) => i.status === "queued").length,
     in_progress: nonCancelled.filter((i) => i.status === "in_progress").length,
     ready_to_merge: nonCancelled.filter((i) => i.status === "ready_to_merge").length,
@@ -476,6 +484,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
   const totalBar = Math.max(1, nonCancelled.length);
 
   const visibleItems = nonCancelled.filter((item) => {
+    if (filter === "planned" || filter === "deferred") return item.status === filter;
     if (filter === "active") return ["in_progress", "ready_to_merge", "blocked", "queued"].includes(item.status);
     if (filter === "ready") return item.status === "ready_to_merge";
     if (filter === "blocked") return item.status === "blocked";
@@ -489,17 +498,21 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
     { id: "active", label: `Active (${counts.in_progress + counts.ready_to_merge + counts.blocked + counts.queued})`, show: true },
     { id: "ready", label: `Ready (${counts.ready_to_merge})`, show: counts.ready_to_merge > 0 || filter === "ready" },
     { id: "blocked", label: `Blocked (${counts.blocked})`, show: counts.blocked > 0 || filter === "blocked" },
+    { id: "planned", label: `Planned (${counts.planned})`, show: counts.planned > 0 || filter === "planned" },
+    { id: "deferred", label: `Deferred (${counts.deferred})`, show: counts.deferred > 0 || filter === "deferred" },
     { id: "ratchet", label: `Ratchets (${ratchetCount})`, show: ratchetCount > 0 || filter === "ratchet" },
     { id: "done", label: `Done (${counts.done})`, show: true },
   ].filter((f) => f.show);
 
   const stages = [
+    { id: "planned", label: "Planned", count: counts.planned, color: "var(--ck-muted)" },
+    { id: "deferred", label: "Deferred", count: counts.deferred, color: "var(--ck-border)" },
     { id: "queued", label: "Queued", count: counts.queued, color: "var(--ck-muted)" },
     { id: "in_progress", label: "Doing", count: counts.in_progress, color: "var(--ck-accent)" },
     { id: "ready_to_merge", label: "Ready to merge", count: counts.ready_to_merge, color: "var(--ck-attention)" },
     { id: "blocked", label: "Blocked", count: counts.blocked, color: "var(--ck-danger)" },
     { id: "done", label: "Done", count: counts.done, color: "var(--ck-success)" },
-  ];
+  ].filter((s) => s.count > 0);
 
   return html`<section class="ck-card ov-section-card" aria-labelledby="ov-queue-heading">
     <div class="ov-section-head">
@@ -525,7 +538,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
     ${nonCancelled.length > 0 && html`
       <div class="ov-pipeline">
         <div class="ov-pipeline-bar" aria-label="Queue stage distribution">
-          ${stages.filter((s) => s.count > 0).map((s) => html`
+          ${stages.map((s) => html`
             <span
               key=${s.id}
               class="ov-pipeline-seg"

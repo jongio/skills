@@ -99,12 +99,20 @@ function seedProjectDb(dbPath, includeBuilds) {
       insQ.run(...row);
     }
     if (includeBuilds) db.exec(`
+      UPDATE project_queue SET target_build = '18' WHERE id IN ('Q-01', 'Q-02');
+      UPDATE project_queue SET description = 'Previous branch: release/build-17' WHERE id = 'Q-04';
       INSERT INTO project_queue (id, title, target_repo, target_build, status, blocker, updated_at) VALUES
         ('Q-05', 'Verify the installer', 'example-org/core-app', '18', 'blocked', 'Waiting for signing access', datetime('now')),
-        ('Q-06', 'Update release notes', 'example-org/core-app', '19', 'queued', NULL, datetime('now')),
+        ('Q-06', 'Update release notes', 'example-org/core-app', '19', 'planned', NULL, datetime('now')),
         ('Q-07', 'Run upgrade tests', 'example-org/core-app', '20', 'blocked', 'Waiting for a test device', datetime('now')),
         ('Q-08', 'Refresh setup guide', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
-        ('Q-09', 'Improve startup time', 'example-org/core-app', '16', 'done', NULL, datetime('now'));
+        ('Q-09', 'Improve startup time', 'example-org/core-app', '16', 'done', NULL, datetime('now')),
+        ('Q-10', 'Refresh translations', 'example-org/core-app', '17', 'deferred', 'Awaiting final copy', datetime('now')),
+        ('Q-11', 'Record demo', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-12', 'Package release', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-13', 'Verify install', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-14', 'Check links', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-15', 'Publish notes', 'example-org/core-app', '17', 'done', NULL, datetime('now'));
     `);
   } finally {
     db.close();
@@ -700,7 +708,8 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
         };
         await checkOrder([18, 19, 20, 17, 16]);
         assert.match(await summary.locator(".ov-current").innerText(), /Current · Build 18.*1\/3 done · 2 remaining/s);
-        assert.match(await summary.innerText(), /History.*Build 17.*Tasks done.*Build 16.*Shipped/s);
+        assert.match(await summary.innerText(), /Build 19.*Planned.*History.*Build 17.*6\/6 done · 1 deferred.*Tasks done.*Build 16.*Shipped/s);
+        assert.doesNotMatch(await summary.innerText(), /Status unknown|6\/7|web-ui/);
         const items = await summary.locator(".ov-summary-item").allTextContents();
         assert.equal(items.length, 3);
         assert.match(items[0].trim(), /^Verify the installer.*Waiting for signing access.*Q-05.*Blocked/s);
@@ -708,10 +717,17 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
         assert.doesNotMatch(items.join(" "), /Q-06/);
         assert.ok((await summary.locator(".ov-current").boundingBox()).y < (await summary.locator(".ov-summary-row").first().boundingBox()).y);
         assert.match(await page.locator(".ov-release-track").first().innerText(), /Verify the installer.*Waiting for signing access/s);
-        await summary.getByRole("button", { name: "Hide completed (2)" }).click();
-        await checkOrder([18, 19, 20]);
-        await summary.getByRole("button", { name: "Show completed (2)" }).click();
+        await summary.getByRole("button", { name: "Hide completed (1)" }).click();
+        await checkOrder([18, 19, 20, 17]);
+        assert.match(await page.locator(".ov-release-track").last().innerText(), /Refresh translations.*Awaiting final copy.*Deferred/s);
+        await summary.getByRole("button", { name: "Show completed (1)" }).click();
         await checkOrder([18, 19, 20, 17, 16]);
+        const filters = page.getByRole("group", { name: "Filter queue items" });
+        for (const [label, title] of [["Planned", "Update release notes"], ["Deferred", "Refresh translations"]]) {
+          await filters.getByRole("button", { name: `${label} (1)` }).click();
+          assert.deepEqual(await page.locator(".ov-table .ov-item-title").allTextContents(), [title]);
+        }
+        await filters.getByRole("button", { name: /^All/ }).click();
         const overviewStats = await page.evaluate(() => ({
           kpis: document.querySelectorAll(".ov-kpi-grid > *").length,
           releases: document.querySelectorAll(".ov-release-track").length,
