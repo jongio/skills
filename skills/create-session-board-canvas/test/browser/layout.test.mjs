@@ -68,6 +68,12 @@ function seedProjectDb(dbPath, includeBuilds) {
       ["local_push_policy", "ask"],
       ["release_freeze", "auto"],
       ["active_release_scope", "Build 18 (example-org/core-app)"],
+      ["active_release_eta", JSON.stringify({
+        scope: "Build 18 (example-org/core-app)", audience: "Testing stores",
+        as_of: isoHoursAgo(0.25), expires_at: isoHoursAgo(-1),
+        earliest: isoHoursAgo(-2), latest: isoHoursAgo(-4),
+        uncertainty: "Medium", dependency: "Signing access and store review",
+      })],
       ["issue_tracking", "auto"],
       ["pr_copilot_review", "auto"],
       ["worker_mode", "autopilot"],
@@ -100,6 +106,7 @@ function seedProjectDb(dbPath, includeBuilds) {
     }
     if (includeBuilds) db.exec(`
       UPDATE project_queue SET target_build = '18' WHERE id IN ('Q-01', 'Q-02');
+      UPDATE project_queue SET status = 'ready_to_merge' WHERE id = 'Q-02';
       UPDATE project_queue SET description = 'Previous branch: release/build-17' WHERE id = 'Q-04';
       INSERT INTO project_queue (id, title, target_repo, target_build, status, blocker, updated_at) VALUES
         ('Q-05', 'Verify the installer', 'example-org/core-app', '18', 'blocked', 'Waiting for signing access', datetime('now')),
@@ -112,7 +119,10 @@ function seedProjectDb(dbPath, includeBuilds) {
         ('Q-12', 'Package release', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
         ('Q-13', 'Verify install', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
         ('Q-14', 'Check links', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
-        ('Q-15', 'Publish notes', 'example-org/core-app', '17', 'done', NULL, datetime('now'));
+        ('Q-15', 'Publish notes', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-16', 'Check offline startup', 'example-org/core-app', '18', 'verifying', NULL, datetime('now')),
+        ('Q-17', 'Run accessibility checks', 'example-org/core-app', '18', 'queued', NULL, datetime('now')),
+        ('Q-18', 'Prepare update notes', 'example-org/core-app', '18', 'queued', NULL, datetime('now'));
     `);
   } finally {
     db.close();
@@ -707,17 +717,24 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
           assert.deepEqual(await page.locator(".ov-release-track-title h3").allTextContents(), labels);
         };
         await checkOrder([18, 19, 20, 17, 16]);
-        assert.match(await summary.locator(".ov-current").innerText(), /Current · Build 18.*1\/3 done · 2 remaining/s);
+        const current = await summary.locator(".ov-current").innerText();
+        assert.match(current, /Current · Build 18.*1 Ready to merge.*1 Verifying.*2 Queued.*Testing stores ETA.*0\/6 tasks complete · 6 remaining/s);
+        assert.match(current, /Signing access and store review.*Uncertainty: Medium.*As of.*Expires/s);
+        assert.doesNotMatch(current, /Delivered|Integrated|Shipped/);
         assert.match(await summary.innerText(), /Build 19.*Planned.*History.*Build 17.*6\/6 done · 1 deferred.*Tasks done.*Build 16.*Shipped/s);
         assert.doesNotMatch(await summary.innerText(), /Status unknown|6\/7|web-ui/);
         const items = await summary.locator(".ov-summary-item").allTextContents();
-        assert.equal(items.length, 3);
+        assert.equal(items.length, 6);
         assert.match(items[0].trim(), /^Verify the installer.*Waiting for signing access.*Q-05.*Blocked/s);
-        assert.match(items[1].trim(), /^Package Build 18 candidate.*Owner: Build 18 Release Prep.*Q-01.*Needs input/s);
+        assert.match(items[1].trim(), /^Stabilize auth token refresh.*Local commit e5f6a7b8.*Ready to merge/s);
+        assert.match(items[2].trim(), /^Package Build 18 candidate.*Owner: Build 18 Release Prep.*Q-01.*Needs input/s);
         assert.doesNotMatch(items.join(" "), /Q-06/);
         assert.ok((await summary.locator(".ov-current").boundingBox()).y < (await summary.locator(".ov-summary-row").first().boundingBox()).y);
         assert.match(await page.locator(".ov-release-track").first().innerText(), /Verify the installer.*Waiting for signing access/s);
+        await page.clock.setFixedTime(new Date(Date.now() + 90 * 60_000));
         await summary.getByRole("button", { name: "Hide completed (2)" }).click();
+        assert.equal(await summary.locator(".ov-estimate").innerText(), "Tester ETA unavailable");
+        await page.clock.setFixedTime(new Date());
         await checkOrder([18, 19, 20]);
         await summary.getByRole("button", { name: "View deferred (1)" }).click();
         await page.waitForSelector("#ov-queue-heading:focus");

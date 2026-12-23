@@ -36,8 +36,9 @@ function priorityTone(priority) {
 
 function queueStatusBadge(status) {
   if (status === "planned" || status === "deferred") return { label: pretty(status), tone: "muted" };
-  if (status === "in_progress") return { label: "Doing", tone: "accent" };
-  if (status === "ready_to_merge") return { label: "Ready", tone: "attention" };
+  if (["in_progress", "verifying", "integrated"].includes(status)) return { label: pretty(status), tone: "accent" };
+  if (status === "ready_to_merge") return { label: "Ready to merge", tone: "attention" };
+  if (status === "delivered") return { label: "Delivered", tone: "success" };
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
   if (status === "done") return { label: "Done", tone: "success" };
   if (status === "cancelled") return { label: "Cancelled", tone: "muted" };
@@ -278,7 +279,7 @@ function ReleaseGateCard({ releaseGate }) {
 function releaseTrackStatusBadge(status) {
   if (status === "planned" || status === "deferred") return queueStatusBadge(status);
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
-  if (status === "ready_to_ship") return { label: "Ready to ship", tone: "attention" };
+  if (status === "ready_to_merge") return queueStatusBadge(status);
   if (status === "in_progress") return { label: "In progress", tone: "accent" };
   if (status === "queue_done") return { label: "Tasks done", tone: "accent" };
   if (status === "shipped") return { label: "Shipped", tone: "success" };
@@ -289,27 +290,56 @@ function releaseTrackStatusBadge(status) {
 
 function ReleaseItem({ item }) {
   const status = queueStatusBadge(item.status);
-  const waiting = item.ownerWaiting && !["done", "planned", "deferred"].includes(item.status);
-  const action = waiting ? "Needs input" : item.status === "in_progress" ? "In progress" :
-    item.status === "ready_to_merge" ? "Ready to merge" : status.label;
+  const waiting = item.ownerWaiting && item.status === "in_progress";
   return html`<div class="ov-summary-item">
     <div>
       <strong>${item.title}</strong>
       ${item.blocker && html`<div class=${item.status === "blocked" ? "tone-danger" : "ck-caption"}>${item.blocker}</div>`}
-      <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"} · <code>${item.id}</code></div>
+      <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"} · <code>${item.id}</code>
+        ${item.localCommit && html` · Local commit <code>${item.localCommit.slice(0, 8)}</code>`}
+      </div>
     </div>
-    <${Badge} tone=${waiting ? "attention" : status.tone}>${action}</${Badge}>
+    <${Badge} tone=${waiting ? "attention" : status.tone}>${waiting ? "Needs input" : status.label}</${Badge}>
   </div>`;
 }
 
-function ReleaseCount({ progress, remaining = false }) {
+function ReleaseCount({ progress }) {
   if (progress?.unit !== "queue_items") return html`<span class="ck-caption">No queue items</span>`;
   const { done, total, percent, deferred } = progress;
   if (!total && deferred) return html`<span class="ck-caption">${deferred} deferred</span>`;
   return html`<span class="ov-summary-count">
     ${percent != null && html`<span class="progress-track ov-mini-track"><span style=${{ width: `${percent}%` }}></span></span>`}
-    ${done}/${total} done${remaining ? ` · ${total - done} remaining` : ""}${percent == null ? " (partial)" : ""}${deferred ? ` · ${deferred} deferred` : ""}
+    ${done}/${total} done${percent == null ? " (partial)" : ""}${deferred ? ` · ${deferred} deferred` : ""}
   </span>`;
+}
+
+const etaTime = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+});
+
+function BuildStages({ track }) {
+  const stages = new Map();
+  for (const item of track.queueItems) {
+    if (item.status !== "cancelled") stages.set(item.status, (stages.get(item.status) || 0) + 1);
+  }
+  const { done, total, percent } = track.progress;
+  const eta = track.eta;
+  return html`
+    <div class="ov-stages" aria-label="Task stages">
+      ${[...stages].map(([stage, count]) => {
+        const { label, tone } = queueStatusBadge(stage);
+        return html`<${Badge} key=${stage} tone=${tone}>${count} ${label}</${Badge}>`;
+      })}
+    </div>
+    <div class="ov-estimate">
+      ${eta && eta.as_of <= Date.now() && Date.now() < Math.min(eta.expires_at, eta.latest) ? html`
+        <strong>${eta.audience} ETA · ${etaTime.formatRange(eta.earliest, eta.latest)}</strong>
+        <div>${eta.dependency}</div>
+        <div class="ck-caption">Uncertainty: ${eta.uncertainty} · As of ${etaTime.format(eta.as_of)} · Expires ${etaTime.format(eta.expires_at)}</div>
+      ` : html`<span class="ck-caption">Tester ETA unavailable</span>`}
+    </div>
+    ${total > 0 && html`<div class="ck-caption ov-final-count">${done}/${total} tasks complete · ${total - done} remaining${percent == null ? " (partial)" : ""}</div>`}
+  `;
 }
 
 function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferredCount, showDeferred }) {
@@ -324,7 +354,7 @@ function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferre
         <h2>Current · ${current.label}</h2>
         <${Badge} tone=${currentStatus.tone}>${currentStatus.label}</${Badge}>
       </div>
-      <${ReleaseCount} progress=${current.progress} remaining=${true} />
+      <${BuildStages} track=${current} />
       <div class="ov-summary-list">
         ${current.queueItems.filter((item) => item.status !== "cancelled").map((item) =>
           html`<${ReleaseItem} key=${item.id} item=${item} />`)}
@@ -479,21 +509,21 @@ function QueueWorkstreamCard({ queue, onInspectSession, filter, setFilter }) {
     planned: nonCancelled.filter((i) => i.status === "planned").length,
     deferred: nonCancelled.filter((i) => i.status === "deferred").length,
     queued: nonCancelled.filter((i) => i.status === "queued").length,
-    in_progress: nonCancelled.filter((i) => i.status === "in_progress").length,
+    in_progress: nonCancelled.filter((i) => ["in_progress", "verifying", "integrated"].includes(i.status)).length,
     ready_to_merge: nonCancelled.filter((i) => i.status === "ready_to_merge").length,
     blocked: nonCancelled.filter((i) => i.status === "blocked").length,
-    done: nonCancelled.filter((i) => i.status === "done").length,
+    done: nonCancelled.filter((i) => ["done", "delivered"].includes(i.status)).length,
   };
   const ratchetCount = nonCancelled.filter((i) => i.ratchet).length;
   const totalBar = Math.max(1, nonCancelled.length);
 
   const visibleItems = nonCancelled.filter((item) => {
     if (filter === "planned" || filter === "deferred") return item.status === filter;
-    if (filter === "active") return ["in_progress", "ready_to_merge", "blocked", "queued"].includes(item.status);
+    if (filter === "active") return ["in_progress", "verifying", "integrated", "ready_to_merge", "blocked", "queued"].includes(item.status);
     if (filter === "ready") return item.status === "ready_to_merge";
     if (filter === "blocked") return item.status === "blocked";
     if (filter === "ratchet") return item.ratchet;
-    if (filter === "done") return item.status === "done";
+    if (filter === "done") return ["done", "delivered"].includes(item.status);
     return true;
   });
 

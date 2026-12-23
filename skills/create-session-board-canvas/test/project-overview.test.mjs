@@ -749,6 +749,64 @@ test("deferred work stays visible outside completion totals; only published buil
   assert.equal(overview.signals.workstream.unknown, 0);
 });
 
+test("coordinator ETA expires on cached reads and never follows a fallback, ambiguous or stale build", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_config (key TEXT PRIMARY KEY, value TEXT)");
+  const put = db.prepare("INSERT OR REPLACE INTO project_config VALUES (?, ?)");
+  const eta = {
+    scope: "Build 18 (example-org/app)", audience: "Testing stores", dependency: "Review", uncertainty: "Medium",
+    as_of: "2026-12-23T08:00:00Z", expires_at: "2026-12-23T09:00:00Z",
+    earliest: "2026-12-23T10:00:00Z", latest: "2026-12-23T12:00:00Z",
+  };
+  const config = (value) => {
+    put.run("active_release_scope", eta.scope);
+    put.run("active_release_eta", typeof value === "string" ? value : JSON.stringify(value));
+    return readProjectConfigFromDb(db);
+  };
+  const start = Date.parse(eta.as_of);
+  const items = [{ id: "a", targetRepo: "example-org/app", targetBuild: 18, status: "ready_to_merge" }];
+  const read = (projectConfig, time = start, rows = items, dbStatus = "ok") => buildProjectOverview({
+    projectConfig, projectQueue: { hasTable: true, items: rows }, ownership: { dbStatus }, now: () => time,
+  }).releaseTracks.find((track) => track.current)?.eta;
+  assert.equal(read(readProjectConfigFromDb(db)), undefined);
+  const cached = config({ ...eta, ignored: "not for display" });
+  assert.equal(read(cached).audience, eta.audience);
+  assert.equal(read(cached).ignored, undefined);
+  assert.equal(read(cached, start - 1), undefined);
+  assert.equal(read(cached, Date.parse(eta.expires_at)), undefined);
+  assert.equal(read(cached, start, items, "locked"), undefined);
+  assert.equal(read(cached, start, [{ ...items[0], targetBuild: 19 }]), undefined);
+  const other = { ...items[0], id: "b", targetRepo: "example-org/other" };
+  assert.equal(read(cached, start, [other]), undefined);
+  for (const invalid of ["bad JSON", { scope: "Build 19" }, { audience: "" }, { uncertainty: null },
+    { earliest: eta.latest }, { earliest: "2026-02-30T08:00:00Z" }, { dependency: "x".repeat(161) }]) {
+    assert.equal(read(config(typeof invalid === "string" ? invalid : { ...eta, ...invalid })), undefined);
+  }
+  assert.equal(read(config({ ...eta, expires_at: "2026-12-23T13:00:00Z" }), Date.parse(eta.latest)), undefined);
+  put.run("active_release_scope", "Build 18");
+  put.run("active_release_eta", JSON.stringify({ ...eta, scope: "Build 18" }));
+  assert.equal(read(readProjectConfigFromDb(db), start, [other, ...items]), undefined);
+});
+
+test("only explicit queue stages identify verification, integration and delivery", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_queue (id TEXT, title TEXT, target_build INTEGER, status TEXT, local_commit TEXT)");
+  const stages = ["ready_to_merge", "verifying", "queued", "blocked", "integrated", "delivered", "in_progress", "done"];
+  const insert = db.prepare("INSERT INTO project_queue VALUES (?, 'Check build', 18, ?, 'abcdef12')");
+  for (const stage of stages) insert.run(stage, stage);
+  const queue = readProjectQueueDetailsFromDb(db);
+  const [track] = buildReleaseTracks({ queueItems: queue.items });
+  assert.deepEqual(track.queueItems.map((item) => item.status).sort(), stages.sort());
+  assert.equal(track.progress.done, 2);
+  assert.equal(track.completed, false);
+  assert.equal(track.eta, undefined);
+  const [ready] = buildReleaseTracks({ queueItems: queue.items.filter((i) => i.status === "ready_to_merge") });
+  assert.equal(ready.status, "ready_to_merge");
+  assert.equal(ready.progress.done, 0);
+});
+
 test("current work precedes numeric upcoming builds and history keeps pending reviews visible", () => {
   const queueItems = [100, 20, 18, 19, 17, 16].map((n) => ({
     id: `Q-${n}`, title: `Package ${n}`, targetBuild: n, ownerSessionId: `worker-${n}`,

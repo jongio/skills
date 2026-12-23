@@ -1,12 +1,15 @@
 export const STATUS_RANK = Object.freeze({
   blocked: 0,
   ready_to_merge: 1,
+  verifying: 2,
+  integrated: 2,
   in_progress: 2,
   queued: 3,
   planned: 4,
   unknown: 5,
   deferred: 6,
   done: 7,
+  delivered: 7,
   cancelled: 8,
 });
 
@@ -57,7 +60,10 @@ function targetIdentity(value) {
     { key: `target:${label.toLowerCase()}`, label, sortNum: 0 };
 }
 
-export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQueueVerified = true, activeReleaseScope } = {}) {
+export function buildReleaseTracks({
+  queueItems = [], sessions = [], repos = [], ownerQueueVerified = true,
+  activeReleaseScope, releaseEta, nowMs = Date.now(),
+} = {}) {
   const tracks = new Map();
   const queueById = new Map(queueItems.map((q) => [q.id, q]));
 
@@ -303,10 +309,11 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       const anyCompleteSessionTasks = childSessions.some(
         (s) => !s.taskProgress.truncated && s.taskProgress.total > 0 && s.taskProgress.done === s.taskProgress.total,
       );
-      const anyInProgressQueue = activeQ.some((q) => q.status === "in_progress" || q.status === "queued");
+      const anyInProgressQueue = activeQ.some((q) => ["in_progress", "queued", "integrated", "verifying"].includes(q.status));
       const anyReadyQueue = activeQ.some((q) => q.status === "ready_to_merge");
       const anyPlanned = activeQ.some((q) => q.status === "planned");
-      const allDoneQueue = activeQ.length > 0 && activeQ.every((q) => q.status === "done");
+      const done = activeQ.filter((q) => q.status === "done" || q.status === "delivered").length;
+      const allDoneQueue = activeQ.length > 0 && done === activeQ.length;
       const allCancelledQueue = queueBacked && !deferred && activeQ.length === 0 && childSessions.length === 0;
 
       let status = "unknown";
@@ -329,7 +336,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       } else if (deferred && !activeQ.length) {
         status = "deferred";
       } else if (anyReadyQueue) {
-        status = "ready_to_ship";
+        status = "ready_to_merge";
       } else if (allDoneQueue || anyCompleteSessionTasks) {
         // Tasks are done, but no published GitHub release or ready_to_merge queue state has been verified.
         status = "queue_done";
@@ -339,7 +346,6 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
 
       let progress;
       if (activeQ.length > 0 || deferred) {
-        const done = activeQ.filter((q) => q.status === "done").length;
         progress = {
           done,
           total: activeQ.length,
@@ -378,6 +384,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
           title: q.title,
           priority: q.priority,
           status: q.status,
+          localCommit: q.localCommit,
           blocker: ["blocked", "deferred"].includes(q.status) ? q.blocker : null,
           targetRepo: q.targetRepo,
           ownerSessionId: q.ownerSessionId,
@@ -393,11 +400,17 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
   const candidates = ranked.filter((t) => t.progress.unit === "queue_items" && t.status !== "shipped");
   const matches = scope ? candidates.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
-  const current = matches.find((t) => t.repos.some((repo) => scopeLabel.includes(`(${repo})`))) ||
-    matches[0] || candidates.find((t) => t.queueItems.some((item) => item.status === "in_progress")) ||
+  const scopeRepo = scopeLabel.match(/\(([^()]+)\)$/)?.[1];
+  const scoped = scopeRepo ? matches.filter((t) => queueTracksByRepoToken.get(`${scopeRepo}::${scope.key}`)?.id === t.id) : matches;
+  const current = scoped[0] || candidates.find((t) => t.queueItems.some((item) => ["in_progress", "verifying", "integrated"].includes(item.status))) ||
     candidates.find((t) => t.progress.done < t.progress.total) ||
     candidates.find((t) => !t.completed && !t.progress.deferred);
   if (current) current.current = true;
+  // A fallback current track is not evidence that an estimate belongs to it.
+  if (ownerQueueVerified && scoped.length === 1 && releaseEta?.scope === scopeLabel &&
+      releaseEta.as_of <= nowMs && nowMs < Math.min(releaseEta.expires_at, releaseEta.latest)) {
+    current.eta = releaseEta;
+  }
   for (const track of ranked) {
     const older = current?.sortNum && track.sortNum && track.sortNum < current.sortNum;
     track.history = track !== current && (track.completed || Boolean(older));

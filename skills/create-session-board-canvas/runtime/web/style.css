@@ -536,8 +536,11 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .ov-summary-list { max-height: 240px; overflow: auto; }
 .ov-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .ov-summary h3 { margin: 8px 0 2px; padding-top: 8px; border-top: 1px solid var(--ck-border-muted); color: var(--ck-muted); font-size: 12px; }
-.ov-current > .ov-summary-count { margin-bottom: 8px; }
-.ov-current .ov-mini-track { flex: 1; }
+.ov-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.ov-stages .ck-badge { font-size: 12px; padding: 3px 8px; }
+.ov-estimate { margin: 10px 0 6px; padding: 8px 10px; background: var(--ck-bg); border-radius: 6px; line-height: 1.5; }
+.ov-estimate .ck-caption, .ov-final-count { color: var(--ck-muted); }
+.ov-final-count { margin-bottom: 6px; }
 .ov-summary > div + div { padding-top: 10px; border-top: 1px solid var(--ck-border-muted); }
 .ov-summary h2 { margin: 0; font-size: 14px; }
 .ov-summary-row, .ov-summary-item { display: grid; align-items: center; gap: 8px; padding: 4px 0; }

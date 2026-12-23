@@ -106,7 +106,7 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
 - **Project Overview (`scope: "overview"`):** Displays a top-level Mission
   Control view for the verified Project owner (`session.db` `project_config`
   allowlist + structured `project_queue`, including planned and deferred work),
-  with a release summary showing completed queue items, status, current owners and blockers.
+  with current task stages, a [coordinator estimate](references/reporting.md#release-estimates), owners and blockers.
   `target_build` takes precedence; a null target leaves a row unassigned. Legacy queues still use text matches.
   Deferred items stay outside progress totals. Hide completed hides finished builds, while **View deferred**
   opens the queue filtered to those tasks and their reasons. Deferred-only builds remain visible.

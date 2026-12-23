@@ -31,6 +31,7 @@ const ALLOWED_SCALAR_KEYS = Object.freeze({
 });
 
 const ALLOWED_JSON_KEYS = new Set([
+  "active_release_eta",
   "repos_json",
   "pr_reviewers_json",
   "model_routing_json",
@@ -43,6 +44,9 @@ const KNOWN_QUEUE_STATUSES = new Set([
   "deferred",
   "queued",
   "in_progress",
+  "verifying",
+  "integrated",
+  "delivered",
   "ready_to_merge",
   "blocked",
   "done",
@@ -156,6 +160,25 @@ function parseIssueTrackingRepos(raw) {
   return out;
 }
 
+function parseReleaseEta(raw) {
+  const value = parseJsonSafe(raw);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const eta = {};
+  for (const [key, limit] of Object.entries({ scope: MAX_SCALAR_LEN, audience: 80, uncertainty: 80, dependency: 160 })) {
+    const field = value[key];
+    if (typeof field !== "string" || cleanScalar(field, limit) !== field) return null;
+    eta[key] = field;
+  }
+  for (const key of ["earliest", "latest", "as_of", "expires_at"]) {
+    const field = value[key];
+    if (typeof field !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(field)) return null;
+    const ms = Date.parse(field);
+    if (!Number.isFinite(ms) || new Date(ms).toISOString() !== field.replace(/(\d\d:\d\d:\d\d)Z$/, "$1.000Z")) return null;
+    eta[key] = ms;
+  }
+  return eta.as_of <= eta.earliest && eta.earliest < eta.latest && eta.as_of < eta.expires_at ? eta : null;
+}
+
 function parseIssueRef(raw) {
   const text = cleanScalar(raw, 160);
   if (!text) return { issueRef: null, issueUrl: null, issueDeepLink: null };
@@ -258,6 +281,7 @@ export function readProjectConfigFromDb(db) {
   };
 
   let configuredRepos = [];
+  let releaseEta = null;
   let omittedKeyCount = 0;
 
   for (const [key, rawValue] of pairs) {
@@ -275,7 +299,9 @@ export function readProjectConfigFromDb(db) {
       }
       settings[targetKey] = value;
     } else if (ALLOWED_JSON_KEYS.has(key)) {
-      if (key === "repos_json") {
+      if (key === "active_release_eta") {
+        releaseEta = parseReleaseEta(rawValue);
+      } else if (key === "repos_json") {
         const repos = parseConfiguredRepos(rawValue);
         configuredRepos = repos.internal;
         settings.repos = repos.publicView;
@@ -296,6 +322,7 @@ export function readProjectConfigFromDb(db) {
   return {
     hasTable: true,
     settings,
+    releaseEta,
     configuredRepos,
     omittedKeyCount,
     updatedAt,

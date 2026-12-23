@@ -189,3 +189,30 @@ not an independent GitHub polling loop.
 
 If a target was manually removed or cleared, a CI update must not re-enroll it.
 Continue text reporting until new work or an explicit request owns it again.
+
+## Release estimates
+
+The board reads `project_config.active_release_eta` as JSON text from the coordinator. Example:
+
+```json
+{
+  "scope": "Build 18 (example-org/core-app)",
+  "audience": "Testing stores",
+  "earliest": "2026-12-23T10:00:00Z",
+  "latest": "2026-12-23T12:00:00Z",
+  "as_of": "2026-12-23T08:00:00Z",
+  "expires_at": "2026-12-23T09:00:00Z",
+  "uncertainty": "Medium",
+  "dependency": "Signing access and store review"
+}
+```
+
+All fields are required. Copy `active_release_scope` exactly and identify one current release.
+Use non-sensitive plain text (audience and uncertainty up to 80 characters each, dependency up to 160).
+Use UTC timestamps with seconds and optional milliseconds. Require `as_of <= earliest < latest` and
+`as_of <= now < min(expires_at, latest)`. Missing, stale, ambiguous or invalid estimates show unavailable.
+Only supply an estimate based on actual release evidence. Never project a date from task counts.
+
+Task stages come from `project_queue.status`. `verifying`, `integrated` and `delivered` require explicit
+reports. `done` and `delivered` count toward task completion. Neither a local commit nor worker activity
+proves integration, verification or tester availability. An ETA is a forecast, not confirmation.
