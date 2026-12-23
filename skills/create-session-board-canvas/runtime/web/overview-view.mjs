@@ -312,7 +312,7 @@ function ReleaseCount({ progress, remaining = false }) {
   </span>`;
 }
 
-function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount }) {
+function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferredCount, showDeferred }) {
   const tracks = releaseTracks.filter((t) => t.status !== "cancelled");
   if (!tracks.length && !completedCount) return null;
   const current = tracks.find((t) => t.current);
@@ -333,9 +333,14 @@ function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount }) {
     <div>
       <div class="ov-summary-head">
         <h2>Release progress</h2>
-        ${completedCount > 0 && html`<button class="ck-btn ck-btn-sm" type="button" onClick=${toggle}>
-          ${hidden ? "Show" : "Hide"} completed (${completedCount})
-        </button>`}
+        ${completedCount > 0 && html`<div class="ov-section-actions">
+          ${hidden && deferredCount > 0 && html`<button class="ck-btn ck-btn-sm" type="button" onClick=${showDeferred}>
+            View deferred (${deferredCount})
+          </button>`}
+          <button class="ck-btn ck-btn-sm" type="button" onClick=${toggle}>
+            ${hidden ? "Show" : "Hide"} completed (${completedCount})
+          </button>
+        </div>`}
       </div>
       <div class="ov-summary-list">
         ${!tracks.length && html`<p class="ck-caption">All completed builds are hidden.</p>`}
@@ -465,8 +470,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
   </section>`;
 }
 
-function QueueWorkstreamCard({ queue, onInspectSession }) {
-  const [filter, setFilter] = useState("all");
+function QueueWorkstreamCard({ queue, onInspectSession, filter, setFilter }) {
   const allItems = list(queue?.items);
   const nonCancelled = allItems.filter((item) => item.status !== "cancelled");
   const cancelled = allItems.filter((item) => item.status === "cancelled");
@@ -518,7 +522,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
     <div class="ov-section-head">
       <div class="ov-section-title">
         <${Icon} name="layout-list" size=${16} />
-        <h2 id="ov-queue-heading">Active workstream & queue</h2>
+        <h2 id="ov-queue-heading" tabindex="-1">Active workstream & queue</h2>
         <span class="ov-count">${nonCancelled.length}</span>
         ${queue?.truncated && html`<${Badge} tone="attention">Truncated</${Badge}>`}
       </div>
@@ -599,6 +603,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
                 </td>
                 <td class="ov-item-cell">
                   <div class="ov-item-title">${item.title}</div>
+                  ${item.status === "deferred" && item.blocker && html`<div class="ck-caption">${item.blocker}</div>`}
                   <div class="ov-item-sub">
                     ${item.targetRepo && html`<span class="ov-repo-tag"><${Icon} name="folder-git-2" size=${12} /> ${item.targetRepo}</span>`}
                     ${item.localCommit && html`<span class="ov-repo-tag"><${Icon} name="git-commit-horizontal" size=${12} /> <code>${item.localCommit.slice(0, 8)}</code></span>`}
@@ -1101,6 +1106,16 @@ export function OverviewWorkspace({
   const model = fleet || {};
   const overview = model.overview || null;
   const [hideCompleted, setHideCompleted] = useState(false);
+  const [queueFilter, setQueueFilter] = useState("all");
+
+  function showDeferred() {
+    setQueueFilter("deferred");
+    requestAnimationFrame(() => {
+      const heading = document.getElementById("ov-queue-heading");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    });
+  }
 
   async function inspectSession(sessionId) {
     await invoke("select_session", { targetSessionId: sessionId });
@@ -1127,6 +1142,7 @@ export function OverviewWorkspace({
     `}
 
     <${ReleaseSummary} releaseTracks=${visibleTracks} hidden=${hideCompleted}
+      deferredCount=${signals.workstream?.deferred} showDeferred=${showDeferred}
       toggle=${() => setHideCompleted(!hideCompleted)} completedCount=${tracks.filter((t) => t.completed).length} />
     <section class="ov-kpi-grid" aria-label="Project overview telemetry">
       <${WorkstreamDonutCard} workstream=${signals.workstream} />
@@ -1160,7 +1176,8 @@ export function OverviewWorkspace({
     <div class="ov-main-grid">
       <div class="ov-left-col">
         <${ActiveReleasesCard} releaseTracks=${visibleTracks} onInspectSession=${inspectSession} />
-        <${QueueWorkstreamCard} queue=${overview.queue} onInspectSession=${inspectSession} />
+        <${QueueWorkstreamCard} queue=${overview.queue} onInspectSession=${inspectSession}
+          filter=${queueFilter} setFilter=${setQueueFilter} />
         <${ReposBuildsCard}
           repos=${overview.repos}
           fetchingRepo=${fetchingBuilds ? fetchingRepo : null}

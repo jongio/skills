@@ -717,10 +717,14 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
         assert.doesNotMatch(items.join(" "), /Q-06/);
         assert.ok((await summary.locator(".ov-current").boundingBox()).y < (await summary.locator(".ov-summary-row").first().boundingBox()).y);
         assert.match(await page.locator(".ov-release-track").first().innerText(), /Verify the installer.*Waiting for signing access/s);
-        await summary.getByRole("button", { name: "Hide completed (1)" }).click();
-        await checkOrder([18, 19, 20, 17]);
-        assert.match(await page.locator(".ov-release-track").last().innerText(), /Refresh translations.*Awaiting final copy.*Deferred/s);
-        await summary.getByRole("button", { name: "Show completed (1)" }).click();
+        await summary.getByRole("button", { name: "Hide completed (2)" }).click();
+        await checkOrder([18, 19, 20]);
+        await summary.getByRole("button", { name: "View deferred (1)" }).click();
+        await page.waitForSelector("#ov-queue-heading:focus");
+        assert.deepEqual(await page.locator(".ov-table .ov-item-title").allTextContents(), ["Refresh translations"]);
+        assert.match(await page.locator(".ov-table tbody").innerText(), /Awaiting final copy.*Deferred/s);
+        await checkOrder([18, 19, 20]);
+        await summary.getByRole("button", { name: "Show completed (2)" }).click();
         await checkOrder([18, 19, 20, 17, 16]);
         const filters = page.getByRole("group", { name: "Filter queue items" });
         for (const [label, title] of [["Planned", "Update release notes"], ["Deferred", "Refresh translations"]]) {

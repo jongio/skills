@@ -366,7 +366,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
         label: track.label,
         sortNum: track.sortNum,
         status,
-        completed: !deferred && (status === "shipped" || status === "queue_done") &&
+        completed: (!deferred || allDoneQueue) && (status === "shipped" || status === "queue_done") &&
           !trackReleases.some((r) => r.isDraft || r.isPrerelease) &&
           !childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN")),
         sources: [...track.sources],
