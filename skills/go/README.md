@@ -8,7 +8,7 @@ Plan, test, and implement the current context, then hand verified changes to pr 
 npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
 ```
 
-Invoke `/go <context>` with an issue, conversation, code, or error.
+Invoke `/go <context>` with an issue, conversation, code, or error. New and changed visuals appear inline in the session where supported.
 `go` drives the request end to end. It treats a plan, recommendation, or
 review verdict as a step to act on and asks only before irreversible, costly,
 messaging, or publishing actions, or when the request is truly ambiguous.

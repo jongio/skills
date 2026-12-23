@@ -40,6 +40,12 @@ test("contract: clean sweep backoff requires consent and preserves fixed choices
 
 for (const [name, text] of [["go", read("skills/go/SKILL.md")], ["dev", read("agents/dev.agent.md")],
   ["standards", standards]]) {
+  test(`contract: ${name} shows each visual in the session and reports gaps`, () => {
+    assert.match(text, /Verify rendered UI per platform/);
+    assert.match(text, /every created or changed visual \(icons, graphics, screenshots, UI\) inline in this session only/);
+    assert.match(text, /`publish_chat_update` images or before\/after comparisons, else native previews\. Report gaps/);
+  });
+
   test(`contract: ${name} continues authorized work after progress`, () => {
     assert.match(text, /progress update.*next safe action.*same turn/i);
     assert.match(text, /read-only.*approval.*external/i);

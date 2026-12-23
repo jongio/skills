@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.5.3"
+  version: "1.5.4"
 ---
 
 # Go
@@ -87,14 +87,14 @@ recommends and continue; ask only for the decisions listed in Bias to action.
    `test-doctor fix` on the affected scope, add focused regression tests, and run only relevant tests before final
    verification. A local check cannot prove cross-host behavior; report missing host evidence. Queue pre-existing
    infrastructure hardening as optional follow-ups instead of blocking a targeted fix.
-3. **Implement and verify.** Keep code and tests as simple as possible while meeting all requirements. Make the
-   smallest complete change with canonical ownership: extend existing structures and helpers before adding side
-   tables, name allowlists, or hand-rolled safety checks. Do not change shared behavior that existing callers rely on
-   unless the request needs it. Keep equivalent entry points consistent, including approvals, cancellation, retries,
-   and recovery. Justify intended differences between entry points and disclose capability gaps. When adding an enum
-   variant, flag, or rendered section, sweep all consumers, doc comments, and prompt text. Keep new abstractions and
-   exports only when a production caller or required API contract needs them. Use parallel subagents only for
-   independent subtasks on disjoint files. Before staging, committing, or rebasing, run
+3. **Implement and verify.** Verify rendered UI per platform. Show every created or changed visual (icons, graphics,
+   screenshots, UI) inline in this session only: `publish_chat_update` images or before/after comparisons, else native
+   previews. Report gaps. Keep code and tests as simple as possible while meeting all requirements. Reuse existing
+   owners and helpers. Preserve unrelated behavior. Keep equivalent entry points consistent, including approvals,
+   cancellation, retries, and recovery. Justify intended differences between entry points and disclose capability gaps.
+   For new enum variants, flags or rendered sections, sweep all consumers, doc comments, and prompt text. Keep new
+   abstractions and exports only for production callers or required APIs. Parallelize only independent subtasks on
+   disjoint files. Before staging, committing, or rebasing, run
    `git diff --ignore-cr-at-eol --stat` and restore any untouched CRLF-only files (`git checkout -- <file>`).
 4. **Review.** Get one independent read-only review (local `code-review`, or a bounded `code-review`/`rubber-duck`
    sub-agent that does not edit or run commands). Ask it to check scope, regressions, call contracts, lifecycle
