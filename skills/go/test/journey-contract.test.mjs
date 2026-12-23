@@ -26,7 +26,8 @@ test("worker reports trigger a decision in the receiving session without duplica
   const setup = await readSkill("project-setup");
   const rules = (await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8"))
     .replace(/\s+/g, " ");
-  assert.match(queue, /worker stop and every natural wake.*blocked, waiting and done-but-unarchived/);
+  assert.match(queue, /worker stop, release or natural wake.*references\/decisions\.md/);
+  assert.match(rules, /blocked, waiting and done-but-unarchived rows against live evidence/);
   for (const text of [setup, rules]) {
     assert.match(text, /`blocked` with owner, exact .*issue .*`ask_user`.*this turn/i);
     assert.match(text, /coordinator.*owns.*unless a matching live prompt/i);

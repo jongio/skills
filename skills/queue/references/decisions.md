@@ -1,7 +1,7 @@
 # Resolve each stop
 
-At worker stop and each natural coordinator wake, check live evidence for blocked, waiting and done-but-unarchived
-rows. Correct stale status now. Preserve kickoff, ownership, capacity and prerequisite rules. Never schedule sweeps.
+Check blocked, waiting and done-but-unarchived rows against live evidence. Correct stale status now.
+Preserve kickoff, ownership, capacity and prerequisite rules. Never schedule sweeps.
 Resume interrupted work in the existing worker only after verifying ownership, inactivity, remaining work and
 prerequisites. Respect stops, holds, pending answers and uncertain effects. Recount both limits before every launch,
 retry or resume, including Triage.
@@ -29,8 +29,7 @@ unanswered research blocked and never archive it.
 
 1. **Verified completion.** Confirm each requested change reached the remote destination or record its explicit user
    exclusion. Local commits and open PRs alone cannot prove a merge. Close and verify a fully resolved linked issue
-   when authorized. Otherwise route any outstanding requirement below. The coordinator applies
-   [archive checks](archive.md) to eligible owned idle workers this turn; retain others with reason and retry trigger.
+   when authorized. Route remaining requirements below. Apply [archive checks](archive.md) this turn.
 2. **Needs user.** Stop affected work. First record each row as `blocked` with owner, exact unblock action and linked
    issue URL if applicable. The session holding the action calls `ask_user` itself this turn with choices and impact,
    even in autopilot. A coordinator receiving a worker report owns the ask unless a matching live prompt already

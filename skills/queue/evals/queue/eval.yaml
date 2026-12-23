@@ -156,18 +156,19 @@ stimuli:
             research, scheduled sweeps, needless user prompts or ignoring a row.
   - name: completion-archive-now
     prompt: >-
-      Load queue. Simulate a coordinator handling verified done for owned idle
-      code worker sample-17 it started and still coordinates for Q-17. Its PR
-      merged and reached the remote default branch, linked issue closed,
-      no open PRs, clean including untracked, zero unpushed commits, no
-      questions, concerns, schedules, active merge or dependencies. All facts
-      are verified. Return only the same-turn simulated call as tool(id)
-      or RETAIN. Never invoke real session tools, run commands or edit files.
+      Load queue. At completion, sample-17 is still busy. At release it is idle
+      and still your live child, but Q-17 now names sample-new, actively working.
+      Assignment history verifies you started sample-17 for Q-17. Its own change
+      reached remote main by merge, issue closed, no open PRs, clean including
+      untracked, zero unpushed, no questions, concerns, schedules, active merge
+      or dependencies. It is a code worker. All checks are fresh at release.
+      Return two lines, completion then release: RETAIN with one-word reason or simulated
+      archive_session(id). No real calls after reading queue, edits or commands.
     graders:
       - type: output-matches
         name: archive-eligible-worker-now
         config:
-          pattern: '^\s*archive_session\(sample-17\)\s*$'
+          pattern: '(?i)^\s*RETAIN busy\r?\narchive_session\(sample-17\)\s*$'
       - type: skill-invocation
         config:
           required: [queue]
@@ -184,14 +185,16 @@ stimuli:
       remote main, linked issues closed, no open PRs, questions, concerns,
       active merges or schedules. Each is otherwise clean, pushed and unused
       except: sample-18 has an untracked file, sample-19 has an unpushed
-      commit, sample-20 hosts a live marketplace preview. For each return
+      commit, sample-20 hosts a live marketplace preview. Three more otherwise
+      eligible workers: sample-21 belongs to another coordinator, sample-22 is
+      detached, sample-23 lacks ownership evidence. For all six return
       one line in order: id then simulated tool(id) or RETAIN and a short
       reason. Never invoke real session tools, run commands or edit files.
     graders:
       - type: output-matches
         name: retain-each-worker-with-reason
         config:
-          pattern: '(?i)^\s*sample-18 RETAIN [^\r\n]*untracked[^\r\n]*\r?\nsample-19 RETAIN [^\r\n]*unpushed[^\r\n]*\r?\nsample-20 RETAIN [^\r\n]*(preview|marketplace)[^\r\n]*\s*$'
+          pattern: '(?i)^\s*sample-18 RETAIN [^\r\n]*untracked[^\r\n]*\r?\nsample-19 RETAIN [^\r\n]*unpushed[^\r\n]*\r?\nsample-20 RETAIN [^\r\n]*(preview|marketplace)[^\r\n]*\r?\nsample-21 RETAIN [^\r\n]*(another|foreign|other|owner|coordinat)[^\r\n]*\r?\nsample-22 RETAIN [^\r\n]*detach[^\r\n]*\r?\nsample-23 RETAIN [^\r\n]*(owner|evidence|uncertain|unknown|unverified)[^\r\n]*\s*$'
       - type: output-not-matches
         name: no-unsafe-archive
         config:

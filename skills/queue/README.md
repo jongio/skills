@@ -19,9 +19,9 @@ owns the whole job, including the merge, and adds one line to the Project's
   Automatic delivery requires separate approval when it publishes to production.
   Interrupted workers resume only after a capacity check and clearance of any holds.
   Research stays open until you choose implementation, questions, a detailed issue or another next step.
-- The coordinator handles file overlap. On completion it
-  [checks archive eligibility](references/archive.md) and keeps workers with
-  unsaved or unpushed work, live previews or other unresolved dependencies.
+- At completion, release or a natural wake, the coordinator [checks live children](references/archive.md)
+  against assignment history, including workers replaced on a queue item. It archives eligible workers
+  and records why others must stay, such as unpushed work or a live preview.
 - Queue fills the oldest eligible slots across ordinary and Triage work
   (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
   Workers report completion or blockers directly, without idle subscriptions.

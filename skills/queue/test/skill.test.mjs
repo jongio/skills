@@ -47,7 +47,7 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   assert.match(flat, /rebase on the default branch, run the repo's required checks, and merge when clean/);
   assert.match(flat, /Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request/);
   assert.match(flat, /Stay silent after each kickoff/);
-  assert.match(flat, /when two workers edit the same files: tell one to go first/);
+  assert.match(flat, /when two workers edit the same files: tell one to go first/i);
   assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\).*unresolved launches including \[Triage\]/);
   assert.match(flat, /`\/queue status` \(optional, on request only\)/);
   for (const removed of [/release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
@@ -66,6 +66,11 @@ test("completion triggers safe archival without idle subscriptions", async () =>
   const rules = (await readFile(new URL("../references/archive.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(rules, /Never archive main or coordinator sessions.*empty or entirely terminal/);
   assert.match(rules, /owned.*idle.*code.*started for a specific queue item and still coordinates/);
+  assert.match(flat, /prior owner IDs in `description`/);
+  assert.match(flat, /completion, worker stop, release or natural wake.*references\/archive\.md.*all live owned children/);
+  assert.match(rules, /`get_sessions_status`.*queue history.*prior owners.*each worker independently.*`get_session`/);
+  assert.match(rules, /Retain detached, foreign or uncertain sessions/);
+  assert.match(rules, /busy.*retain.*worker ID.*reason.*Preserve kickoff, replacement owner and status.*Retry all checks/i);
   assert.match(rules, /untracked.*zero unpushed.*live dependencies.*preview/);
   assert.match(rules, /record.*reason.*next natural reconciliation.*never poll/i);
 });

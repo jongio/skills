@@ -9,7 +9,7 @@ description: >-
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.2.1"
+  version: "2.2.2"
 ---
 
 # Queue
@@ -46,8 +46,8 @@ For new work do these steps and nothing else:
    Without a worker model, persist the resolved concrete coordinator model as worker default. Pin the coordinator.
    Replace only on verified unavailability or user request; disclose unsupported routing. Without `create_session`,
    use a `git worktree` from the default branch and run `go` there for implementation.
-5. **Record one line** (update in place): `id` (`Q-01`, ...), `title`, `target_repo`, `owner_session_id`, `status`
-   (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), `heavy`, and `release_id` when it ships in a release.
+5. **Record one line** per item. Keep prior owner IDs in `description`. Save `id`, `title`, `target_repo`,
+   `owner_session_id`, `status`, `heavy`, and `release_id` when it ships in a release.
 6. **Reply in one sentence** per item: ID, title, and worker session or waiting reason.
 
 ## Workers
@@ -66,9 +66,9 @@ For new work do these steps and nothing else:
   Replace stale workflow rules, preserving user constraints and permissions. Retire only authorized legacy
   `manager_sweep` after verifying owner, ID and prompt. Leave ambiguous schedules untouched.
 - Stay silent after each kickoff and on idle/archive/status notices. Idle never proves completion.
-- Apply [decision rules](references/decisions.md) at worker stop and every natural wake for blocked, waiting and
-  done-but-unarchived rows. For verified `done` or `cancelled`, use `archive_session` per [rules](references/archive.md)
-  same turn. When blocked, act; when two workers edit the same files: tell one to go first, then rebase after it merges.
+- On completion, worker stop, release or natural wake, run [decisions](references/decisions.md) and
+  [cleanup](references/archive.md) for all live owned children. For verified `done` or `cancelled`, use
+  `archive_session` same turn. When two workers edit the same files: tell one to go first, then rebase after merge.
 - Enqueue `QUEUE-ADD:` and return its ID. Only for explicitly blocking requests from verified owned workers:
   save prerequisite IDs in `description`. After verified pause (no work or jobs running), mark `queued`, retain owner.
   Once every prerequisite succeeds, recheck both limits, reserve `in_progress` with owner, then resume; never respawn.
