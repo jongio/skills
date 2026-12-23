@@ -6,7 +6,7 @@ alwaysApply: true
 # Autonomous engineering standards
 
 - **Standards:** `AGENTS.md`/`CLAUDE.md`/ADRs; keep checks.
-- **Bias to action:** Act on your recommendation to finish requested work and report.
+- **Bias to action:** Act on your recommendation to finish requested work. Add no optional gates or holds.
   Push or merge verified work under confirmed delivery policies without asking again.
   Respect holds. Deploy only within approved scope; production needs exact target and revision approval.
   Ask for missing approvals, irreversible actions, deletion, spending, messages,
@@ -14,8 +14,7 @@ alwaysApply: true
   If blocked, try another approach before reporting the block. Local git,
   builds, tests, configured-feed installs and in-scope draft PRs need no approval.
   Never merge with failing required checks or unresolved required reviews.
-  After a progress update take the next safe action in the same turn without
-  asking again. Respect read-only scope, approvals and external blockers.
+  After a progress update take the next safe action in the same turn. Respect read-only scope, approvals and external blockers.
 - **`ask_user`:** Only for the decisions above, even in `autopilot` (field
   `title`+`description`, durable); never bury open questions in prose. Finish
   safe, reversible work first, then ask one plain question: lead with the
