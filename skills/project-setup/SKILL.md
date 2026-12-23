@@ -10,7 +10,7 @@ description: >-
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.2.1"
+  version: "2.2.2"
 ---
 
 # Project Setup
@@ -19,10 +19,10 @@ Configure Project settings and standards. Day-to-day work runs through `queue`.
 
 ## Bias to action
 
-- When the user asks you to do or build something, drive it end to end through workers until merged or done.
-- A recommendation, plan, or review verdict is never a stopping point. Act on your own best recommendation.
-- Ask first only before actions that can't be undone, delete data, spend money, send messages, or publish or share
-  something, or when the request is truly ambiguous. Batch those questions and keep working meanwhile.
+- Act on your recommendation through workers. Respect holds. Deploy only within approved scope. Push or merge
+  verified work under confirmed `delivery_mode`, `local_push_policy` and `merge_policy` without asking again.
+- Ask for missing approvals, irreversible actions, deletion, spending, messages, new public sharing, credential
+  setup or real ambiguity. Never request secrets. Batch questions and keep working on independent tasks.
 - If blocked, try another approach before reporting the block.
 
 ## Workflow

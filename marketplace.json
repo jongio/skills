@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "3.2.0"
+      "version": "3.2.2"
     },
     {
       "name": "statuslines",
@@ -96,7 +96,7 @@
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.5.2"
+      "version": "1.5.3"
     },
     {
       "name": "retro",
@@ -192,7 +192,7 @@
       "name": "project-setup",
       "source": "./skills/project-setup",
       "description": "Configure coordinated Project settings, delivery mode (pr vs. local-main), optional scheduled sweeps, concurrency cap, and discovered repo standards in an interactive, idempotent interview.",
-      "version": "2.2.1"
+      "version": "2.2.2"
     },
     {
       "name": "queue",

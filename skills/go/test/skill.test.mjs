@@ -28,10 +28,10 @@ test("portable metadata and section structure stay valid and concise", () => {
 
 test("bias to action drives work to completion and limits questions to real decisions", () => {
   const bias = section("## Bias to action", "## Worktree");
-  assert.match(bias, /do it end to end/);
-  assert.match(bias, /A recommendation, plan, or review verdict is never a stopping point/);
-  assert.match(bias, /Ask first only before actions that can't be undone, delete data, spend money, send messages, or publish or share something, or when the request is truly ambiguous/);
-  assert.match(bias, /Batch those questions and keep working meanwhile/);
+  assert.match(bias, /Act on your recommendation to finish requested work/);
+  assert.match(bias, /Respect holds\. Deploy only within approved scope\. Push or merge verified work under confirmed delivery policies without asking again/);
+  assert.match(bias, /Ask for missing approvals, irreversible actions, deletion, spending, messages, new public sharing, credential setup or real ambiguity/);
+  assert.match(bias, /Batch questions and keep working on independent tasks/);
   assert.match(bias, /try another approach before reporting the block/);
   assert.doesNotMatch(flat, /stop and report|stop for the user's decision|Wait for the choice|stop and say which step/);
   assert.match(flat, /Use `ask_user` only for the decisions in Bias to action/);

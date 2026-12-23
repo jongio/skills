@@ -56,9 +56,9 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.ok(source.length <= 3500, `charter is ${source.length} chars; keep it lightweight (<= 3500)`);
   assert.match(source, /Check available skills first/i);
   assert.doesNotMatch(source, /mandatory before code edits|stop if a required skill or check fails/i);
-  assert.match(source, /do it end to end/);
-  assert.match(source, /never a stopping point/);
-  assert.match(source, /Ask first only before actions that can't be undone/);
+  assert.match(source, /Act on your recommendation to finish requested work/);
+  assert.match(source, /Push or merge verified work under confirmed delivery policies without asking again/);
+  assert.match(source, /Ask for missing approvals, irreversible actions, deletion, spending/);
   assert.match(source, /try another approach before reporting the block/);
   assert.match(source, /Do not over-trigger/i);
   assert.match(source, /routine single-repo fixes up\s+to 200 lines directly, then test and commit them on a non-default task\s+branch/);
@@ -68,7 +68,7 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.match(source, /Ask one plain question/);
   assert.match(source, /what waits without approval/);
   assert.match(source, /A wording complaint is not approval/);
-  assert.match(source, /Ask\s+before merging, pushing to a default branch, or destructive actions/);
+  assert.doesNotMatch(source, /Ask\s+before merging, pushing to a default branch/);
   assert.match(source, /Keep diffs simple and proportional/i);
   assert.match(source, /Not visually verified on <platform>/);
   assert.match(source, /hypothetical-case scaffolding/);

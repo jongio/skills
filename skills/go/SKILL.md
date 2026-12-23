@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.5.2"
+  version: "1.5.3"
 ---
 
 # Go
@@ -12,10 +12,10 @@ Plan, implement, verify, then hand the work to `pr`. Preserve the user's goal, s
 
 ## Bias to action
 
-- When the user asks you to do or build something, do it end to end.
-- A recommendation, plan, or review verdict is never a stopping point. Act on your own best recommendation.
-- Ask first only before actions that can't be undone, delete data, spend money, send messages, or publish or share
-  something, or when the request is truly ambiguous. Batch those questions and keep working meanwhile.
+- Act on your recommendation to finish requested work and report. Respect holds. Deploy only within approved scope.
+  Push or merge verified work under confirmed delivery policies without asking again.
+- Ask for missing approvals, irreversible actions, deletion, spending, messages, new public sharing, credential
+  setup or real ambiguity. Never request secrets. Batch questions and keep working on independent tasks.
 - On missing required approval, even in an audit of shipped work, stop the affected action and call `ask_user` now.
   Ask what to do next (deploy or defer; if live, keep or roll back), never retroactive consent. Keep unresolved work
   open. An issue note or closing summary cannot replace the prompt.

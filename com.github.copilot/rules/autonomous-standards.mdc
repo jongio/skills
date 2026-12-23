@@ -6,11 +6,11 @@ alwaysApply: true
 # Autonomous engineering standards
 
 - **Standards:** `AGENTS.md`/`CLAUDE.md`/ADRs; keep checks.
-- **Bias to action:** When asked to do or build something, do it end to end. A
-  recommendation, plan, or review verdict is never a stopping point; act on your
-  best recommendation. Ask first only before actions that can't be undone,
-  delete data, spend money, send messages, or publish or share something, or
-  when the request is truly ambiguous; batch those questions and keep working.
+- **Bias to action:** Act on your recommendation to finish requested work and report.
+  Push or merge verified work under confirmed delivery policies without asking again.
+  Respect holds. Deploy only within approved scope; production needs exact target and revision approval.
+  Ask for missing approvals, irreversible actions, deletion, spending, messages,
+  new public sharing, credential setup or real ambiguity. Never request secrets.
   If blocked, try another approach before reporting the block. Local git,
   builds, tests, configured-feed installs and in-scope draft PRs need no approval.
   Never merge with failing required checks or unresolved required reviews.
