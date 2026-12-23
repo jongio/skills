@@ -31,7 +31,7 @@ function makeTempDir(t, prefix = "session-board-browser-") {
   return dir;
 }
 
-function seedProjectDb(dbPath) {
+function seedProjectDb(dbPath, includeBuilds) {
   const db = new DatabaseSync(dbPath);
   try {
     db.exec("PRAGMA journal_mode = WAL;");
@@ -48,6 +48,8 @@ function seedProjectDb(dbPath) {
         kind TEXT DEFAULT 'feature',
         priority TEXT DEFAULT 'P1',
         target_repo TEXT DEFAULT '',
+        target_build TEXT,
+        blocker TEXT,
         predicted_surfaces TEXT DEFAULT '[]',
         ratchet INTEGER DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'queued',
@@ -65,6 +67,7 @@ function seedProjectDb(dbPath) {
       ["merge_policy", "ask"],
       ["local_push_policy", "ask"],
       ["release_freeze", "auto"],
+      ["active_release_scope", "Build 14 (example-org/core-app)"],
       ["issue_tracking", "auto"],
       ["pr_copilot_review", "auto"],
       ["worker_mode", "autopilot"],
@@ -95,6 +98,11 @@ function seedProjectDb(dbPath) {
     for (const row of queueRows) {
       insQ.run(...row);
     }
+    if (includeBuilds) db.exec(`
+      INSERT INTO project_queue (id, title, target_repo, target_build, status, blocker, updated_at) VALUES
+        ('Q-05', 'Verify the installer', 'example-org/core-app', '14', 'blocked', 'Waiting for signing access', datetime('now')),
+        ('Q-06', 'Update release notes', 'example-org/core-app', '15', 'queued', NULL, datetime('now'));
+    `);
   } finally {
     db.close();
   }
@@ -131,7 +139,7 @@ async function launchBrowser() {
   }
 }
 
-async function startFixtureCanvas(t, saved = [], reports = []) {
+async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds = false } = {}) {
   const home = makeTempDir(t);
   const coordDir = join(home, "session-state", "coord-root");
   const workerRelDir = join(home, "session-state", "worker-release");
@@ -142,7 +150,7 @@ async function startFixtureCanvas(t, saved = [], reports = []) {
   writeFileSync(join(coordDir, "workspace.yaml"), "id: coord-root\nrepository: example-org/core-app\nname: Sample Platform Project\n");
   writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 14 Release Prep\n");
   writeFileSync(join(workerUiDir, "workspace.yaml"), "id: worker-ui\nrepository: example-org/web-ui\nname: Browser Layout Ratchet\n");
-  seedProjectDb(join(coordDir, "session.db"));
+  seedProjectDb(join(coordDir, "session.db"), includeBuilds);
   const savedDir = join(home, "session-state", "other-root", "extensions", "waiting-on-you");
   mkdirSync(savedDir, { recursive: true });
   writeFileSync(join(savedDir, "inbox.json"), JSON.stringify({ items: saved }));
@@ -623,7 +631,7 @@ async function auditLayout(page, label) {
 }
 
 test("Session Board Canvas renders all scopes cleanly across desktop and narrow viewports without overlap, clipping, overflow, or runtime errors", async (t) => {
-  const { panel } = await startFixtureCanvas(t);
+  const { panel } = await startFixtureCanvas(t, [], [], { includeBuilds: true });
   const browser = await launchBrowser();
   t.after(() => browser.close());
 
@@ -678,6 +686,16 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
       if (scope === "overview") {
+        const summary = page.getByRole("region", { name: "Release progress" });
+        const rows = await summary.locator(".ov-summary-row").allTextContents();
+        assert.equal(rows.length, 2);
+        assert.match(rows[0], /Build 14.*1\/3 done.*Blocked/s);
+        assert.match(rows[1], /Build 15.*0\/1 done/s);
+        const items = await summary.locator(".ov-summary-item").allTextContents();
+        assert.equal(items.length, 3);
+        assert.match(items[0], /Q-05.*Waiting for signing access.*Blocked/s);
+        assert.match(items[1], /Q-01.*Build 14 Release Prep.*Doing/s);
+        assert.doesNotMatch(items.join(" "), /Q-06/);
         const overviewStats = await page.evaluate(() => ({
           kpis: document.querySelectorAll(".ov-kpi-grid > *").length,
           releases: document.querySelectorAll(".ov-release-track").length,

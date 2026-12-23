@@ -748,7 +748,9 @@ export function buildProjectOverview({
     ...s,
     prs: (s.prs || []).map((pr) => (pr?.url && reconciledPrByUrl.has(pr.url) ? reconciledPrByUrl.get(pr.url) : pr)),
   }));
-  const releaseTracks = buildReleaseTracks({ queueItems, sessions: sessionsWithReconciledPrs, repos, ownerQueueVerified });
+  const releaseTracks = buildReleaseTracks({
+    queueItems, sessions: sessionsWithReconciledPrs, repos, ownerQueueVerified, activeReleaseScope: settings?.activeReleaseScope,
+  });
 
   // 7. Velocity (30d daily buckets from real done timestamps & scoped fetched runs)
   const scopedRepoSlugs = new Set(repos.map((r) => r.repo).filter(Boolean));

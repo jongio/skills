@@ -58,7 +58,15 @@ export function extractReleaseIdentity(rawText, { allowBareSemver = false } = {}
   return null;
 }
 
-export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQueueVerified = true } = {}) {
+function targetIdentity(value) {
+  const label = String(value ?? "").trim();
+  if (!label) return null;
+  if (/^\d+$/.test(label)) return extractReleaseIdentity(`Build ${label}`);
+  return extractReleaseIdentity(label, { allowBareSemver: true }) ||
+    { key: `target:${label.toLowerCase()}`, label, sortNum: 0 };
+}
+
+export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [], ownerQueueVerified = true, activeReleaseScope } = {}) {
   const tracks = new Map();
   const queueById = new Map(queueItems.map((q) => [q.id, q]));
 
@@ -111,6 +119,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
   for (const item of queueItems) {
     const isReleaseKind = item.kind === "release";
     const ident =
+      targetIdentity(item.targetBuild) ||
       extractReleaseIdentity(item.title, { allowBareSemver: isReleaseKind }) ||
       extractReleaseIdentity(item.description, { allowBareSemver: false }) ||
       (isReleaseKind ? { key: `queue:${item.id}`, label: item.title, sortNum: 0 } : null);
@@ -161,7 +170,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       if (!dep) continue;
       if (!track.queueItems.has(dep.id)) {
         track.queueItems.set(dep.id, { ...dep, viaDependency: true });
-        trackByQueueItemId.set(dep.id, track);
+        if (!trackByQueueItemId.has(dep.id)) trackByQueueItemId.set(dep.id, track);
         if (dep.targetRepo) track.repos.add(dep.targetRepo);
       }
       for (const nextDep of dep.dependsOn || []) {
@@ -255,7 +264,9 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
   }
 
   // 4. Finalize status, progress, and sorting (never overstate "Shipped" or "Ready to ship" without complete verified evidence!)
-  return [...tracks.values()]
+  const scopeLabel = String(activeReleaseScope ?? "").trim();
+  const scope = targetIdentity(scopeLabel.replace(/\s*\([^()]+\)$/, ""));
+  const ranked = [...tracks.values()]
     .map((track) => {
       const allQ = [...track.queueItems.values()].sort(
         (a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9) || a.id.localeCompare(b.id),
@@ -361,8 +372,10 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
           title: q.title,
           priority: q.priority,
           status: q.status,
+          blocker: q.status === "blocked" ? q.blocker : null,
           targetRepo: q.targetRepo,
           ownerSessionId: q.ownerSessionId,
+          ownerTitle: q.ownerSession?.title || null,
           issueRef: q.issueRef,
           issueUrl: q.issueUrl,
           viaDependency: Boolean(q.viaDependency),
@@ -376,4 +389,10 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
       if (b.sortNum !== a.sortNum) return b.sortNum - a.sortNum;
       return a.label.localeCompare(b.label);
     });
+  const candidates = ranked.filter((t) => t.progress.unit === "queue_items" && t.status !== "shipped");
+  const matches = scope ? candidates.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
+  const current = matches.find((t) => t.repos.some((repo) => scopeLabel.includes(`(${repo})`))) ||
+    matches[0] || candidates.find((t) => t.progress.done < t.progress.total) || candidates[0];
+  if (current) current.current = true;
+  return ranked;
 }

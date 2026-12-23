@@ -282,6 +282,43 @@ function releaseTrackStatusBadge(status) {
   return { label: "Status unknown", tone: "muted" };
 }
 
+function ReleaseSummary({ releaseTracks }) {
+  const tracks = list(releaseTracks).filter((t) => t.status !== "cancelled")
+    .sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)));
+  if (!tracks.length) return null;
+  const current = tracks[0].current ? tracks[0] : null;
+  return html`<section class="ck-card ov-summary" aria-label="Release progress">
+    <div>
+      <h2>Release progress</h2>
+      ${tracks.map((track) => {
+        const status = releaseTrackStatusBadge(track.status);
+        const p = track.progress;
+        return html`<div class="ov-summary-row" key=${track.id}>
+          <strong>${track.label} <span class="ck-caption">${list(track.repos).join(", ")}</span></strong>
+          ${p?.unit === "queue_items" ? html`<span class="ov-summary-count">
+            ${p.percent != null && html`<span class="progress-track ov-mini-track"><span style=${{ width: `${p.percent}%` }}></span></span>`}
+            ${p.done}/${p.total} done${p.percent == null ? " (partial)" : ""}
+          </span>` : html`<span class="ck-caption">No queue items</span>`}
+          <${Badge} tone=${status.tone}>${status.label}</${Badge}>
+        </div>`;
+      })}
+    </div>
+    ${current && html`<div>
+      <h2>Current · ${current.label} <span class="ck-caption">${list(current.repos).join(", ")}</span></h2>
+      ${current.queueItems.filter((item) => item.status !== "cancelled").map((item) => {
+        const status = queueStatusBadge(item.status);
+        return html`<div class="ov-summary-item" key=${item.id}>
+          <code class="ov-qid">${item.id}</code>
+          <span>${item.title}${item.blocker && html`<span class="tone-danger"> · ${item.blocker}</span>`}
+            <span class="ck-caption"> · ${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"}</span>
+          </span>
+          <${Badge} tone=${status.tone}>${status.label}</${Badge}>
+        </div>`;
+      })}
+    </div>`}
+  </section>`;
+}
+
 function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
   const tracks = list(releaseTracks);
   if (tracks.length === 0) return null;
@@ -1044,6 +1081,7 @@ export function OverviewWorkspace({
       </div>
     `}
 
+    <${ReleaseSummary} releaseTracks=${overview.releaseTracks} />
     <section class="ov-kpi-grid" aria-label="Project overview telemetry">
       <${WorkstreamDonutCard} workstream=${signals.workstream} />
       <${WorkersCapacityCard} workers=${signals.workers} onInspectSession=${inspectSession} />

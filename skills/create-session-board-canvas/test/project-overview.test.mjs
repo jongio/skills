@@ -671,6 +671,29 @@ test("buildProjectOverview computes honest signals, release freeze, cadences, ve
   assert.equal(localOnlyTargets[0].localPath, "/sample/local-only");
 });
 
+test("overview uses explicit build assignments before text and shows only current blockers", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_queue (id TEXT, title TEXT, target_build, status TEXT, blocker TEXT, description TEXT);
+    INSERT INTO project_queue VALUES
+      ('a', 'Fix regression from Build 8', 12, 'blocked', '  Waiting for access  ', ''),
+      ('b', 'Update docs', 'Build 12', 'done', 'Resolved', ''),
+      ('c', 'Retired', 12, 'cancelled', NULL, ''),
+      ('d', 'Prepare package', ' ', 'in_progress', NULL, 'For Build 13'),
+      ('e', 'Build 9 cleanup', 'Spring', 'queued', NULL, '');
+  `);
+  const queue = readProjectQueueDetailsFromDb(db);
+  const { releaseTracks } = buildProjectOverview({
+    ownership: { dbStatus: "ok" }, projectQueue: queue, projectConfig: { settings: { activeReleaseScope: "Build 13" } },
+  });
+  assert.deepEqual(releaseTracks.map((t) => t.label), ["Build 12", "Build 13", "Spring"]);
+  assert.equal(releaseTracks.find((t) => t.current).label, "Build 13");
+  assert.equal(releaseTracks[0].progress.total, 2);
+  assert.equal(releaseTracks[0].progress.done, 1);
+  assert.deepEqual(releaseTracks[0].queueItems.map((q) => q.blocker), ["Waiting for access", null, null]);
+});
+
 test("releaseTracks maps active builds/releases across queue items, upstream deps, child sessions, and GitHub drafts without false positives", () => {
   assert.equal(extractReleaseIdentity("Ship Build 12 release candidate").key, "build:12");
   assert.equal(extractReleaseIdentity("build-12").label, "Build 12");

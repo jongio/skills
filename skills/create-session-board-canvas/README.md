@@ -106,7 +106,10 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
 - **Project Overview (`scope: "overview"`):** Displays a top-level Mission
   Control view for the verified Project owner (`session.db` `project_config`
   allowlist + structured `project_queue` across all 6 canonical statuses),
-  including a workstream donut and stacked stage pipeline, active workers and
+  with a release summary showing completed queue items, status, current owners and blockers.
+  Optional `target_build` takes precedence over title and description matches.
+  The current release follows `active_release_scope` or the first unfinished queue track in status order.
+  Detailed cards include a workstream donut and stacked stage pipeline, active workers and
   capacity meter, CI and build health bar chart, release gate and latest version
   card, active in-progress releases with mapped child sessions and live task/CI
   status, attached repositories with bounded local git status
