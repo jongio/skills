@@ -1,6 +1,6 @@
 # release-doctor
 
-Use the existing runbook. "Release this private" sends green main to the authorized testers. "Release this public" promotes each platform's current tester build to its confirmed public destination without another prompt.
+Check release readiness and follow the repository's documented release commands and policy.
 
 ## Install
 

@@ -3,7 +3,7 @@ name: release-doctor
 description: >-
   **WORKFLOW SKILL** - Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release. USE FOR: release doctor, release-doctor, needs release, release readiness check, version parity audit, semver recommendation. DO NOT USE FOR: dependency upgrades (use deps-doctor), changelog-only prose edits (use doc-doctor), feature implementation (use go).
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Release Doctor
@@ -55,15 +55,14 @@ Audit release documentation, release skills, and build/release workflows before 
 1. **Concrete non-secret release command templates:** Inspect repository release runbooks (such as `docs/release*.md`, `RELEASE*.md`, `CONTRIBUTING.md`) and release skills to verify that signing, packaging, and upload steps include concrete, non-secret command templates using environment variables or placeholder paths (for example `${SIGNING_CERT_PATH}`, `<artifact-path>`, `${RELEASE_UPLOAD_TOKEN}` via stdin/env) rather than prose-only instructions or hardcoded secrets. Flag prose-only signing, packaging, or upload steps as release-readiness gaps.
 2. **Post-signing artifact verification:** Verify that post-build artifact checks (SDK/target versions, symbol stripping, binary size, code signature, and entitlements) inspect the final signed/packaged artifact (such as the signed binary, `.app`, `.dmg`, `.msi`, `.pkg`, `.apk`, `.ipa`, or release archive) rather than an unsigned intermediate build output. Flag pipelines as release blockers when these checks run only before signing/packaging or only against an intermediate build directory without verifying the final signed/packaged artifact.
 
-### 5. Release by audience
+### 5. Run the repository's release process
 
-1. Trace the actual audience and downstream effects before dispatch. Reuse the runbook; add no optional approvals, holds or checks. If undocumented, check in order:
+1. Follow the repository's release commands and policy in `AGENTS.md` and its runbook. Add no approvals, holds or track choices. If undocumented, check in order:
    - **Dedicated Release Workflow:** `.github/workflows/release.yml` or `publish.yml` supporting `workflow_dispatch` (e.g., `gh workflow run release.yml -f version=<nextVersion>`).
    - **Repository Release Script:** `npm run release`, `scripts/release.*`, `goreleaser`, `changeset publish`, or `azd x publish`.
    - **GitHub Release & Tag** (only if audience matches): `gh release create v<nextVersion> --target <headSha> --generate-notes`.
 2. In `audit` / `--dry-run`, report tag, commits ahead by class, version parity, CI, runbook and signed artifact checks, recommended bump and exact command. Stop without mutations.
-3. **Internal:** "Release this private" ships the latest green main build to the authorized private audience without asking again. With a confirmed all-groups mobile default, use iOS and Android and all configured private groups unless the request narrows scope.
-4. **Public:** Resolve "release this public" from each platform's current tester build and configured public review/production target. When both are unambiguous, the request approves that exact pair. Recheck before promotion; never rebuild from main or ask for a SHA. Private requests never authorize production. If unclear or changed, continue safe builds and clarify only distribution.
+3. In live mode, verify the destination and downstream effects. Execute within confirmed scope; ask only for missing authorization.
 
 ## Safety
 - Never release, push a tag or dispatch publishing with failed or pending required CI.
