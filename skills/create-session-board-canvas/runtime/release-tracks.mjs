@@ -8,17 +8,6 @@ export const STATUS_RANK = Object.freeze({
   cancelled: 6,
 });
 
-const RELEASE_STATUS_RANK = Object.freeze({
-  blocked: 0,
-  in_progress: 1,
-  ready_to_ship: 2,
-  queue_done: 3,
-  draft: 4,
-  unknown: 5,
-  shipped: 6,
-  cancelled: 7,
-});
-
 const BUILD_TOKEN_RE = /\bbuild[\s#_-]*(\d+(?:\.\d+)*)\b/i;
 const RELEASE_TOKEN_RE = /\brelease[\s/#_-]*v?(\d+(?:\.\d+){1,2}(?:-[0-9A-Za-z.-]+)?)\b/i;
 const PRERELEASE_TOKEN_RE = /\b(v?\d+\.\d+(?:\.\d+)?-(?:rc|beta|alpha)[.\d-]*)\b/i;
@@ -263,7 +252,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
     }
   }
 
-  // 4. Finalize status, progress, and sorting (never overstate "Shipped" or "Ready to ship" without complete verified evidence!)
+  // Queue completion alone never proves publication.
   const scopeLabel = String(activeReleaseScope ?? "").trim();
   const scope = targetIdentity(scopeLabel.replace(/\s*\([^()]+\)$/, ""));
   const ranked = [...tracks.values()]
@@ -363,6 +352,9 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
         label: track.label,
         sortNum: track.sortNum,
         status,
+        completed: (status === "shipped" || status === "queue_done") &&
+          !trackReleases.some((r) => r.isDraft || r.isPrerelease) &&
+          !childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN")),
         sources: [...track.sources],
         repos: [...track.repos],
         progress,
@@ -376,6 +368,7 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
           targetRepo: q.targetRepo,
           ownerSessionId: q.ownerSessionId,
           ownerTitle: q.ownerSession?.title || null,
+          ownerWaiting: Boolean(q.ownerSession?.awaitingOperator),
           issueRef: q.issueRef,
           issueUrl: q.issueUrl,
           viaDependency: Boolean(q.viaDependency),
@@ -383,16 +376,18 @@ export function buildReleaseTracks({ queueItems = [], sessions = [], repos = [],
         sessions: childSessions.map((s) => ({ ...s, prs: s.prs.slice(0, 3) })),
       };
     })
-    .sort((a, b) => {
-      const sr = (RELEASE_STATUS_RANK[a.status] ?? 9) - (RELEASE_STATUS_RANK[b.status] ?? 9);
-      if (sr !== 0) return sr;
-      if (b.sortNum !== a.sortNum) return b.sortNum - a.sortNum;
-      return a.label.localeCompare(b.label);
-    });
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
   const candidates = ranked.filter((t) => t.progress.unit === "queue_items" && t.status !== "shipped");
   const matches = scope ? candidates.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
   const current = matches.find((t) => t.repos.some((repo) => scopeLabel.includes(`(${repo})`))) ||
-    matches[0] || candidates.find((t) => t.progress.done < t.progress.total) || candidates[0];
+    matches[0] || candidates.find((t) => t.queueItems.some((item) => item.status === "in_progress")) ||
+    candidates.find((t) => !t.completed);
   if (current) current.current = true;
-  return ranked;
+  for (const track of ranked) {
+    const older = current?.sortNum && track.sortNum && track.sortNum < current.sortNum;
+    track.history = track !== current && (track.completed || Boolean(older));
+  }
+  const upcoming = ranked.filter((t) => t !== current && !t.history);
+  const history = ranked.filter((t) => t.history).reverse();
+  return current ? [current, ...upcoming, ...history] : [...upcoming, ...history];
 }

@@ -108,7 +108,9 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   allowlist + structured `project_queue` across all 6 canonical statuses),
   with a release summary showing completed queue items, status, current owners and blockers.
   Optional `target_build` takes precedence over title and description matches.
-  The current release follows `active_release_scope` or the first unfinished queue track in status order.
+  `active_release_scope` takes priority, then in-progress work and the first unfinished queue track.
+  Current work appears first, upcoming builds in ascending order, then history (newest first).
+  Hide completed filters both release views. Tasks done does not imply shipped; pending reviews stay visible.
   Detailed cards include a workstream donut and stacked stage pipeline, active workers and
   capacity meter, CI and build health bar chart, release gate and latest version
   card, active in-progress releases with mapped child sessions and live task/CI

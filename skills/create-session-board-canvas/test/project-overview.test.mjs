@@ -687,11 +687,30 @@ test("overview uses explicit build assignments before text and shows only curren
   const { releaseTracks } = buildProjectOverview({
     ownership: { dbStatus: "ok" }, projectQueue: queue, projectConfig: { settings: { activeReleaseScope: "Build 13" } },
   });
-  assert.deepEqual(releaseTracks.map((t) => t.label), ["Build 12", "Build 13", "Spring"]);
-  assert.equal(releaseTracks.find((t) => t.current).label, "Build 13");
-  assert.equal(releaseTracks[0].progress.total, 2);
-  assert.equal(releaseTracks[0].progress.done, 1);
-  assert.deepEqual(releaseTracks[0].queueItems.map((q) => q.blocker), ["Waiting for access", null, null]);
+  assert.deepEqual(releaseTracks.map((t) => t.label), ["Build 13", "Spring", "Build 12"]);
+  const older = releaseTracks[2];
+  assert.equal(older.history, true);
+  assert.equal(older.completed, false);
+  assert.equal(older.progress.total, 2);
+  assert.equal(older.progress.done, 1);
+  assert.deepEqual(older.queueItems.map((q) => q.blocker), ["Waiting for access", null, null]);
+});
+
+test("current work precedes numeric upcoming builds and history keeps pending reviews visible", () => {
+  const queueItems = [100, 20, 18, 19, 17, 16].map((n) => ({
+    id: `Q-${n}`, title: `Package ${n}`, targetBuild: n, ownerSessionId: `worker-${n}`,
+    status: n < 18 ? "done" : n === 18 ? "in_progress" : n === 19 ? "queued" : "blocked",
+  }));
+  const tracks = buildReleaseTracks({ queueItems, sessions: [
+    { id: "worker-17", title: "Review changes", prs: [{ state: "OPEN", ciStatus: "passed" }] },
+  ] });
+  assert.deepEqual(tracks.map((t) => t.sortNum), [18, 19, 20, 100, 17, 16]);
+  assert.equal(tracks[0].current, true);
+  assert.deepEqual(tracks.filter((t) => t.completed).map((t) => t.sortNum), [16]);
+  assert.equal(tracks.at(-1).status, "queue_done");
+  const draft = buildReleaseTracks({ queueItems, repos: [{ releases: { items: [{ name: "Build 16", isDraft: true }] } }] });
+  assert.equal(draft.find((t) => t.sortNum === 16).completed, false);
+  assert.ok(buildReleaseTracks({ queueItems, ownerQueueVerified: false }).every((t) => !t.completed));
 });
 
 test("releaseTracks maps active builds/releases across queue items, upstream deps, child sessions, and GitHub drafts without false positives", () => {
@@ -1138,7 +1157,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(popText, /Freeze: AUTO · Clear/);
   assert.match(popText, /1 item needs operator attention/);
   assert.match(popText, /Q-01/);
-  assert.match(popText, /Active releases & child sessions/);
+  assert.match(popText, /Releases & child sessions/);
   assert.match(popText, /Build 12/);
   assert.match(popText, /release\/build-12/);
   assert.match(popText, /Build overview/);
@@ -1153,7 +1172,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(emptyText, /Core/);
   assert.doesNotMatch(emptyText, /Showing Project Overview owned by coordinator/);
   assert.doesNotMatch(emptyText, /Open coordinator/);
-  assert.doesNotMatch(emptyText, /Active releases & child sessions/);
+  assert.doesNotMatch(emptyText, /Releases & child sessions/);
   assert.match(emptyText, /Project database locked\s*:\s*SQLITE_BUSY/);
   assert.match(emptyText, /Run setup/);
   assert.match(emptyText, /No project_queue table found/);

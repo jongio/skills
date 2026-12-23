@@ -67,7 +67,7 @@ function seedProjectDb(dbPath, includeBuilds) {
       ["merge_policy", "ask"],
       ["local_push_policy", "ask"],
       ["release_freeze", "auto"],
-      ["active_release_scope", "Build 14 (example-org/core-app)"],
+      ["active_release_scope", "Build 18 (example-org/core-app)"],
       ["issue_tracking", "auto"],
       ["pr_copilot_review", "auto"],
       ["worker_mode", "autopilot"],
@@ -90,7 +90,7 @@ function seedProjectDb(dbPath, includeBuilds) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const queueRows = [
-      ["Q-01", "Cut Build 14 release candidate", "Coordinate release checks", "release", "P0", "example-org/core-app", "[\"src/release.mjs\"]", 0, "in_progress", "[\"Q-02\"]", "worker-release", "a1b2c3d4", "example-org/core-app#101", isoHoursAgo(2)],
+      ["Q-01", "Package Build 18 candidate", "Coordinate release checks", "release", "P0", "example-org/core-app", "[\"src/release.mjs\"]", 0, "in_progress", "[\"Q-02\"]", "worker-release", "a1b2c3d4", "example-org/core-app#101", isoHoursAgo(2)],
       ["Q-02", "Stabilize auth token refresh", "Fix retry backoff", "bug", "P0", "example-org/core-app", "[\"src/auth.mjs\"]", 1, "done", "[]", "worker-auth", "e5f6a7b8", "example-org/core-app#98", isoHoursAgo(6)],
       ["Q-03", "Add browser layout ratchet", "Verify rendered UI layout", "ratchet", "P1", "example-org/web-ui", "[\"test/layout.mjs\"]", 1, "ready_to_merge", "[]", "worker-ui", "c9d0e1f2", "example-org/web-ui#42", isoHoursAgo(1)],
       ["Q-04", "Audit docs links for release", "Check README and guides", "docs", "P2", "example-org/web-ui", "[\"README.md\"]", 0, "queued", "[\"Q-03\"]", "", "", "", isoHoursAgo(3)],
@@ -100,8 +100,11 @@ function seedProjectDb(dbPath, includeBuilds) {
     }
     if (includeBuilds) db.exec(`
       INSERT INTO project_queue (id, title, target_repo, target_build, status, blocker, updated_at) VALUES
-        ('Q-05', 'Verify the installer', 'example-org/core-app', '14', 'blocked', 'Waiting for signing access', datetime('now')),
-        ('Q-06', 'Update release notes', 'example-org/core-app', '15', 'queued', NULL, datetime('now'));
+        ('Q-05', 'Verify the installer', 'example-org/core-app', '18', 'blocked', 'Waiting for signing access', datetime('now')),
+        ('Q-06', 'Update release notes', 'example-org/core-app', '19', 'queued', NULL, datetime('now')),
+        ('Q-07', 'Run upgrade tests', 'example-org/core-app', '20', 'blocked', 'Waiting for a test device', datetime('now')),
+        ('Q-08', 'Refresh setup guide', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-09', 'Improve startup time', 'example-org/core-app', '16', 'done', NULL, datetime('now'));
     `);
   } finally {
     db.close();
@@ -148,7 +151,7 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
     mkdirSync(dir, { recursive: true });
   }
   writeFileSync(join(coordDir, "workspace.yaml"), "id: coord-root\nrepository: example-org/core-app\nname: Sample Platform Project\n");
-  writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 14 Release Prep\n");
+  writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 18 Release Prep\n");
   writeFileSync(join(workerUiDir, "workspace.yaml"), "id: worker-ui\nrepository: example-org/web-ui\nname: Browser Layout Ratchet\n");
   seedProjectDb(join(coordDir, "session.db"), includeBuilds);
   const savedDir = join(home, "session-state", "other-root", "extensions", "waiting-on-you");
@@ -182,7 +185,7 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
       if (name === "list_sessions_and_chats") {
         return [
           { id: "coord-root", name: "Sample Platform Project", repo_full_name: "example-org/core-app" },
-          { id: "worker-release", name: "Build 14 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-14", coordinating_creator_session_id: "coord-root" },
+          { id: "worker-release", name: "Build 18 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-18", coordinating_creator_session_id: "coord-root" },
           { id: "worker-ui", name: "Browser Layout Ratchet", repo_full_name: "example-org/web-ui", branch: "feat/layout-ratchet", coordinating_creator_session_id: "coord-root" },
           { id: "other-root", name: "Sample Docs" },
           { id: "docs", name: "Docs worker", coordinating_creator_session_id: "other-root" },
@@ -202,8 +205,8 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
             awaiting_input: {
               request_id: "req-1",
               allow_freeform: true,
-              prompt: "Approve Build 14 cutover window?",
-              questions: [{ id: "q1", prompt: "Approve Build 14 cutover window?", choices: ["Approve now", "Hold for QA"] }],
+              prompt: "Approve Build 18 cutover window?",
+              questions: [{ id: "q1", prompt: "Approve Build 18 cutover window?", choices: ["Approve now", "Hold for QA"] }],
             },
             pull_requests: [{ url: "https://github.com/example-org/core-app/pull/114", number: 114, state: "OPEN", ci_status: "passed" }],
           },
@@ -286,7 +289,7 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
         return JSON.stringify([
           {
             tagName: "v2.8.1",
-            name: "v2.8.1",
+            name: "Build 16",
             isLatest: true,
             isDraft: false,
             isPrerelease: false,
@@ -510,6 +513,8 @@ async function auditLayout(page, label) {
     // 2. Grid and list sibling containers must not have overlapping cards or controls
     const siblingContainers = [
       [".ov-kpi-grid", ":scope > *", "ov-kpi-grid"],
+      [".ov-summary", ":scope > *", "release-summary"],
+      [".ov-summary-item", ":scope > *", "release-task"],
       [".ov-main-grid", ":scope > *", "ov-main-grid"],
       [".ov-release-tracks", ".ov-release-track", "ov-release-tracks"],
       [".ov-section-head", ":scope > *", "ov-section-head"],
@@ -687,15 +692,26 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
 
       if (scope === "overview") {
         const summary = page.getByRole("region", { name: "Release progress" });
-        const rows = await summary.locator(".ov-summary-row").allTextContents();
-        assert.equal(rows.length, 2);
-        assert.match(rows[0], /Build 14.*1\/3 done.*Blocked/s);
-        assert.match(rows[1], /Build 15.*0\/1 done/s);
+        const checkOrder = async (builds) => {
+          const labels = builds.map((n) => `Build ${n}`);
+          assert.deepEqual(await summary.locator(".ov-summary-row strong").evaluateAll((nodes) =>
+            nodes.map((node) => node.firstChild.textContent.trim())), labels);
+          assert.deepEqual(await page.locator(".ov-release-track-title h3").allTextContents(), labels);
+        };
+        await checkOrder([18, 19, 20, 17, 16]);
+        assert.match(await summary.locator(".ov-current").innerText(), /Current · Build 18.*1\/3 done · 2 remaining/s);
+        assert.match(await summary.innerText(), /History.*Build 17.*Tasks done.*Build 16.*Shipped/s);
         const items = await summary.locator(".ov-summary-item").allTextContents();
         assert.equal(items.length, 3);
-        assert.match(items[0], /Q-05.*Waiting for signing access.*Blocked/s);
-        assert.match(items[1], /Q-01.*Build 14 Release Prep.*Doing/s);
+        assert.match(items[0].trim(), /^Verify the installer.*Waiting for signing access.*Q-05.*Blocked/s);
+        assert.match(items[1].trim(), /^Package Build 18 candidate.*Owner: Build 18 Release Prep.*Q-01.*Needs input/s);
         assert.doesNotMatch(items.join(" "), /Q-06/);
+        assert.ok((await summary.locator(".ov-current").boundingBox()).y < (await summary.locator(".ov-summary-row").first().boundingBox()).y);
+        assert.match(await page.locator(".ov-release-track").first().innerText(), /Verify the installer.*Waiting for signing access/s);
+        await summary.getByRole("button", { name: "Hide completed (2)" }).click();
+        await checkOrder([18, 19, 20]);
+        await summary.getByRole("button", { name: "Show completed (2)" }).click();
+        await checkOrder([18, 19, 20, 17, 16]);
         const overviewStats = await page.evaluate(() => ({
           kpis: document.querySelectorAll(".ov-kpi-grid > *").length,
           releases: document.querySelectorAll(".ov-release-track").length,

@@ -377,6 +377,7 @@ export function buildProjectOverview({
               id: owner.id,
               title: owner.title,
               activity: owner.activity,
+              awaitingOperator: owner.awaitingOperator,
               surface: owner.surface,
               deepLink: owner.deepLink,
             }

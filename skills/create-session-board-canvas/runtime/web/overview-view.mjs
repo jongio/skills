@@ -282,40 +282,70 @@ function releaseTrackStatusBadge(status) {
   return { label: "Status unknown", tone: "muted" };
 }
 
-function ReleaseSummary({ releaseTracks }) {
-  const tracks = list(releaseTracks).filter((t) => t.status !== "cancelled")
-    .sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)));
-  if (!tracks.length) return null;
-  const current = tracks[0].current ? tracks[0] : null;
-  return html`<section class="ck-card ov-summary" aria-label="Release progress">
+function ReleaseItem({ item }) {
+  const status = queueStatusBadge(item.status);
+  const waiting = item.ownerWaiting && item.status !== "done";
+  const action = waiting ? "Needs input" : item.status === "in_progress" ? "In progress" :
+    item.status === "ready_to_merge" ? "Ready to merge" : status.label;
+  return html`<div class="ov-summary-item">
     <div>
-      <h2>Release progress</h2>
-      ${tracks.map((track) => {
-        const status = releaseTrackStatusBadge(track.status);
-        const p = track.progress;
-        return html`<div class="ov-summary-row" key=${track.id}>
-          <strong>${track.label} <span class="ck-caption">${list(track.repos).join(", ")}</span></strong>
-          ${p?.unit === "queue_items" ? html`<span class="ov-summary-count">
-            ${p.percent != null && html`<span class="progress-track ov-mini-track"><span style=${{ width: `${p.percent}%` }}></span></span>`}
-            ${p.done}/${p.total} done${p.percent == null ? " (partial)" : ""}
-          </span>` : html`<span class="ck-caption">No queue items</span>`}
-          <${Badge} tone=${status.tone}>${status.label}</${Badge}>
-        </div>`;
-      })}
+      <strong>${item.title}</strong>
+      ${item.blocker && html`<div class="tone-danger">${item.blocker}</div>`}
+      <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"} · <code>${item.id}</code></div>
     </div>
-    ${current && html`<div>
-      <h2>Current · ${current.label} <span class="ck-caption">${list(current.repos).join(", ")}</span></h2>
-      ${current.queueItems.filter((item) => item.status !== "cancelled").map((item) => {
-        const status = queueStatusBadge(item.status);
-        return html`<div class="ov-summary-item" key=${item.id}>
-          <code class="ov-qid">${item.id}</code>
-          <span>${item.title}${item.blocker && html`<span class="tone-danger"> · ${item.blocker}</span>`}
-            <span class="ck-caption"> · ${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"}</span>
-          </span>
-          <${Badge} tone=${status.tone}>${status.label}</${Badge}>
-        </div>`;
-      })}
+    <${Badge} tone=${waiting ? "attention" : status.tone}>${action}</${Badge}>
+  </div>`;
+}
+
+function ReleaseCount({ progress, remaining = false }) {
+  if (progress?.unit !== "queue_items") return html`<span class="ck-caption">No queue items</span>`;
+  const { done, total, percent } = progress;
+  return html`<span class="ov-summary-count">
+    ${percent != null && html`<span class="progress-track ov-mini-track"><span style=${{ width: `${percent}%` }}></span></span>`}
+    ${done}/${total} done${remaining ? ` · ${total - done} remaining` : ""}${percent == null ? " (partial)" : ""}
+  </span>`;
+}
+
+function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount }) {
+  const tracks = releaseTracks.filter((t) => t.status !== "cancelled");
+  if (!tracks.length && !completedCount) return null;
+  const current = tracks.find((t) => t.current);
+  const currentStatus = releaseTrackStatusBadge(current?.status);
+  const history = tracks.find((t) => t.history);
+  return html`<section class="ck-card ov-summary" aria-label="Release progress">
+    ${current && html`<div class="ov-current" key=${current.id}>
+      <div class="ov-summary-head">
+        <h2>Current · ${current.label}</h2>
+        <${Badge} tone=${currentStatus.tone}>${currentStatus.label}</${Badge}>
+      </div>
+      <${ReleaseCount} progress=${current.progress} remaining=${true} />
+      <div class="ov-summary-list">
+        ${current.queueItems.filter((item) => item.status !== "cancelled").map((item) =>
+          html`<${ReleaseItem} key=${item.id} item=${item} />`)}
+      </div>
     </div>`}
+    <div>
+      <div class="ov-summary-head">
+        <h2>Release progress</h2>
+        ${completedCount > 0 && html`<button class="ck-btn ck-btn-sm" type="button" onClick=${toggle}>
+          ${hidden ? "Show" : "Hide"} completed (${completedCount})
+        </button>`}
+      </div>
+      <div class="ov-summary-list">
+        ${!tracks.length && html`<p class="ck-caption">All completed builds are hidden.</p>`}
+        ${tracks.map((track) => {
+          const status = releaseTrackStatusBadge(track.status);
+          return html`<div key=${track.id}>
+            ${track === history && html`<h3>History</h3>`}
+            <div class="ov-summary-row">
+              <strong>${track.label} <span class="ck-caption">${list(track.repos).join(", ")}</span></strong>
+              <${ReleaseCount} progress=${track.progress} />
+              <${Badge} tone=${status.tone}>${status.label}</${Badge}>
+            </div>
+          </div>`;
+        })}
+      </div>
+    </div>
   </section>`;
 }
 
@@ -329,7 +359,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
     <div class="ov-section-head">
       <div class="ov-section-title">
         <${Icon} name="rocket" size=${16} />
-        <h2 id="ov-releases-heading">Active releases & child sessions</h2>
+        <h2 id="ov-releases-heading">Releases & child sessions</h2>
         <span class="ov-count">${active.length}</span>
       </div>
     </div>
@@ -410,8 +440,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
 
             ${qItems.length > 0 && html`
               <div class="ov-release-queue-summary">
-                <span class="ck-caption">Queue:</span>
-                ${qItems.map((q) => html`<code key=${q.id} class="ov-tag" title=${`${q.title} (${q.status})`}>${q.id}</code>`)}
+                ${qItems.map((item) => html`<${ReleaseItem} key=${item.id} item=${item} />`)}
               </div>
             `}
           </article>`;
@@ -1058,6 +1087,7 @@ export function OverviewWorkspace({
 }) {
   const model = fleet || {};
   const overview = model.overview || null;
+  const [hideCompleted, setHideCompleted] = useState(false);
 
   async function inspectSession(sessionId) {
     await invoke("select_session", { targetSessionId: sessionId });
@@ -1072,6 +1102,8 @@ export function OverviewWorkspace({
   const identity = overview.identity || {};
   const signals = overview.signals || {};
   const attentionCount = model.sharedAttention ?? signals.attentionCount;
+  const tracks = list(overview.releaseTracks);
+  const visibleTracks = hideCompleted ? tracks.filter((t) => !t.completed) : tracks;
 
   return html`<div class="ov-container">
     ${(identity.dbStatus === "locked" || identity.dbStatus === "error") && html`
@@ -1081,7 +1113,8 @@ export function OverviewWorkspace({
       </div>
     `}
 
-    <${ReleaseSummary} releaseTracks=${overview.releaseTracks} />
+    <${ReleaseSummary} releaseTracks=${visibleTracks} hidden=${hideCompleted}
+      toggle=${() => setHideCompleted(!hideCompleted)} completedCount=${tracks.filter((t) => t.completed).length} />
     <section class="ov-kpi-grid" aria-label="Project overview telemetry">
       <${WorkstreamDonutCard} workstream=${signals.workstream} />
       <${WorkersCapacityCard} workers=${signals.workers} onInspectSession=${inspectSession} />
@@ -1113,7 +1146,7 @@ export function OverviewWorkspace({
 
     <div class="ov-main-grid">
       <div class="ov-left-col">
-        <${ActiveReleasesCard} releaseTracks=${overview.releaseTracks} onInspectSession=${inspectSession} />
+        <${ActiveReleasesCard} releaseTracks=${visibleTracks} onInspectSession=${inspectSession} />
         <${QueueWorkstreamCard} queue=${overview.queue} onInspectSession=${inspectSession} />
         <${ReposBuildsCard}
           repos=${overview.repos}
