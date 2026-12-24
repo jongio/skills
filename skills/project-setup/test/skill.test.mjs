@@ -57,9 +57,24 @@ test("state persists session-only and preserves rows on re-run", () => {
     "PRAGMA table_info(project_queue)",
     "keep legacy columns and rows",
     "clear any legacy `manager_sweep` automation",
-    "Preserve existing `project_queue` rows on re-run",
+    "Preserve existing `project_queue` and `project_releases` rows on re-run",
   ]) {
     assert.ok(flat.includes(phrase), `missing persistence contract: ${phrase}`);
+  }
+});
+
+test("release records follow the published project_releases contract", () => {
+  for (const phrase of [
+    "CREATE TABLE IF NOT EXISTS project_releases (id TEXT PRIMARY KEY, title TEXT NOT NULL,",
+    "target_repo TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',",
+    "channel TEXT DEFAULT '', target_date TEXT DEFAULT '', shipped_at TEXT DEFAULT '', summary TEXT DEFAULT '',",
+    "release_id TEXT DEFAULT ''",
+    "(including `release_id`)",
+    "`planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`",
+    "same-named top-level array of row objects (`project_config`, `project_queue`, `project_releases`)",
+    "never invent dates or versions",
+  ]) {
+    assert.ok(flat.includes(phrase), `missing release contract: ${phrase}`);
   }
 });
 

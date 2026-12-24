@@ -19,9 +19,12 @@ and local multi-session workspaces.
   `max_heavy_workers`.
 - Optionally schedules an `architect` child (`off`, `1h`, `daily`, or `weekly`)
   that reports findings via `send_session_message` and stays silent when clean.
-- Initializes session SQLite `project_config` and a small `project_queue` list
-  (or untracked `<git-common-dir>/project-state.json`) without modifying
-  tracked repository files.
+- Initializes session SQLite `project_config`, a small `project_queue` list,
+  and a `project_releases` record (or untracked
+  `<git-common-dir>/project-state.json`) without modifying tracked repository
+  files. `project_releases` gives each Project a standard, machine-readable
+  release history (status, version, channel, target date, shipped time) that
+  dashboards and companion apps can read without calling a skill.
 - Optionally configures [per-issue Triage](references/triage.md). Setup
   previews recent issues before saving. Triage and its schedule default to
   off, and each repository defaults to read-only.
