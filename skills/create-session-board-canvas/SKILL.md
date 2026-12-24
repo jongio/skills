@@ -3,7 +3,7 @@ name: create-session-board-canvas
 description: >-
   Open and maintain a live canvas for the current session's plan, kanban tasks, primary/subagent team, progress, blockers, owned PRs/issues, head-pinned CI, and delivery status, with opt-in Project Overview (repos, builds, releases, cadences, project_queue, project_config), cross-session rollups, and an operator attention inbox. USE FOR: create a canvas that shows session progress, session board canvas, session kanban, show session tasks and agents, show session PRs and CI in a canvas, go progress board, project overview canvas, project status board, all sessions board, session attention inbox. DO NOT USE FOR: generic canvas apps (use create-canvas-app), footer pill management (use session-statusline), implementation workflow (use go).
 metadata:
-  version: "1.3.5"
+  version: "1.3.6"
 ---
 
 # Create Session Board Canvas
@@ -77,7 +77,8 @@ user; primary and subagents report through `session_progress`.
    action with short bullets and explicit one-click choices. Keep technical
    details in `detail`. Blocked work alone is not a request for a decision.
    Check status before independently confirming a result with Verify & clear;
-   reopen failed verification. An idle session alone does not prove completion.
+   reopen failed verification. If the conversation changed, refresh instead
+   of clearing or reopening the newer reply. Idle alone does not prove completion.
    In `overview` scope, run bounded local git probes (`core.fsmonitor=false`)
    only for verified attached repositories and fetch GitHub Actions runs and
    Releases strictly via the explicit operator-triggered `refresh_builds` action

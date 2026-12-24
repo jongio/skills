@@ -37,7 +37,7 @@ alwaysApply: true
   Dedupe separate work per `go` exit: verify `QUEUE-ADD:` ID or owning repo issue link
   before archive. Respect read-only scope, audits and deferrals. Auto-file only with authorized `issue_tracking=auto`.
 - Never archive main or coordinators. Apply Queue's safety
-  checks on completion and wake. `archive_session` only `idle`, owned code
+  checks on completion and wake. `archive_session` only `idle`, owned code, PR or issue-filing
   workers with verified delivery or no code, cancelled closed PRs (matching head, 0 unpushed),
   or zero-turn stubs (no open work/questions/schedules); never auto-archive
   research/review/doc-analysis/planning/audit sessions (keep open; children
@@ -52,4 +52,4 @@ alwaysApply: true
   Never relocate installs with copies or junctions.
 - Use configured feeds. Never switch to a blocked public registry or bypass a block.
   Honor quarantine unless the user names the package. Ask before machine-specific lockfile or registry edits.
-- Record setup changes in the recovery repo; never store credentials there.
+- Log setup in the recovery repo; never store credentials there.

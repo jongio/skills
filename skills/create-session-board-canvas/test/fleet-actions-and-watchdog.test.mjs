@@ -169,6 +169,51 @@ test("one owner's two Inbox threads isolate follow-ups, verification and clearin
   assert.deepEqual(await refresh(), []);
 });
 
+test("an old verification cannot reopen a newer follow-up", async (t) => {
+  const store = memoryStore();
+  const item = { id: "ask:worker:one", sessionId: "worker", projectId: "root" };
+  const writer = createInbox(store, Date.now);
+  await writer.reply(item, "First", 1000);
+  const service = createFleetService({
+    hostSessionId: "root", inboxStore: store,
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "worker", parent_session_id: "root" }];
+      if (name === "get_sessions_status") return [{ id: "root", activity: "idle" }, { id: "worker", activity: "idle" }];
+      return [];
+    },
+    workerClient: { scan: async () => ({ sessions: [{ id: "worker", tailState: {
+      activity: "idle", replies: [{ at: new Date(2000).toISOString(), text: "First result" }],
+    } }] }) },
+  });
+  t.after(() => service.shutdown());
+  const [reviewed] = (await service.refreshFleet()).sharedInbox;
+  assert.equal(reviewed.stage, "verify");
+  await writer.reply(item, "Follow-up", 3000);
+  await assert.rejects(writer.reply(reviewed, "Reopen", 4000, "manual"), /Conversation changed/);
+  await assert.rejects(service.inboxAction({
+    itemId: item.id, projectId: item.projectId, operation: "verify", conversationId: reviewed.conversationId,
+  }), /Status changed/);
+  const [current] = (await service.refreshFleet()).sharedInbox;
+  assert.equal(current.stage, "working");
+  assert.equal(current.conversation.at(-1).text, "Follow-up");
+  await assert.rejects(service.inboxAction({
+    itemId: item.id, projectId: item.projectId, operation: "reopen", conversationId: reviewed.conversationId,
+  }), /no result/);
+});
+
+test("a later waiting request reappears even when its saved version is unchanged", async () => {
+  const inbox = createInbox(memoryStore(), Date.now);
+  const source = { id: "guide", version: "one", title: "Guide", status: "Closed", at: new Date(1000).toISOString() };
+  const owners = new Map([["owner", { projectId: "root", replies: [], complete: true }]]);
+  const read = () => inbox.project([], owners, [{ sessionId: "owner", items: [source] }]);
+  const [closed] = await read();
+  await inbox.savedAction(closed, "verify");
+  assert.deepEqual(await read(), []);
+  source.status = "Waiting";
+  source.at = new Date(2000).toISOString();
+  assert.equal((await read())[0]?.stage, "waiting");
+});
+
 test("a repeated saved answer counts once per distinct response time", async () => {
   const inbox = createInbox(memoryStore(), Date.now);
   const source = { id: "format", title: "Keep format?", status: "Sent", version: "one",

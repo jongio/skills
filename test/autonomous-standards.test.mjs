@@ -29,7 +29,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
   assert.match(rule, /stay silent on\s+idle\/archive\/input notices/);
   assert.match(rule, /Verify rendered UI/);
   assert.match(rule, /archive_session/);
-  assert.match(rule, /only `idle`, owned code\s+workers with verified delivery or no code/);
+  assert.match(rule, /only `idle`, owned code, PR or issue-filing\s+workers with verified delivery or no code/);
   assert.match(rule, /cancelled closed PRs \(matching head, 0 unpushed\)/);
   assert.match(rule, /zero-turn stubs/);
   assert.match(rule, /no open work\/questions\/schedules/);

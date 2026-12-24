@@ -158,6 +158,9 @@ export function createInbox(store, now) {
   async function reply(item, text, sentAt = now(), reopen = null) {
     await update((rows) => {
       let row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
+      if (reopen && (!row || !isDeepStrictEqual(row.conversation, item.conversation))) {
+        throw new Error("Conversation changed. Check status again.");
+      }
       if (!row) {
         row = {
           id: item.id, sessionId: item.sessionId, projectId: item.projectId, kind: item.kind,
@@ -217,7 +220,7 @@ export function createInbox(store, now) {
       for (const item of saved.values()) {
         const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
         const prev = rows[index];
-        if (prev && (prev.updated > item.updated || (prev.version === item.version &&
+        if (prev && (prev.updated > item.updated || (prev.updated === item.updated && prev.version === item.version &&
           (prev.cleared || (!item.cleared && prev.sourceId === item.sourceId))))) continue;
         const replies = item.cleared ? [] : (prev?.replies || []).filter((reply) =>
           !item.conversation.some((m) => m.author === reply.author && m.text === reply.text && m.at === reply.at));

@@ -1573,18 +1573,21 @@ export function createFleetService({
       await refreshFleet();
       return { ok: true };
     }
-    if (operation === "verify") {
+    if (operation === "verify" || operation === "reopen") {
       if (before.stage !== "verify" && item.stage !== "verify") throw new Error("This thread has no result to verify.");
-      if (item.stage !== "verify" || !conversationId || conversationId !== item.conversationId) {
-        if (item.stage !== "verify") {
-          await threads.reply(item, "Verification failed. Review current status.", now(), item.unavailable ? "unavailable" : "manual");
-        }
-        await refreshFleet();
+      if (!conversationId || conversationId !== item.conversationId) {
         throw new Error("Status changed. Review the latest evidence before clearing.");
       }
-      await threads.clear(item);
-    } else if (operation === "reopen" && item.tracked) {
-      await threads.reply(item, "Verification failed. Follow-up needed.", now(), "manual");
+      if (operation === "reopen") {
+        if (item.stage !== "verify") throw new Error("Status changed. Refresh the Inbox.");
+        await threads.reply(item, "Verification failed. Follow-up needed.", now(), "manual");
+      } else if (item.stage !== "verify") {
+        await threads.reply(item, "Verification failed. Review current status.", now(), item.unavailable ? "unavailable" : "manual");
+        await refreshFleet();
+        throw new Error("Status changed. Review the latest evidence before clearing.");
+      } else {
+        await threads.clear(item);
+      }
     } else if (operation === "reply" && item.canReply && message?.trim()) {
       await sendMessage({ targetSessionId: item.sessionId, message, deliveryMode: "enqueue" }, item);
     } else {

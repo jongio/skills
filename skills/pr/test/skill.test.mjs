@@ -91,6 +91,9 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /ask one yes\/no question in plain words that leads with the effect/);
   assert.match(normalizedSkill, /Keep the repository, full head OID, strategy, and cleanup choice as supporting context/);
   assert.doesNotMatch(normalizedSkill, /"Auto merge for this invocation", or "Not yet"/);
+  const approval = evalSpec.split("  - name: default-merge-approval\n")[1].split("\n  - name: ")[0];
+  assert.match(approval, /yes\/no/);
+  assert.doesNotMatch(approval, /invocation-only auto/);
   assert.match(normalizedSkill, /A new head or changed strategy invalidates the confirmation; ask again/);
   assert.match(normalizedSkill, /After any wait, including this prompt, recheck every gate on the same full head before merging; a stale or failed read never passes/);
   assert.match(normalizedSkill, /report "awaiting merge approval; not merged"/);

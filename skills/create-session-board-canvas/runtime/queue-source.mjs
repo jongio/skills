@@ -26,17 +26,25 @@ export function qualifyQueueId(rawId) {
   return qualified;
 }
 
-// Canonical 6-status contract shared with skills/project-setup and skills/queue.
+// Project the richer queue stages onto the session board's task columns.
 const STATUS_MAP = Object.freeze({
+  planned: "pending",
   queued: "pending",
   in_progress: "in_progress",
+  verifying: "in_progress",
+  integrated: "in_progress",
   ready_to_merge: "ready_to_merge",
   blocked: "blocked",
   done: "done",
+  delivered: "done",
   cancelled: null,
 });
 
 const STAGE_LABELS = Object.freeze({
+  planned: "planned",
+  verifying: "verifying",
+  integrated: "integrated",
+  delivered: "delivered",
   ready_to_merge: "ready to merge",
 });
 

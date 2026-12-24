@@ -96,7 +96,7 @@ function InboxCard({ item, invoke, onInspectSession, freeform, setFreeform }) {
       const result = await invoke("inbox_action", {
         itemId: item.id, projectId: item.projectId, operation,
         ...(operation === "reply" ? { message: reply.trim() } : {}),
-        ...(operation === "verify" || item.sourceId ? { conversationId: item.conversationId } : {}),
+        ...(operation === "verify" || operation === "reopen" || item.sourceId ? { conversationId: item.conversationId } : {}),
       });
       if (operation === "reply" && reply.trim() === freeform.trim()) setFreeform("");
       setFeedbackMsg(result?.status || "Updated.");
