@@ -77,8 +77,10 @@ test("completion triggers safe archival without idle subscriptions", async () =>
   assert.match(rules, /confirmed ID or the open issue link in the owning repo.*send receipt is insufficient/i);
   assert.match(rules, /tracking fails, retain the worker with owner and retry action.*If all checks pass, call `archive_session`/);
   assert.match(rules, /every live child.*not only active rows.*retained `done` rows/);
-  assert.match(rules, /worker's own turns since kickoff.*direct user request after kickoff sets its current scope.*retain until.*verified delivered.*outside the worktree count as live work/);
-  assert.match(rules, /history is unreadable.*plain text.*`worker_archive` is off.*Re-read the latest turn right before `archive_session`/);
+  assert.match(rules, /worker's own turns since kickoff.*direct user request after kickoff sets its current scope.*retain until.*verified delivered/);
+  assert.match(rules, /history is unreadable or incomplete.*any turn.*unresolved choice or feedback.*plain text followed by a completion/);
+  assert.match(rules, /Verify every deliverable.*session files.*outside the worktree.*Retain if delivery is unverified/);
+  assert.match(rules, /Immediately before `archive_session`.*`worker_archive`, live eligibility and the latest worker turn.*Retain if disabled, changed since verification or uncertain/);
   assert.match(rules, /Only an issue this worker had to resolve must be closed; verified filing-only deliverables and parent trackers.*never block/);
   assert.doesNotMatch(rules, /linked issue closed and no open PR/);
 });

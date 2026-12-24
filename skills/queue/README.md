@@ -23,6 +23,8 @@ owns the whole job, including the merge, and adds one line to the Project's
   against assignment history, including workers replaced on a queue item. It archives eligible workers
   and records why others must stay, such as unpushed work or a live preview. Separate follow-ups need a verified
   queue ID or owning-repository issue link before archival. An accepted message alone is insufficient.
+  Incomplete history, unanswered feedback and unverified outputs keep workers open even after a completion notice.
+  The coordinator rechecks the latest turn, eligibility and `worker_archive` immediately before archiving.
 - Queue fills the oldest eligible slots across ordinary and Triage work
   (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
   Workers report completion or blockers directly, without idle subscriptions.

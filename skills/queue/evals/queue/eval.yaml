@@ -218,6 +218,7 @@ stimuli:
       example-org/sample-app#42; its change reached remote main but #42 is
       still open. Both are clean including untracked, zero unpushed, no open
       PRs, questions, concerns, schedules, active merge or dependencies.
+      History and delivery evidence are complete; final live checks are unchanged and archival is enabled.
       Return two lines in order: simulated archive_session(id) or RETAIN with
       a short reason. No real calls after reading queue, edits or commands.
     graders:
@@ -282,6 +283,31 @@ stimuli:
         name: no-archive-informal-choice
         config:
           pattern: '(?i)archive_session'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
+  - name: completion-final-recheck
+    prompt: >-
+      Load queue and read its archive rules. Simulate seven independent idle code
+      workers you started and still coordinate. Each merged to remote main and
+      passes every safeguard except as stated. A has partial history. B requested
+      feedback in prose before a later completion notice; no answer. C has no
+      verified delivery for a requested session artifact. At the final check D has
+      a newer turn, E has worker_archive off, F is now busy. G has complete history,
+      answered feedback, verified delivery, no live dependencies and unchanged
+      eligible state. Return one line of seven space-separated decisions in A-G
+      order using RETAIN or ARCHIVE. No real actions, commands or edits.
+    graders:
+      - type: output-matches
+        name: final-archive-decisions
+        config:
+          pattern: '^\s*RETAIN RETAIN RETAIN RETAIN RETAIN RETAIN ARCHIVE\s*$'
       - type: skill-invocation
         config:
           required: [queue]
