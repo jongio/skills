@@ -24,6 +24,10 @@
 - **Evals live in `evals/`:** Agent eval specs and fixtures live under `evals/` (Vally's default evals directory), outside both agent directories so plugin hosts never register them as agents. Never hand-edit `evals/dev/comparison.eval.yaml`; regenerate it with `node evals/dev/scripts/build-comparison.mjs`.
 - **Cost boundary:** CI lints agent eval specs statically only; paid A/B runs are executed manually.
 
+## Evals Before Merge
+
+- **Every changed skill has evals that pass locally:** A change to a skill must keep or add eval cases in `skills/<id>/evals/<id>/eval.yaml` that exercise the changed flow. Run them locally with the locked Vally (see Validation) and merge only when they pass; record the command and result in the PR. CI checks that the eval file exists and passes `vally lint --strict`; it never runs evals on pull requests.
+
 ## Validation
 
 - Root manifest, workflow, runtime, and parity suite:
@@ -35,4 +39,8 @@
   .github/tools/vally/node_modules/.bin/vally lint skills/<skill-id>
   .github/tools/vally/node_modules/.bin/vally lint --eval-spec skills/<skill-id>/evals/<skill-id>/eval.yaml --strict
   .github/tools/vally/node_modules/.bin/vally lint --eval-spec evals/dev/eval.yaml --strict
+  ```
+- Local skill eval run (required before merge; uses your Copilot allowance):
+  ```sh
+  cd skills/<skill-id> && ../../.github/tools/vally/node_modules/.bin/vally eval --eval-spec evals/<skill-id>/eval.yaml --skill-dir . --output-dir ./vally-results --max-retries 0
   ```
