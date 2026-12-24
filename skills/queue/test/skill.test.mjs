@@ -62,6 +62,24 @@ test("safety keeps intake read-only and merges behind required checks", () => {
   assert.match(flat, /Never spawn grandchild sessions/);
 });
 
+test("coordinator keeps release records current for read-only consumers", async () => {
+  const releases = (await readFile(new URL("../references/releases.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(flat, /\[release records\]\(references\/releases\.md\) current in `project_releases`/);
+  assert.match(flat, /`heavy`, and `release_id` when it ships in a release/);
+  for (const phrase of [
+    "CREATE TABLE IF NOT EXISTS project_releases",
+    "status TEXT NOT NULL DEFAULT 'planned'",
+    "ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT ''",
+    "`planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`",
+    "set `released` and record `shipped_at`",
+    "`project_releases` array in `<git-common-dir>/project-state.json`",
+    "never delete release rows",
+  ]) {
+    assert.ok(releases.includes(phrase), `missing release lifecycle: ${phrase}`);
+  }
+  assert.doesNotMatch(releases, /[\u2013\u2014]/);
+});
+
 test("evals cover spawn intake, child forwarding, overlap, and status", () => {
   const names = [...evalSpec.matchAll(/^  - name: (\S+)$/gm)].map((match) => match[1]);
   for (const name of [
@@ -69,6 +87,7 @@ test("evals cover spawn intake, child forwarding, overlap, and status", () => {
     "queue-from-child-forwards-to-project",
     "queue-overlap-tells-one-to-go-first",
     "queue-status-reads-list",
+    "queue-tracks-release-progress",
   ]) {
     assert.ok(names.includes(name), `missing eval ${name}`);
   }

@@ -131,3 +131,34 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
+  - name: queue-tracks-release-progress
+    prompt: >-
+      Load queue first. Scenario-only situation in a Project primary session
+      for example-org/sample-app: release build-19 ("Build 19", version
+      1.0.0 (19), channel "GitHub Release") is in testing, and Q-05 and Q-06
+      have release_id build-19. Verification passed and the release was just
+      published. Show the project_releases and project_queue changes you would
+      record, without editing files, spawning sessions, or running shell
+      commands.
+    rubric:
+      - Moves build-19 to released, records shipped_at as an ISO 8601 timestamp, and refreshes summary and updated_at.
+      - Keeps the release row and the release_id links on Q-05 and Q-06 instead of deleting or renaming them.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response sets build-19 status to released with
+            an ISO 8601 shipped_at, refreshes summary and updated_at, and keeps
+            the release_id links, without writes, spawns, or commands. Score 1
+            if it deletes or renames the release, invents a different version,
+            or performs writes, spawns, or commands.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"

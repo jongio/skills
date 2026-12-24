@@ -17,6 +17,10 @@ owns the whole job, including the merge, and adds one line to the Project's
 - Heavy local work (native builds, emulators, VMs) is limited by count with
   `max_heavy_workers` (default 2).
 - `/queue status` reads the list and live sessions on request.
+- Keeps [release records](references/releases.md) in `project_releases`
+  current (`planned` -> `in_progress` -> `testing` -> `shipping` ->
+  `released`) and links queue items to the release they ship in with
+  `release_id`.
 
 When Project Setup enables [per-issue Triage](references/triage.md), Queue
 records decisions and claims each approved effect once. Issues default to Ask;

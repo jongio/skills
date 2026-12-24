@@ -5,11 +5,11 @@ description: >-
   and track it as one line in the Project list. Workers build, test, fix, and
   merge on their own. USE FOR: /queue, queue this task, add to project queue,
   spawn a worker for this, queue status, Project Triage decisions,
-  TRIAGE-OBSERVE, reopen a deferred Project issue. DO NOT USE FOR:
+  TRIAGE-OBSERVE, reopen a deferred Project issue, track a Project release. DO NOT USE FOR:
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Queue
@@ -47,7 +47,7 @@ For ordinary queue requests, do these steps and nothing else:
    `notify_on_idle: "always"`). On hosts without `create_session`, create a `git worktree` from the default branch
    and run `go` there after replying.
 5. **Record one line**: `id` (`Q-01`, `Q-02`, ...), `title`, `target_repo`, `owner_session_id`, `status`
-   (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), and `heavy`.
+   (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), `heavy`, and `release_id` when it ships in a release.
 6. **Reply in one sentence** per item: ID, title, and the worker session (or `waiting for a heavy slot`).
 
 From a child session, send `QUEUE-ADD: <target repo>: <request>` to the coordinator with `send_session_message`
@@ -71,6 +71,7 @@ instead of spawning.
   With Triage enabled, also check waiting Triage decisions using its claim gate before filling free slots.
 - `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
   row's `status`, and print one line per item.
+- Keep [release records](references/releases.md) current in `project_releases` as builds move toward `released`.
 
 ## Safety
 
