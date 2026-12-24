@@ -16,7 +16,9 @@ Retain detached, foreign or uncertain sessions. Never auto-archive research, rev
    no schedules, no active merge and no live dependencies (including local marketplace previews).
    Read the worker's own turns since kickoff (for example `session_store_sql` turns). A direct user request after
    kickoff sets its current scope: retain until that later scope is verified delivered and recorded in the row.
-   Session files and outputs outside the worktree count as live work.
+   Session files and outputs outside the worktree count as live work. Retain when history is unreadable, the
+   last turn offers choices or asks for feedback in plain text, or `worker_archive` is off. Re-read the
+   latest turn right before `archive_session`; anything newer than the evidence you checked means retain.
 3. Keep unmet requirements blocked on the original task. For separate actionable work verify the matching
    `QUEUE-ADD:` row by confirmed ID or the open issue link in the owning repo. A send receipt is insufficient.
    Dedupe first. Auto-file only with authorized `issue_tracking=auto` for that repo; verify visibility, sanitize

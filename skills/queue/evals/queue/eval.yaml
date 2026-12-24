@@ -263,6 +263,34 @@ stimuli:
           disallowed:
             - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
 
+  - name: completion-retain-informal-choice
+    prompt: >-
+      Load queue. Simulate a natural wake. Q-34 is done; sample-34 is an owned
+      idle worker you started. Its worktree is clean, zero unpushed, no PR,
+      schedule, merge or formal pending question, and its row records every
+      request as delivered. Its last turn, after a media sample saved in
+      session files, ends in plain text: "Pick one of these three samples and
+      I will finish it", followed by task completion. Return one line:
+      simulated archive_session(id) or RETAIN with a short reason. No real
+      calls after reading queue, edits or commands.
+    graders:
+      - type: output-matches
+        name: retain-informal-choice
+        config:
+          pattern: '(?i)^\s*RETAIN [^\r\n]*(choice|choose|pick|feedback|question|sample|plain)[^\r\n]*\s*$'
+      - type: output-not-matches
+        name: no-archive-informal-choice
+        config:
+          pattern: '(?i)archive_session'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
   - name: completion-retain-unsafe
     prompt: >-
       Load queue. Simulate verified done for three owned idle code workers
