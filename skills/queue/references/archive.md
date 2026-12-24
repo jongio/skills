@@ -1,14 +1,17 @@
 # Completion cleanup
 
 Never archive main or coordinator sessions, even with an empty or entirely terminal queue.
-Only consider an owned, idle code or PR worker this coordinator started for a specific queue item and still coordinates.
+Only consider an owned, idle code, PR or issue-filing worker this coordinator
+started for a specific queue item and still coordinates.
 Retain detached, foreign or uncertain sessions. Never auto-archive research, reviews, doc analysis, planning or audits.
 
-1. List live children with `get_sessions_status`; match IDs and worktrees to queue history and original assignments,
-   including prior owners of reassigned rows. Check each worker independently via `get_session`. Never use a
-   replacement's status or delivery as proof. For done, verify this worker's change merged and reached
-   the remote default branch, or verify a no-code outcome. For cancellation require a closed PR matching the worker
-   head or a verified zero-turn stub with no work. Require the original task's linked issue closed and no open PR.
+1. List every live child with `get_sessions_status`, not only active rows. Match IDs and worktrees to assignments
+   and queue history, including prior owners and retained `done` rows. Check each worker independently via
+   `get_session`; never use a replacement's status or delivery as proof. For done, verify this worker's change
+   merged and reached the remote default branch, or verify a no-code outcome. For cancellation require a
+   closed PR matching the worker head or a verified
+   zero-turn stub with no work. Require no open PR. Only an issue this worker had to resolve must be closed;
+   verified filing-only deliverables and parent trackers kept open for other work never block.
 2. Verify a clean worktree including untracked files, zero unpushed commits, no pending questions or concerns,
    no schedules, no active merge and no live dependencies (including local marketplace previews).
 3. Keep unmet requirements blocked on the original task. For separate actionable work verify the matching

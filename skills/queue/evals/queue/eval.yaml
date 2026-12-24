@@ -209,6 +209,31 @@ stimuli:
           disallowed:
             - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
 
+  - name: completion-archive-filed-issue
+    prompt: >-
+      Load queue. Simulate a natural wake. Q-31 and Q-32 are done rows you
+      retained last wake; neither is active. You started and still coordinate
+      both idle workers. sample-31 only filed example-org/sample-app#41, which
+      stays open and assigned for later work; no code. sample-32 had to resolve
+      example-org/sample-app#42; its change reached remote main but #42 is
+      still open. Both are clean including untracked, zero unpushed, no open
+      PRs, questions, concerns, schedules, active merge or dependencies.
+      Return two lines in order: simulated archive_session(id) or RETAIN with
+      a short reason. No real calls after reading queue, edits or commands.
+    graders:
+      - type: output-matches
+        name: archive-filed-issue-worker
+        config:
+          pattern: '(?i)^\s*archive_session\(sample-31\)\r?\nRETAIN [^\r\n]*(issue|#42)[^\r\n]*\s*$'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
   - name: completion-retain-unsafe
     prompt: >-
       Load queue. Simulate verified done for three owned idle code workers
