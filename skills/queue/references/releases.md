@@ -15,7 +15,7 @@ channel TEXT DEFAULT '', target_date TEXT DEFAULT '', shipped_at TEXT DEFAULT ''
 updated_at TEXT NOT NULL);
 ```
 
-Only when `PRAGMA table_info(project_queue)` has no `release_id` row, run
+Only when `project_queue` exists and `PRAGMA table_info(project_queue)` has no `release_id` row, run
 `ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT ''` (SQLite has no `ADD COLUMN IF NOT EXISTS`).
 
 | Field | Meaning |
