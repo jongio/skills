@@ -69,7 +69,8 @@ test("coordinator keeps release records current for read-only consumers", async 
   for (const phrase of [
     "CREATE TABLE IF NOT EXISTS project_releases",
     "status TEXT NOT NULL DEFAULT 'planned'",
-    "ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT ''",
+    "Only when `PRAGMA table_info(project_queue)` has no `release_id` row, run",
+    "`ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT ''`",
     "`planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`",
     "set `released` and record `shipped_at`",
     "`project_releases` array in `<git-common-dir>/project-state.json`",

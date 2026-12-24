@@ -6,16 +6,17 @@ read-only from the coordinator's session SQLite, or from the `project_releases` 
 
 ## Schema
 
-Create it if missing (same schema as `project-setup`), and add `release_id` to `project_queue` when
-`PRAGMA table_info(project_queue)` lacks it. Keep existing rows.
+Create it if missing (same schema as `project-setup`). Keep existing rows.
 
 ```sql
 CREATE TABLE IF NOT EXISTS project_releases (id TEXT PRIMARY KEY, title TEXT NOT NULL,
 target_repo TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',
 channel TEXT DEFAULT '', target_date TEXT DEFAULT '', shipped_at TEXT DEFAULT '', summary TEXT DEFAULT '',
 updated_at TEXT NOT NULL);
-ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT '';
 ```
+
+Only when `PRAGMA table_info(project_queue)` has no `release_id` row, run
+`ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT ''` (SQLite has no `ADD COLUMN IF NOT EXISTS`).
 
 | Field | Meaning |
 |---|---|
