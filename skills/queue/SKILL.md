@@ -9,7 +9,7 @@ description: >-
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.2.3"
+  version: "2.2.4"
 ---
 
 # Queue
@@ -22,7 +22,7 @@ for a release-only update, just update them, reply in one sentence, and start no
 For new work do these steps and nothing else:
 1. Split by deliverable or repo. Ask only for real ambiguity.
 2. **Write one standalone kickoff** per item: the user's words verbatim, repo context (target repo, default branch,
-   and confirmed `project_config` settings such as `delivery_mode` and `merge_policy`), a one-line **Goal**, a
+   confirmed `delivery_mode`, `merge_policy` and `issue_tracking` from `project_config`), a one-line **Goal**, a
    one-line **Done when**, the merge mode (`--merge=auto` when the user confirmed `merge_policy=auto` at setup,
    stated as that authorization; otherwise `--merge=approval`), and: "Build, test, fix, and merge it yourself.
    Rebase on the default branch, run checks and fix conflicts. Send one notice on completion or real blocker
@@ -68,7 +68,7 @@ For new work do these steps and nothing else:
 - On completion, worker stop, release or natural wake, run [decisions](references/decisions.md) and
   [cleanup](references/archive.md) for all live owned children. For verified `done` or `cancelled`, use
   `archive_session` same turn. When two workers edit the same files: tell one to go first, then rebase after merge.
-- Enqueue `QUEUE-ADD:` and return its ID. Only for explicitly blocking requests from verified owned workers:
+- Dedupe `QUEUE-ADD:` by repo/scope; return row ID. Only for explicitly blocking requests from verified owned workers:
   save prerequisite IDs in `description`. After verified pause (no work or jobs running), mark `queued`, retain owner.
   Once every prerequisite succeeds, recheck both limits, reserve `in_progress` with owner, then resume; never respawn.
   Skip waiting parents in FIFO. Report failed dependencies or cycles as blockers.

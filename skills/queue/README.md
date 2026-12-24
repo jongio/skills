@@ -21,7 +21,8 @@ owns the whole job, including the merge, and adds one line to the Project's
   Research stays open until you choose implementation, questions, a detailed issue or another next step.
 - At completion, release or a natural wake, the coordinator [checks live children](references/archive.md)
   against assignment history, including workers replaced on a queue item. It archives eligible workers
-  and records why others must stay, such as unpushed work or a live preview.
+  and records why others must stay, such as unpushed work or a live preview. Separate follow-ups need a verified
+  queue ID or owning-repository issue link before archival. An accepted message alone is insufficient.
 - Queue fills the oldest eligible slots across ordinary and Triage work
   (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
   Workers report completion or blockers directly, without idle subscriptions.

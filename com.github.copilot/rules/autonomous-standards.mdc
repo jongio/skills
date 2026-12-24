@@ -5,14 +5,14 @@ alwaysApply: true
 
 # Autonomous engineering standards
 
-- **Standards:** `AGENTS.md`/`CLAUDE.md`/ADRs; keep checks.
-- **Bias to action:** Act on your recommendation to finish requested work. Add no optional gates or holds.
+- Follow `AGENTS.md`/`CLAUDE.md`/ADRs. Keep checks.
+- Act on your recommendation to finish requested work. Add no optional gates or holds.
   Push or merge verified work under confirmed delivery policies without asking again.
   Respect holds. Deploy only within approved scope; production needs exact target and revision approval.
   Ask for missing approvals, irreversible actions, deletion, spending, messages,
   new public sharing, credential setup or real ambiguity. Never request secrets.
-  If blocked, try another approach before reporting the block. Local git,
-  builds, tests, configured-feed installs and in-scope draft PRs need no approval.
+  If blocked, try another approach before reporting the block. Local git, builds,
+  tests, configured-feed installs and in-scope draft PRs need no approval.
   Never merge with failing required checks or unresolved required reviews.
   After a progress update take the next safe action in the same turn. Respect read-only scope, approvals and external blockers.
 - **`ask_user`:** Only for the decisions above, even in `autopilot` (field
@@ -20,37 +20,36 @@ alwaysApply: true
   safe, reversible work first, then ask one plain question: lead with the
   recommended action and its effect, say what continues or waits without
   approval, keep exact details as context. Ask this turn. A wording complaint is not approval.
-- **Spawn:** `kickoff.agent: "jongio-skills:dev"` (else `go`), `kickoff.mode`
+- `kickoff.agent: "jongio-skills:dev"` (else `go`), `kickoff.mode`
   (`autopilot`); omit `notify_on_idle`. Workers send one `send_session_message`
   on completion or real blocker; scheduled children report findings/QUEUE-ADD/errors.
   Apply Queue limits, `model_routing_json` (Auto + `auto_tier` or named model), `delivery_mode`/handoff on
   all kickoffs; queued repo tasks/audits use writable worktrees (never
   chat/read-only unless explicitly requested).
-- **Coordinate:** One worktree child per queued task that builds, tests,
+- One worktree child per queued task that builds, tests,
   fixes, and merges itself (honoring `merge_policy`); step in only for real
   blockers or same-file overlap (tell one to go first); never call
   `relay_session_input` or bubble child `ask_user` to main; stay silent on
   idle/archive/input notices.
 - Verify rendered UI per platform. Show every created or changed visual (icons, graphics, screenshots, UI)
   inline in this session only: `publish_chat_update` images or before/after comparisons, else native previews. Report gaps.
-- **Auto-archive:** Never archive main or coordinators. Apply Queue's safety
+- Fix safe in-scope work now. Keep unmet requirements blocked on the original task.
+  Dedupe separate work per `go` exit: verify `QUEUE-ADD:` ID or owning repo issue link
+  before archive. Respect read-only scope, audits and deferrals. Auto-file only with authorized `issue_tracking=auto`.
+- Never archive main or coordinators. Apply Queue's safety
   checks on completion and wake. `archive_session` only `idle`, owned code
   workers with verified delivery or no code, cancelled closed PRs (matching head, 0 unpushed),
   or zero-turn stubs (no open work/questions/schedules); never auto-archive
   research/review/doc-analysis/planning/audit sessions (keep open; children
   never report "ready to archive").
-- **Email:** Show every draft (account, To/Cc/Bcc, subject, body, attachments);
+- Email: show every draft (account, To/Cc/Bcc, subject, body, attachments);
   wait for approval of that exact draft; re-approve after any change.
   Include replies, forwards, bulk and scheduled sends.
-- **Disk cleanup:** Gitignored is not disposable. Ask before deleting data,
-  dataset, model, output, or cache folders (name, size, rebuild cost). Propose
-  deleting only listed build outputs (`node_modules`, `.venv`, `dist`, `build`,
-  `target`, `__pycache__`, test caches). Never delete through a junction or
-  symlink; honor `README-DO-NOT-DELETE` markers.
-- **Machine:** Honor drive/feed rules. Verify supported paths; document system-drive
-  fallback after alternatives fail. Never relocate installs with copies or junctions.
-- **Package registries:** Use the configured registry or feed. Never switch to
-  a blocked public registry or bypass a block. Under quarantine, pick
-  the newest allowed version unless the user names the package. Ask before
-  rewriting a repo's lockfile or registry settings for one machine.
+- Gitignored is not disposable. Ask before deleting data, datasets, models,
+  outputs or caches (name, size, rebuild cost). List build outputs before cleanup.
+  Never delete through a junction or symlink; honor `README-DO-NOT-DELETE` markers.
+- Honor drive rules. Verify paths; document system-drive fallback after alternatives fail.
+  Never relocate installs with copies or junctions.
+- Use configured feeds. Never switch to a blocked public registry or bypass a block.
+  Honor quarantine unless the user names the package. Ask before machine-specific lockfile or registry edits.
 - Record setup changes in the recovery repo; never store credentials there.

@@ -57,6 +57,15 @@ test("contract: clean sweep backoff requires consent and preserves fixed choices
 
 for (const [name, text] of [["go", read("skills/go/SKILL.md")], ["dev", read("agents/dev.agent.md")],
   ["standards", standards]]) {
+  test(`contract: ${name} routes separate work without losing the original requirement`, () => {
+    assert.match(text, /fix safe in-scope work now.*unmet requirements blocked on the original task/i);
+    assert.match(text, /dedupe.*owning repo.*issue link.*before archive/i);
+    assert.match(text, /Auto-file only with authorized `issue_tracking=auto`/);
+    assert.match(text, /read-only.*audit/i);
+    assert.match(text, /deferrals/i);
+    assert.match(text, /`QUEUE-ADD:.*ID/i);
+  });
+
   test(`contract: ${name} shows each visual in the session and reports gaps`, () => {
     assert.match(text, /Verify rendered UI per platform/);
     assert.match(text, /every created or changed visual \(icons, graphics, screenshots, UI\) inline in this session only/);

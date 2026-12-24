@@ -20,6 +20,9 @@ self-check and fixes confirmed findings. Failed required tests, lint, or builds
 block handoff until fixed. `pr` then owns Git, CI, reviews, and merge, and the
 default merge mode still waits for your approval.
 Only `pr` invokes `doc-doctor`, so calling `go` does not run it twice.
+At closeout, unfinished requirements stay on the original task. Separate actionable findings get a confirmed
+queue ID or owning-repository issue link. Automatic filing requires authorized `issue_tracking=auto` for that
+repository. Read-only audits report findings without writes; explicit deferrals stand.
 `go` runs every workflow step on every run, including an independent review, and
 always calls `pr`. When publishing is not allowed or possible, `pr` stops after
 its local stages and reports "not published".

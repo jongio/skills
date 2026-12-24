@@ -73,6 +73,9 @@ test("completion triggers safe archival without idle subscriptions", async () =>
   assert.match(rules, /busy.*retain.*worker ID.*reason.*Preserve kickoff, replacement owner and status.*Retry all checks/i);
   assert.match(rules, /untracked.*zero unpushed.*live dependencies.*preview/);
   assert.match(rules, /record.*reason.*next natural reconciliation.*never poll/i);
+  assert.match(flat, /Dedupe `QUEUE-ADD:` by repo\/scope; return row ID/);
+  assert.match(rules, /confirmed ID or the open issue link in the owning repo.*send receipt is insufficient/i);
+  assert.match(rules, /tracking fails, retain the worker with owner and retry action.*If all checks pass, call `archive_session`/);
 });
 
 test("safety keeps intake read-only and merges behind required checks", () => {

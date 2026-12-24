@@ -8,10 +8,15 @@ Retain detached, foreign or uncertain sessions. Never auto-archive research, rev
    including prior owners of reassigned rows. Check each worker independently via `get_session`. Never use a
    replacement's status or delivery as proof. For done, verify this worker's change merged and reached
    the remote default branch, or verify a no-code outcome. For cancellation require a closed PR matching the worker
-   head or a verified zero-turn stub with no work. Require any linked issue closed and no open PR.
+   head or a verified zero-turn stub with no work. Require the original task's linked issue closed and no open PR.
 2. Verify a clean worktree including untracked files, zero unpushed commits, no pending questions or concerns,
    no schedules, no active merge and no live dependencies (including local marketplace previews).
-3. If all checks pass, call `archive_session` with the verified worker ID now. Verify success before recording it.
+3. Keep unmet requirements blocked on the original task. For separate actionable work verify the matching
+   `QUEUE-ADD:` row by confirmed ID or the open issue link in the owning repo. A send receipt is insufficient.
+   Dedupe first. Auto-file only with authorized `issue_tracking=auto` for that repo; verify visibility, sanitize
+   evidence and follow templates and assignment rules. Respect read-only scope, audits and explicit deferrals.
+   If tracking fails, retain the worker with owner and retry action.
+4. If all checks pass, call `archive_session` with the verified worker ID now. Verify success before recording it.
    If busy, blocked, uncertain or unsuccessful, retain and record the worker ID and concrete reason in `description`
    or project notes if unmatched. Preserve kickoff, replacement owner and status. Retry all checks on the
    next natural reconciliation. Never poll or subscribe to idle. Skip already archived workers.

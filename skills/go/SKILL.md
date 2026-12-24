@@ -3,12 +3,12 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.5.4"
+  version: "1.5.5"
 ---
 
 # Go
 
-Plan, implement, verify, then hand the work to `pr`. Preserve the user's goal, scope, and existing changes.
+Preserve the user's goal, scope and existing changes.
 
 ## Bias to action
 
@@ -31,8 +31,7 @@ Plan, implement, verify, then hand the work to `pr`. Preserve the user's goal, s
   in-app browser last for unsupported operations. Never bypass denied access, cost, production or permission gates.
 - After a progress update, take the next safe action in the same turn without re-asking. Respect read-only scope,
   required approvals and external blockers. State what would unblock remaining work.
-- A pre-existing failure unrelated to the task never blocks the requested change. Build and test the change first; fix
-  a small unrelated failure in a separate commit, or report it at the merge step.
+- Keep unrelated failures separate; route them at closeout. Required checks still apply.
 
 ## Worktree
 
@@ -75,18 +74,15 @@ recommends and continue; ask only for the decisions listed in Bias to action.
 
 1. **Understand the change.** Read repository instructions and current work. Map affected journeys, equivalent entry
    points, their shared behavior owner, trust boundaries, and host-specific test needs. Do not expand scope. Search
-   sibling workspace crates/packages for existing safety, parsing, or domain primitives, respect layer direction, and
-   inspect feature-flag definitions before editing gated paths. Compare with sibling code for expected size and
-   configuration style. Do not add speculative flags, formats, or options without a confirmed caller. If the branch
+   sibling packages for reusable primitives, respect layer direction and inspect feature flags before editing.
+   Match sibling size and style. Avoid speculative flags, formats or options. If the branch
    already has an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is off before tests or edits.
 2. **Plan and test.** State a short plan, expected diff footprint, and acceptance criteria. For changes over 200 net
    production lines, new public surface, or high-risk auth, billing, schema, or release boundaries, run `gut-check` on
-   the design and apply its recommendation; skip it for smaller routine fixes. Judge existing branch commits on merit
-   without sunk-cost bias. Put separable deliverables in `queue` as follow-ups instead of bundling them. Run
-   `test-doctor fix` on the affected scope, add focused regression tests, and run only relevant tests before final
-   verification. A local check cannot prove cross-host behavior; report missing host evidence. Queue pre-existing
-   infrastructure hardening as optional follow-ups instead of blocking a targeted fix.
+   the design and apply its recommendation; skip it for smaller routine fixes. Judge existing commits on merit.
+   Run `test-doctor fix` on the affected scope, add focused regression tests and run relevant checks.
+   A local check cannot prove cross-host behavior; report missing host evidence.
 3. **Implement and verify.** Verify rendered UI per platform. Show every created or changed visual (icons, graphics,
    screenshots, UI) inline in this session only: `publish_chat_update` images or before/after comparisons, else native
    previews. Report gaps. Keep code and tests as simple as possible while meeting all requirements. Reuse existing
@@ -141,8 +137,15 @@ prose or `task_complete`.
 
 ## Exit criteria
 
-Report the verified result, one line per workflow step with its outcome, and any remaining follow-ups. In `pr` mode,
-claim completion only after GitHub confirms the intended head merged with expected reviews complete. In approval mode,
+Before handoff and closeout, fix safe in-scope work now. Keep unmet requirements blocked on the original task
+with owner and next action. Respect explicit deferrals. Read-only or audit-only: report findings without writes.
+For verified separate work, dedupe in the owning repo's queue and open issues. Reuse matches; otherwise send
+`QUEUE-ADD: <repo>: <request>` when authorized. Auto-file only with authorized `issue_tracking=auto` for that repo
+(default off); check visibility, sanitize evidence, follow templates and assignment rules. Verify and record
+the confirmed queue ID or open issue link before archive. A receipt alone is insufficient. Recheck uncertain writes
+before retry. If untracked, retain the session with owner and retry action.
+Report verified references. In `pr` mode, claim completion only after GitHub confirms the intended head merged
+with expected reviews complete. In approval mode,
 report "awaiting merge approval; not merged" until confirmation arrives. When publishing is not allowed or possible,
 report "not published" with the reason and `pr`'s local result. In `local-main` mode, distinguish "committed and
 handed off" from a verified local merge, and say whether `origin` was pushed.

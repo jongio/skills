@@ -121,6 +121,17 @@ test("published usage preserves the install command and documents finishing beha
   }
 });
 
+test("closeout verifies durable references and respects read-only and failed tracking", () => {
+  const exit = flat.split("## Exit criteria")[1];
+  assert.match(exit, /Read-only or audit-only: report findings without writes/);
+  assert.match(exit, /default off.*visibility.*sanitize evidence.*templates and assignment rules/);
+  assert.match(exit, /receipt alone is insufficient.*Recheck uncertain writes before retry.*retain the session with owner and retry action/);
+  for (const name of ["closeout-route-actionable-work", "closeout-read-only-audit"]) {
+    const scenario = evalSpec.split(`  - name: ${name}\n`)[1].split("\n  - name: ")[0];
+    assert.match(scenario, /type: skill-invocation.*required: \[go\].*type: diff-empty.*type: tool-calls.*disallowed:.*archive_session/s);
+  }
+});
+
 test("evals cover merge modes, design checks that continue, and the publication boundary", () => {
   for (const name of ["default-merge-approval", "auto-merge-handoff", "explicit-approval-override",
     "conflicting-merge-modes", "publication-boundary-runs-full-flow", "gut-check-redesigns-weak-deferred-slice",
