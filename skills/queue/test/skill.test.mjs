@@ -64,8 +64,9 @@ test("safety keeps intake read-only and merges behind required checks", () => {
 
 test("coordinator keeps release records current for read-only consumers", async () => {
   const releases = (await readFile(new URL("../references/releases.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
-  assert.match(flat, /\[release records\]\(references\/releases\.md\) current in `project_releases`/);
+  assert.match(flat, /Keep \[release records\]\(references\/releases\.md\) current;/);
   assert.match(flat, /`heavy`, and `release_id` when it ships in a release/);
+  assert.match(flat, /for a release-only update, just update them, reply in one sentence, and start no worker/);
   for (const phrase of [
     "CREATE TABLE IF NOT EXISTS project_releases",
     "status TEXT NOT NULL DEFAULT 'planned'",
@@ -73,6 +74,7 @@ test("coordinator keeps release records current for read-only consumers", async 
     "`ALTER TABLE project_queue ADD COLUMN release_id TEXT DEFAULT ''`",
     "`planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`",
     "set `released` and record `shipped_at`",
+    "For an existing `id`, keep its status and other lifecycle fields",
     "`project_releases` array in `<git-common-dir>/project-state.json`",
     "never delete release rows",
   ]) {

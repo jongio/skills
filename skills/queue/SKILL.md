@@ -24,8 +24,9 @@ data-deleting, costly, messaging, or publishing actions, or when the request is 
 
 ## Workflow
 
-For Project Triage handoffs and reopen requests, use the [Triage workflow](references/triage.md) first.
-For ordinary queue requests, do these steps and nothing else:
+For Project Triage handoffs and reopen requests, use the [Triage workflow](references/triage.md) first. Keep
+[release records](references/releases.md) current; for a release-only update, just update them, reply in one
+sentence, and start no worker. For other queue requests, do these steps and nothing else:
 
 1. **Split only clearly separate work** into one item per deliverable or target repo. Ask once only when the request
    is truly ambiguous.
@@ -71,7 +72,6 @@ instead of spawning.
   With Triage enabled, also check waiting Triage decisions using its claim gate before filling free slots.
 - `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
   row's `status`, and print one line per item.
-- Keep [release records](references/releases.md) current in `project_releases` as builds move toward `released`.
 
 ## Safety
 

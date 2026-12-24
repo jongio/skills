@@ -33,8 +33,8 @@ Only when `PRAGMA table_info(project_queue)` has no `release_id` row, run
 
 ## Lifecycle
 
-1. **Plan:** when the user names a release or asks to ship a set of items, upsert a `planned` row and set
-   `release_id` on the queue items that ship in it.
+1. **Plan:** when the user names a new release, insert a `planned` row. For an existing `id`, keep its status and
+   other lifecycle fields. Either way, set `release_id` on the queue items that ship in it.
 2. **Build:** set `in_progress` when the first item for the release starts.
 3. **Test:** set `testing` when its items are merged and the build is under verification.
 4. **Ship:** set `shipping` while the release is being published or rolled out.
