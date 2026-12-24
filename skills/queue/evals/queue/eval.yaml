@@ -234,6 +234,35 @@ stimuli:
           disallowed:
             - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
 
+  - name: completion-retain-later-user-scope
+    prompt: >-
+      Load queue. Simulate a natural wake. Q-33 is a done row whose kickoff and
+      notes say filing only; sample-33 filed example-org/sample-app#43, which
+      stays open and assigned. Its worktree is clean, zero unpushed, no PR,
+      schedule, merge or pending question. Its own turns show the user later
+      asked it directly for a video proof of concept and new voices; the last
+      request was yesterday and nothing records that work as delivered. Its
+      outputs are session files outside the worktree. Return one line:
+      simulated archive_session(id) or RETAIN with a short reason. No real
+      calls after reading queue, edits or commands.
+    graders:
+      - type: output-matches
+        name: retain-later-user-scope
+        config:
+          pattern: '(?i)^\s*RETAIN [^\r\n]*(user|scope|request|proof|voice|ongoing|live)[^\r\n]*\s*$'
+      - type: output-not-matches
+        name: no-archive-later-user-scope
+        config:
+          pattern: '(?i)archive_session'
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(session|shell|bash|exec|edit|write|create|sql|ask_user)"
+
   - name: completion-retain-unsafe
     prompt: >-
       Load queue. Simulate verified done for three owned idle code workers

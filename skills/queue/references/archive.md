@@ -14,6 +14,9 @@ Retain detached, foreign or uncertain sessions. Never auto-archive research, rev
    verified filing-only deliverables and parent trackers kept open for other work never block.
 2. Verify a clean worktree including untracked files, zero unpushed commits, no pending questions or concerns,
    no schedules, no active merge and no live dependencies (including local marketplace previews).
+   Read the worker's own turns since kickoff (for example `session_store_sql` turns). A direct user request after
+   kickoff sets its current scope: retain until that later scope is verified delivered and recorded in the row.
+   Session files and outputs outside the worktree count as live work.
 3. Keep unmet requirements blocked on the original task. For separate actionable work verify the matching
    `QUEUE-ADD:` row by confirmed ID or the open issue link in the owning repo. A send receipt is insufficient.
    Dedupe first. Auto-file only with authorized `issue_tracking=auto` for that repo; verify visibility, sanitize
