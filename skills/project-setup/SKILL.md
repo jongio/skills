@@ -10,7 +10,7 @@ description: >-
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.2.3"
+  version: "2.3.0"
 ---
 
 # Project Setup
@@ -35,7 +35,7 @@ metadata:
    - **`merge_policy`**: `ask` (default; the worker asks the user once before merging) or `auto` (workers merge when
      clean). **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
-   - `issue_tracking`: `off` (default) or `auto` (dedupe or file in `target_repo`; save `owner/repo#N` in `issue_ref`).
+   - `issue_tracking`: `off` (default) or `auto` (file through `pr`'s release-aware issue contract; save `issue_ref`).
    - **`worker_agent`** (`"jongio-skills:dev"`) and **`worker_mode`** (`autopilot` default, opt-in `plan`). If the
      spawn schema omits `kickoff.agent`, the kickoff asks the worker to invoke `go` first.
    - **`max_active_workers`**: all active workers including Triage (default 4). **`max_heavy_workers`**:
@@ -56,8 +56,8 @@ metadata:
    - **`session_board`**: `on-request` (default) or `auto`; open with `input: { scope: "fleet" }`.
    - **`triage`**: `off` (default) or `on` (show [options and read-only preview](references/triage.md) only then).
      On confirmed off, persist `enabled: false` in `triage_policy_json` before clearing only the Triage schedule.
-   - **Releases** (optional): save known upcoming releases as `planned` `project_releases` rows; turn free-text
-     release plans in `project_config` into rows (keep the old keys); never invent dates or versions.
+   - **Releases** (optional): save known releases as `planned` `project_releases` rows, keeping approved order and
+     horizon; turn free-text plans into rows (keep old keys); never invent dates or versions. Plans authorize no work.
 
 3. **Persist state.**
    - Use session-only storage (Project SQLite or untracked `<git-common-dir>/project-state.json`):
@@ -72,7 +72,7 @@ metadata:
      updated_at TEXT NOT NULL);
      ```
      On re-run, check `PRAGMA table_info(project_queue)` and `ALTER TABLE project_queue ADD COLUMN` for missing
-     columns (including `release_id`); keep legacy columns and rows.
+     columns (including `release_id` and Queue's `priority`); keep legacy columns and rows.
    - **Release records:** `project_releases` is the release history dashboards and apps read without a skill. `status`
      is `planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`; dates are ISO 8601 (`''` when
      unknown); `project_queue.release_id` names the release an item ships in. `queue` keeps rows current.
@@ -96,8 +96,8 @@ metadata:
   Default coordinators to `interactive` where supported. Honor explicit modes; report unsupported switches.
   Dispatch eligible independent work before blocking prompts and on available turns. Never answer to free capacity.
   Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts.
-- Stay silent after kickoffs and on routine notifications. Apply Queue's decision rules at worker stops and natural
-  wakes. Intervene when two workers edit the same files (tell one to go first).
+- Stay silent after kickoffs and routine notices. At worker stops, release progress and wakes apply Queue's decisions
+  and rolling refill. Intervene when two workers edit the same files (higher priority goes first).
 - Route missing prerequisites in another attached repo as a new `queue` item; never ask the user just to route repos.
 - `ask_user` for `merge_policy=ask` merges: `<repo/task/session>: <decision>` in `title`, impact in `description`.
   **Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main coordinator.**

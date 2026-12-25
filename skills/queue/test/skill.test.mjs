@@ -90,13 +90,14 @@ test("safety keeps intake read-only and merges behind required checks", () => {
   assert.match(flat, /never merge with failing required checks or unresolved required reviews/);
   assert.match(flat, /When `merge_policy=ask`, ask the user once before merging/);
   assert.match(flat, /Never spawn grandchild sessions/);
+  assert.match(flat, /File new issues through `pr` \(release-aware: item's release or `Later`\)/);
 });
 
 test("coordinator keeps release records current for read-only consumers", async () => {
   const releases = (await readFile(new URL("../references/releases.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(flat, /Keep \[release records\]\(references\/releases\.md\) current;/);
   assert.match(flat, /`heavy`, and `release_id` when it ships in a release/);
-  assert.match(flat, /for a release-only update, just update them, reply in one sentence, and start no worker/);
+  assert.match(flat, /for a release-only update, just update them, reply once and refill/);
   for (const phrase of [
     "CREATE TABLE IF NOT EXISTS project_releases",
     "status TEXT NOT NULL DEFAULT 'planned'",
@@ -113,6 +114,43 @@ test("coordinator keeps release records current for read-only consumers", async 
   assert.doesNotMatch(releases, /[\u2013\u2014]/);
 });
 
+test("release progress and wakes roll authorized work forward without turning status into dispatch", async () => {
+  const releases = (await readFile(new URL("../references/releases.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(flat, /release progress or wake, reconcile verified outcomes, then \[refill\]\(references\/priority\.md#refill\)/);
+  assert.match(flat, /\[rolling window\]\(references\/releases\.md#rolling-window\)/);
+  assert.match(flat, /`\/queue status`[^.]+\. No writes\./);
+  assert.match(releases, /As soon as the candidate's delivery inputs are isolated.*actively start or resume.*verification, authentication or review waits, and shipping/);
+  assert.match(releases, /frozen main tip, contend for an occupied device.*Continue safe preparation in the worker's own worktree/);
+  assert.match(releases, /On verified release or cancellation, advance to the next confirmed candidate and repeat at the same refill/);
+  assert.match(releases, /while `sample-a` ships, start `sample-b`; when `sample-b` .* ships, start eligible `sample-c`/);
+  assert.match(releases, /leave planning-only rows, `Later` issues, unapproved scope, and releases beyond the window untouched/);
+  assert.match(releases, /A reservation, planning note, or issue assignment alone does not advance it/);
+});
+
+test("coordinator-managed priority puts active build work first without new authority", async () => {
+  const priority = (await readFile(new URL("../references/priority.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(flat, /\[`priority`\]\(references\/priority\.md\)/);
+  assert.match(priority, /try the delivery candidate and its actual prerequisites first, then authorized work in its isolated immediate successor, then ordinary independent work/);
+  for (const phrase of [
+    "It never grants authority: merge, push, release, and hold rules stay exactly as they are",
+    "`ALTER TABLE project_queue ADD COLUMN priority INTEGER DEFAULT 1`",
+    "a row without `priority` counts as `1`",
+    "Actual blockers inherit build priority",
+    "Released, cancelled, or planned releases give no boost",
+    "Never move an item into a release to raise its priority",
+    "without `project_releases` rows every item uses its stored value, so the queue stays FIFO",
+    "use lowest effective priority, then oldest enqueue time (FIFO",
+    "Count reservations, unresolved launches and owned `blocked` rows",
+    "requeue only with proof it did not occur",
+    "A request to pause is not released capacity",
+    "If none can yield safely, the build item waits",
+    "Never start a new worker for it",
+  ]) {
+    assert.ok(priority.includes(phrase), `missing priority rule: ${phrase}`);
+  }
+  assert.doesNotMatch(priority, /[\u2013\u2014]/);
+});
+
 test("evals cover spawn intake, child forwarding, overlap, and status", () => {
   const names = [...evalSpec.matchAll(/^  - name: (\S+)$/gm)].map((match) => match[1]);
   for (const name of [
@@ -121,6 +159,8 @@ test("evals cover spawn intake, child forwarding, overlap, and status", () => {
     "queue-overlap-tells-one-to-go-first",
     "queue-status-reads-list",
     "queue-tracks-release-progress",
+    "queue-prioritizes-active-build-work",
+    "queue-rolls-authorized-releases-during-shipping",
   ]) {
     assert.ok(names.includes(name), `missing eval ${name}`);
   }

@@ -134,6 +134,18 @@ Unknown scope, incomplete discovery, permissions, or failed verification are rep
 as **merged with issue reconciliation pending**, independently of branch cleanup.
 See the shared [issue reconciliation contract](references/issue-reconciliation.md).
 
+### New issues in release-aware projects
+
+When Project state tracks releases (`project_releases`), every new issue this
+workflow or a Project worker files is deduped, created once, placed in the
+existing GitHub release tracker (a Project single-select release field, or
+milestones already used as the tracker), and verified by readback. Explicit
+scope wins, unscheduled work goes to `Later`, and only `planned` or
+`in_progress` releases accept new issues. Blocked placement is reported as
+**issue filed, release assignment pending** without creating a duplicate.
+Projects without release records file issues unchanged. See the
+[issue release assignment contract](references/issue-release-assignment.md).
+
 ## Progress and blocked work
 
 During long-running execution, report the current stage, elapsed time, last

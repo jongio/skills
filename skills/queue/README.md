@@ -36,6 +36,11 @@ owns the whole job, including the merge, and adds one line to the Project's
   current (`planned` -> `in_progress` -> `testing` -> `shipping` ->
   `released`) and links queue items to the release they ship in with
   `release_id`.
+- Orders eligible work by [priority](references/priority.md) and a
+  [rolling release window](references/releases.md#rolling-window): the
+  delivery candidate and its actual prerequisites go first; isolated
+  next-release work starts in spare capacity during verification, approval
+  waits, and shipping. Holds, limits, owners, and FIFO ties are preserved.
 - The optional [15-minute check](references/check.md) wakes the same coordinator while work can advance.
   It stops automatically when idle and resumes for new work. Explicit off stays off. Each wake uses a session turn.
 

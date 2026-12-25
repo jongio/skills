@@ -70,6 +70,8 @@ test("workflow keeps its order and treats design and readiness skills as inline 
   assert.match(workflow, /`pr` owns documentation checks, commit, publication, reviews, CI, and merge/);
   assert.match(workflow, /never stop or go idle while a requested reviewer or required CI check on the current head is pending/);
   assert.match(workflow, /disable it \(`gh pr merge <number> -R <owner\/repo> --disable-auto`\) and confirm it is off/);
+  assert.match(workflow, /new issue \(including `issue_tracking=auto`\), file it through `pr`'s Filing issues contract/);
+  assert.match(pr, /## Filing issues/);
 });
 
 test("review and implementation keep quality and simplicity checks", () => {

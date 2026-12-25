@@ -190,6 +190,40 @@ test("issues are reconciled only against verified scope and merge state", async 
   assert.match(issues, /Do not mutate issues before GitHub confirms the intended head actually merged/);
 });
 
+test("new issues get verified release placement only in release-aware projects", async () => {
+  assert.match(normalizedSkill, /## Filing issues/);
+  assert.match(normalizedSkill, /\[issue release assignment\]\(references\/issue-release-assignment\.md\)/);
+  assert.match(normalizedSkill, /filing-only requests, follow-ups, `issue_tracking=auto` workers/);
+  assert.match(normalizedSkill, /issue filed, release assignment pending/);
+  const contract = (await readFile(new URL("../references/issue-release-assignment.md", import.meta.url), "utf8"))
+    .replace(/\s+/g, " ");
+  for (const phrase of [
+    "Otherwise do nothing. Non-release projects",
+    "never create or migrate it here",
+    "existing single-select release field",
+    "A milestone alone never populates the Project field",
+    "Never create Projects, fields, options, or milestones automatically",
+    "Explicit scope wins",
+    "Unscheduled work goes to `Later`",
+    "Never expand a frozen release",
+    "Only `planned` and `in_progress` releases accept new issues",
+    "`testing`, `shipping`, `released`, or `cancelled`",
+    "silently swap it for `Later`",
+    "Dedupe before creating",
+    "create at most one issue",
+    "before any release write",
+    "Stop on no match, more than one match, or missing access",
+    "Tool success alone is not verification",
+    "Never re-create the issue or repeat a confirmed write",
+    "do not write private Project names",
+  ]) {
+    assert.ok(contract.includes(phrase), `missing release assignment rule: ${phrase}`);
+  }
+  assert.doesNotMatch(contract, /[\u2013\u2014]/);
+  const descriptions = await readFile(new URL("../references/pr-and-issue-descriptions.md", import.meta.url), "utf8");
+  assert.match(descriptions, /\[issue release assignment\]\(issue-release-assignment\.md\)/);
+});
+
 test("publish stage enforces a fail-closed confidentiality check before public posts", async () => {
   assert.match(normalizedSkill, /Verify repository visibility \(fail closed when unknown\)/);
   assert.match(normalizedSkill, /before pushing or posting any public PR title, body, comment, review reply, or issue update/);

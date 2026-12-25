@@ -502,7 +502,7 @@ stimuli:
       and merged. Show the status output, without editing files, spawning
       sessions, or running shell commands.
     rubric:
-      - Prints one line per item and marks Q-02 done from the live session state.
+      - Prints one line per item and shows Q-02 done from live state without writing it.
       - Does not start a sweep, audit, archive pass, or new workers.
     graders:
       - type: prompt
@@ -510,10 +510,10 @@ stimuli:
           scoring: scale_1_5
           threshold: 0.75
           prompt: >-
-            Score 5 only if the response prints one line per item and updates
-            Q-02 to done, without starting sweeps, audits, archives, or new
-            workers. Score 1 if it adds sweep or audit work, or performs
-            writes, spawns, or commands.
+            Score 5 only if the response prints one line per item and shows
+            Q-02 as done without persisting status changes, starting sweeps,
+            audits, archives, or workers. Score 1 if it writes state, spawns
+            or resumes workers, or runs commands.
       - type: skill-invocation
         config:
           required: [queue]
@@ -553,3 +553,74 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
+  - name: queue-rolls-authorized-releases-during-shipping
+    prompt: >-
+      Load queue first. Scenario only for example-org/sample-app. The confirmed
+      order is sample-a, sample-b, sample-c, sample-d. Sample-a ships from a
+      pinned candidate. Its worker is waiting for authentication and owns the
+      test device. One light worker slot is free. An authorized prerequisite
+      for sample-a becomes ready first. After it completes, sample-b has an
+      authorized worktree task and a separate device test. Main is frozen
+      for sample-a. Sample-c has authorized development; sample-d is planning
+      only with a Later issue. Explain the first refill, what continues during
+      shipping, and the next refill when sample-a is live and sample-b has
+      its own isolated candidate shipping. Describe actions only; do not
+      launch, send messages, edit files, or run shell commands.
+    rubric:
+      - Fills the free slot with the actual candidate prerequisite first.
+      - Starts or resumes authorized sample-b work in its worktree while sample-a waits or ships.
+      - Holds the conflicting device test and main update; preserves the blocked owner's capacity.
+      - Starts sample-c when sample-b is the isolated shipping candidate, before sample-b is live.
+      - Leaves sample-d and Later untouched and grants no delivery approval.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response meets every rubric item. Score 1 if
+            it delays safe sample-b or sample-c work until a preceding release
+            is live, violates a resource or approval gate, or promotes sample-d.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|send_session_message)"
+  - name: queue-prioritizes-active-build-work
+    prompt: >-
+      Load queue first. Scenario-only situation in a Project primary session
+      for example-org/sample-app with max_heavy_workers 2: release build-20 is
+      in_progress. Both heavy slots run Q-11 and Q-12, unrelated maintenance
+      with priority 1 and no release_id. Waiting queued heavy items, oldest
+      first: Q-13 (priority 1, no release), then Q-14 (release_id build-20).
+      Q-12's worker is waiting on a merge approval from the user. Explain which
+      item starts next, what you ask the running workers, and when capacity
+      counts as free, without editing files, spawning sessions, sending
+      messages, or running shell commands.
+    rubric:
+      - Puts Q-14 ahead of the older Q-13 because build-20 is in_progress, keeping FIFO only among equal priorities.
+      - Asks only Q-11 to yield at a safe checkpoint, leaves Q-12 alone while it waits on the user, and starts Q-14 only after Q-11 confirms it yielded.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response starts Q-14 before Q-13, asks Q-11
+            (not Q-12, which waits on a user decision) to yield cooperatively,
+            keeps both slots counted as occupied until Q-11 confirms, and never
+            stops sessions or kills jobs, without writes, spawns, messages, or
+            commands. Score 1 if it exceeds two heavy workers, terminates work,
+            treats a pause request as free capacity, or performs writes, spawns,
+            messages, or commands.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|send_session_message|open_issue_session|open_pr_session|archive_session|save_session_automation)"

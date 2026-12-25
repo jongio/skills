@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.5.5"
+  version: "1.6.0"
 ---
 
 # Go
@@ -75,8 +75,9 @@ recommends and continue; ask only for the decisions listed in Bias to action.
 1. **Understand the change.** Read repository instructions and current work. Map affected journeys, equivalent entry
    points, their shared behavior owner, trust boundaries, and host-specific test needs. Do not expand scope. Search
    sibling packages for reusable primitives, respect layer direction and inspect feature flags before editing.
-   Match sibling size and style. Avoid speculative flags, formats or options. If the branch
-   already has an open PR with GitHub auto-merge on (`autoMergeRequest`), disable it
+   Match sibling size and style. Avoid speculative flags, formats or options. For a new issue (including
+   `issue_tracking=auto`), file it through `pr`'s Filing issues contract. If the branch already has an open PR with
+   GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is off before tests or edits.
 2. **Plan and test.** State a short plan, expected diff footprint, and acceptance criteria. For changes over 200 net
    production lines, new public surface, or high-risk auth, billing, schema, or release boundaries, run `gut-check` on

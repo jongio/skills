@@ -31,6 +31,9 @@ and local multi-session workspaces.
   files. `project_releases` gives each Project a standard, machine-readable
   release history (status, version, channel, target date, shipped time) that
   dashboards and companion apps can read without calling a skill.
+- Preserves the approved release order and planning horizon. Queue starts
+  authorized next-release development while the isolated candidate ships;
+  tracking a release adds no execution or delivery permission.
 - Optionally configures [per-issue Triage](references/triage.md). Setup
   previews recent issues before saving. Triage and its schedule default to
   off, and each repository defaults to read-only.

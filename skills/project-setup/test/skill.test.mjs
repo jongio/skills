@@ -35,6 +35,7 @@ test("settings cover delivery, merge policy, workers, heavy-work limit, models, 
     "pr_copilot_review",
     "pr_reviewers_json",
     "issue_tracking",
+    "`pr`'s release-aware issue contract",
     '**`worker_agent`** (`"jongio-skills:dev"`)',
     "**`max_heavy_workers`**",
     "model_routing_json",
@@ -69,10 +70,13 @@ test("release records follow the published project_releases contract", () => {
     "target_repo TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',",
     "channel TEXT DEFAULT '', target_date TEXT DEFAULT '', shipped_at TEXT DEFAULT '', summary TEXT DEFAULT '',",
     "release_id TEXT DEFAULT ''",
-    "(including `release_id`)",
+    "(including `release_id` and Queue's `priority`)",
     "`planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`",
     "same-named top-level array of row objects (`project_config`, `project_queue`, `project_releases`)",
     "never invent dates or versions",
+    "keeping approved order and horizon",
+    "Plans authorize no work",
+    "release progress and wakes apply Queue's decisions and rolling refill",
   ]) {
     assert.ok(flat.includes(phrase), `missing release contract: ${phrase}`);
   }
@@ -85,7 +89,7 @@ test("coordination follows queue's spawn model without sweep or lock machinery",
   assert.match(flat, /Follow `queue`: one standalone kickoff and worktree worker per item/);
   assert.match(flat, /Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts/);
   assert.match(flat, /Stay silent after kickoffs/);
-  assert.match(flat, /when two workers edit the same files \(tell one to go first\)/);
+  assert.match(flat, /when two workers edit the same files \(higher priority goes first\)/);
   assert.match(flat, /Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main coordinator/);
   for (const removed of [/release_freeze/, /velocity/i, /single-writer/, /ready_to_merge/, /post_rebase_checks/, /archive gate/i]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);
