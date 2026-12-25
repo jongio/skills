@@ -23,7 +23,8 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
 3. **Record and claim.** Save the issue/token, decision and action (`none` for Defer/notice/manual handoff) with `decide`.
    Store `user` or `policy` origin and JSON `effect_scope` with the confirmed `targetRepo`, assignee or instructions.
    For dispatch include boolean `heavy` (missing means heavy) and UTC ISO `decidedAt` in `effect_scope` at decision.
-   Preserve `decidedAt` across retries. Order with queued `updated_at` by instant then queue ID; legacy undated
+   Preserve `decidedAt` across retries. Use [Queue refill](priority.md#refill) for every dispatch. Within equal
+   release group and priority, order with queued `updated_at` by instant then queue ID; legacy undated
    decisions go first by queue ID.
    For auto-go, also save verified `area` (if known), `labels`, and booleans `evidenceComplete`, `straightforward`,
    and `existingWork`. Recheck those facts before claiming. SQL requires the first matching route's pre-approval.
@@ -54,7 +55,7 @@ Run `schema` after ensuring `project_queue` includes `owner_session_id`, even on
 for both paths even with Triage disabled: `active` counts all workers, `occupied` the heavy subset. Until verified, keep
 claimed Triage launches `blocked` and ordinary reservations `in_progress` with empty owner.
 Keep `owner_session_id` when a worker blocks. Without a Triage store count `in_progress` and owned `blocked`
-rows until verified completion, cancellation or Queue's verified prerequisite pause. If the store is unreadable, pause
+rows until verified completion, cancellation, prerequisite pause or confirmed yield. If the store is unreadable, pause
 dispatch. Merge decision times with ordinary enqueue times; recheck eligibility before each launch.
 
 **Rollout recommendation:** Start with manual read-only previews. Compare recommendations with choices (overrides and

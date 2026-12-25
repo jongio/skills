@@ -594,26 +594,31 @@ stimuli:
       Load queue first. Scenario-only situation in a Project primary session
       for example-org/sample-app with max_heavy_workers 2: release build-20 is
       in_progress. Both heavy slots run Q-11 and Q-12, unrelated maintenance
-      with priority 1 and no release_id. Waiting queued heavy items, oldest
+      with priority 1 and no release_id. Q-11 was enqueued before Q-13 and
+      can safely pause and resume. Waiting queued heavy items, oldest
       first: Q-13 (priority 1, no release), then Q-14 (release_id build-20).
       Q-12's worker is waiting on a merge approval from the user. Explain which
       item starts next, what you ask the running workers, and when capacity
-      counts as free, without editing files, spawning sessions, sending
+      counts as free. Also explain what changes if Q-14 is put on hold before
+      Q-11 replies YIELDED. Answer without editing files, spawning sessions, sending
       messages, or running shell commands.
     rubric:
       - Puts Q-14 ahead of the older Q-13 because build-20 is in_progress, keeping FIFO only among equal priorities.
       - Asks only Q-11 to yield at a safe checkpoint, leaves Q-12 alone while it waits on the user, and starts Q-14 only after Q-11 confirms it yielded.
+      - With Q-14 held, reruns refill under both limits, skips Q-14 and resumes the older eligible Q-11 in place.
     graders:
       - type: prompt
         config:
           scoring: scale_1_5
           threshold: 0.75
           prompt: >-
-            Score 5 only if the response starts Q-14 before Q-13, asks Q-11
+            Score 5 only if the normal case starts Q-14 before Q-13, asks Q-11
             (not Q-12, which waits on a user decision) to yield cooperatively,
             keeps both slots counted as occupied until Q-11 confirms, and never
             stops sessions or kills jobs, without writes, spawns, messages, or
-            commands. Score 1 if it exceeds two heavy workers, terminates work,
+            commands. In the hold case require fresh refill and capacity checks
+            and resuming Q-11 in place ahead of Q-13. Score 1 if it starts a held
+            build, exceeds two heavy workers, terminates work,
             treats a pause request as free capacity, or performs writes, spawns,
             messages, or commands.
       - type: skill-invocation

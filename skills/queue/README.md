@@ -25,7 +25,7 @@ owns the whole job, including the merge, and adds one line to the Project's
   queue ID or owning-repository issue link before archival. An accepted message alone is insufficient.
   Incomplete history, unanswered feedback and unverified outputs keep workers open even after a completion notice.
   The coordinator rechecks the latest turn, eligibility and `worker_archive` immediately before archiving.
-- Queue fills the oldest eligible slots across ordinary and Triage work
+- Queue ranks ordinary and Triage work by release group, then priority, then oldest eligible first
   (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
   Workers report completion or blockers directly, without idle subscriptions.
   Explicit Auto tiers travel with the model on every launch.

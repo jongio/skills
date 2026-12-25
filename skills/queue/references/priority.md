@@ -41,8 +41,8 @@ Compute it when choosing work; store only what the coordinator or user set.
 - Recount `max_active_workers` (default 4) and `max_heavy_workers` (default 2) before each launch or resume
   using [Triage capacity](triage.md#heavy-capacity). Count reservations, unresolved launches and owned `blocked`
   rows. An unblocked owner already counted against the limits reuses its slot. Only a verified release of a slot
-  frees it. Triage still uses its claim gate.
-- Change the selected `queued` row to `in_progress` once before launching; include its queue ID in the kickoff.
+  frees it. For Triage dispatch, use only the [claim gate](triage.md) after selection, never ordinary reservation.
+- Change the selected ordinary `queued` row to `in_progress` once before launching; include its queue ID in the kickoff.
   Keep an empty owner on an uncertain launch until verified by ID, and requeue only with proof it did not occur. For an eligible
   paused worker, reserve the row with its existing owner and resume that session in place. Never duplicate it.
 
@@ -55,8 +55,9 @@ When an eligible build-priority heavy item is waiting and every heavy slot holds
    yield at its next safe checkpoint: commit or stash work in its worktree, stop its own heavy processes
    cleanly, keep its session, and reply `YIELDED <id>`. If none can yield safely, the build item waits.
 2. Keep counting that slot as occupied until the worker confirms. A request to pause is not released capacity.
-3. On `YIELDED`, set its row `queued` and append `yielded: resume in <owner_session_id>` to `description`
-   (keep the kickoff), then start the build item.
+3. On `YIELDED`, verify the requested ID, current owner and stopped work before releasing capacity. Set its row
+   `queued`, preserving owner, kickoff and enqueue time. Return to [refill](#refill): recheck holds, eligibility,
+   priority and both limits. Skip a now-held build; the yield reserves no slot for it.
 4. Never stop sessions, kill jobs, or interrupt a worker mid-merge, mid-push, or while it waits on a user
    decision. A worker that cannot yield safely keeps the slot.
 
