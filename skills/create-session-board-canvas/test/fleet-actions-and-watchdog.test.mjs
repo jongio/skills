@@ -916,10 +916,10 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
     /restricted to capability-authenticated UI/i,
   );
 
-  // Multi-panel symmetry: opening a second panel in fleet mode and switching scope to "session" stops polling for all panels.
-  await runtime.openInstance({
+  // A second panel keeps its own Overview when the first panel switches to Session.
+  const overviewPanel = await runtime.openInstance({
     instanceId: "fleet-panel-2",
-    input: { scope: "inbox" },
+    input: { scope: "overview" },
     ctx: { sessionId: "cap-host", agentId: null },
   });
   assert.equal(fleetService.isPolling(), true);
@@ -929,6 +929,11 @@ test("HTTP capability token gates all fleet operator actions and serves unified 
     body: JSON.stringify({ actionName: "set_scope", input: { scope: "session" } }),
   });
   assert.equal(switchRes.status, 200);
+  const overviewState = new URL("/state", overviewPanel.url);
+  overviewState.search = new URL(overviewPanel.url).search;
+  assert.equal((await (await fetch(overviewState)).json()).activeScope, "overview");
+  assert.equal(fleetService.isPolling(), true);
+  await runtime.closeInstance("fleet-panel-2");
   assert.equal(fleetService.isPolling(), false);
 
   // Subagent opens receive ONLY single-session state and cannot invoke set_scope even with capability URL.

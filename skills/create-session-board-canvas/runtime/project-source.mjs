@@ -330,11 +330,28 @@ export function readProjectConfigFromDb(db) {
 }
 
 export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = {}) {
+  const releaseCols = new Set(db.prepare("PRAGMA table_info(project_releases)").all().map((col) => col.name));
+  const releases = [];
+  if (["id", "title", "target_repo"].every((col) => releaseCols.has(col))) {
+    const fields = ["id", "title", "target_repo", "status", "summary", "shipped_at", "next_step"]
+      .filter((col) => releaseCols.has(col));
+    for (const row of db.prepare(`SELECT ${fields.join(", ")} FROM project_releases LIMIT ?`).all(MAX_QUEUE_ITEMS + 1)) {
+      const repo = cleanScalar(row.target_repo, 140);
+      const title = cleanScalar(row.title, MAX_TITLE_LEN);
+      if (!title || !row.id || (repo && !isRepoFullName(repo))) continue;
+      releases.push({ id: row.id, title, targetRepo: repo, status: cleanScalar(row.status, 32),
+        summary: cleanScalar(row.summary, 500), nextStep: cleanScalar(row.next_step, 240),
+        shippedAt: cleanScalar(row.shipped_at, 64) });
+    }
+  }
+  const releasesTruncated = releases.length > MAX_QUEUE_ITEMS;
+  if (releasesTruncated) releases.pop();
+  const byRelease = new Map(releases.map((release) => [release.id, release]));
   const hasTable = Boolean(
     db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_queue'").get(),
   );
   if (!hasTable) {
-    return { hasTable: false, items: [], truncated: false };
+    return { hasTable: false, items: [], releases, truncated: releasesTruncated };
   }
 
   const cols = new Set(
@@ -370,12 +387,6 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     .all(safeLimit + 1);
   const truncated = rawRows.length > safeLimit;
   const bounded = truncated ? rawRows.slice(0, safeLimit) : rawRows;
-  const releaseCols = new Set(cols.has("release_id")
-    ? db.prepare("PRAGMA table_info(project_releases)").all().map((col) => col.name) : []);
-  const releaseTitle = ["id", "title", "target_repo"].every((col) => releaseCols.has(col))
-    ? db.prepare(`SELECT title FROM project_releases WHERE id = ?
-        AND (target_repo = '' OR target_repo = ? COLLATE NOCASE)`)
-    : null;
 
   const items = [];
   const seen = new Set();
@@ -394,9 +405,13 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     const rawRepo = cleanScalar(row.target_repo, 140);
     const targetRepo = rawRepo && isRepoFullName(rawRepo) ? rawRepo : null;
     let targetBuild = row.target_build === null ? null : cleanScalar(row.target_build) ?? undefined;
-    if (targetBuild === undefined && row.release_id) {
+    const release = byRelease.get(row.release_id);
+    const assigned = release && (!release.targetRepo || release.targetRepo.toLowerCase() === targetRepo?.toLowerCase());
+    if (row.release_id) {
       // An unresolved assignment must not fall back to incidental build mentions.
-      targetBuild = cleanScalar(releaseTitle?.get(row.release_id, targetRepo)?.title);
+      targetBuild = assigned ? release.title : null;
+    } else if (releases.length && !targetBuild) {
+      targetBuild = null;
     }
     const rawOwner = typeof row.owner_session_id === "string" ? row.owner_session_id.trim() : "";
     const ownerSessionId = rawOwner && isSafeSessionId(rawOwner) ? rawOwner : null;
@@ -429,6 +444,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       priority: (cleanScalar(row.priority, 16) || "P1").toUpperCase().replace(/^(\d+)$/, "P$1"),
       targetRepo,
       targetBuild,
+      releaseId: assigned ? release.id : null,
       blocker: cleanScalar(row.blocker),
       predictedSurfaces: parseStringList(row.predicted_surfaces, 20, 120),
       ratchet: Boolean(row.ratchet && row.ratchet !== "0" && row.ratchet !== "false"),
@@ -444,7 +460,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     });
   }
 
-  return { hasTable: true, items, truncated: truncated || depsTruncated };
+  return { hasTable: true, items, releases, truncated: truncated || depsTruncated || releasesTruncated };
 }
 
 export function readProjectOwnerDb(dbPath, timeoutMs = 50) {

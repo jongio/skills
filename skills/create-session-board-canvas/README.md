@@ -103,22 +103,27 @@ keeps the last snapshot marked stale.
 ## Opt-in Project Overview & fleet views (`Project overview` / `Projects & sessions` / `Attention inbox`)
 
 Opening with `{ scope: "overview" }` or `{ scope: "fleet" }`, or switching tabs
-in the header, activates the viewer-gated Project Overview and fleet workspace:
+in the header, activates the viewer-gated Project Overview and fleet workspace.
+Each open panel keeps its own selected tab. Panels share the same refresh work.
 
-- **Project Overview (`scope: "overview"`):** Displays a top-level Mission
-  Control view for the verified Project owner (`session.db` `project_config`
-  allowlist + structured `project_queue`, including planned and deferred work),
-  with current task stages, a [coordinator estimate](references/reporting.md#release-estimates), owners and blockers.
+- **Project Overview (`scope: "overview"`):** Start with the current build's status,
+  summary, active work, blocker and next step when recorded. **Build order** shows
+  upcoming builds for the same repository, including plans with no tasks, then history.
+  Expand a row or **Build details** for tasks, stages and the
+  [coordinator estimate](references/reporting.md#release-estimates).
   Use **Open session** on an assigned task in the current release, release details,
   queue or task cards. **Inspect** stays on the board. The overview distinguishes
   unassigned work from unavailable owners and never matches owners by task name.
-  `target_build` takes precedence; a null target leaves a row unassigned. Otherwise the board resolves
-  `release_id` against project-wide or matching repository releases. Unresolved IDs stay unassigned.
-  Legacy rows without assignments still use text matches. Numeric queue priorities display as P0, P1, etc.
+  `project_queue.release_id` resolves against project-wide or matching repository
+  `project_releases` records. Unresolved IDs stay unassigned. Otherwise use `target_build`;
+  a null target leaves a row unassigned. Only legacy queues without release records or
+  target columns use text matches. Numeric queue priorities display as P0, P1, etc.
   Deferred items stay outside progress totals. Hide completed hides finished builds, while **View deferred**
   opens the queue filtered to those tasks and their reasons. Deferred-only builds remain visible.
-  Shipped requires matching published release evidence for every participating repository.
-  A unique `active_release_scope` match takes priority, then in-progress work and the first unfinished queue track.
+  Shipped means the coordinator recorded `released`, or for legacy tracks, every
+  participating repository has matching published evidence in the GitHub snapshot.
+  A unique `active_release_scope` match takes priority, then testing or rollout,
+  then in-progress work and the first unfinished legacy queue track.
   Current work appears first, upcoming builds in ascending order, then history (newest first).
   Hide completed filters both release views. Tasks done does not imply shipped; pending reviews stay visible.
   Detailed cards include a workstream donut and stacked stage pipeline, active workers and

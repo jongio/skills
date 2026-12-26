@@ -545,7 +545,21 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .ov-summary > div + div { padding-top: 10px; border-top: 1px solid var(--ck-border-muted); }
 .ov-summary h2 { margin: 0; font-size: 14px; }
 .ov-summary-row, .ov-summary-item { display: grid; align-items: center; gap: 8px; padding: 4px 0; }
-.ov-summary-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.ov-summary-row { grid-template-columns: auto minmax(0, 1fr) auto; cursor: pointer; min-height: 34px; }
+.ov-summary-row strong { color: var(--ck-accent); }
+.ov-summary-list > div + div { border-top: 1px solid var(--ck-border-muted); }
+.ov-order-entry strong::before, .ov-task-details > summary::before, .ov-release-queue-summary > summary::before {
+  content: "›"; display: inline-block; margin-right: 6px; font-size: 15px;
+}
+.ov-order-entry[open] strong::before, .ov-task-details[open] > summary::before,
+.ov-release-queue-summary[open] > summary::before { transform: rotate(90deg); }
+.ov-purpose { line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ov-order-entry[open] .ov-purpose { display: block; }
+.ov-brief { margin: 6px 0; font-size: 14px; line-height: 1.45; }
+.ov-now { margin: 5px 0; line-height: 1.45; }
+.ov-now b { margin-right: 5px; }
+.ov-task-details > summary, .ov-release-queue-summary > summary { cursor: pointer; padding: 7px 0; color: var(--ck-accent); font-weight: 600; }
+.ov-container details:not([open]) > :not(summary) { display: none; }
 .ov-summary-item { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; font-size: 12px; }
 .ov-summary-item + .ov-summary-item { border-top: 1px solid var(--ck-border-muted); }
 .ov-summary-item .ck-caption { color: var(--ck-muted); }
@@ -556,8 +570,8 @@ svg { flex-shrink: 0; vertical-align: middle; }
   .ov-summary > div + div { padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--ck-border-muted); }
 }
 @media (max-width: 600px) {
-  .ov-summary-row strong { grid-column: 1 / -1; }
-  .ov-summary-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  .ov-summary { padding: 10px 12px; gap: 8px; }
+  .ov-summary-row { gap: 6px; }
   .ov-summary-count .ov-mini-track { flex: 1; min-width: 0; }
 }
 .ov-kpi-grid {

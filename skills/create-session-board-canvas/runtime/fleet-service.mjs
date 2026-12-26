@@ -10,6 +10,7 @@ import {
   buildSessionDeepLink,
   buildSessionDetailDeepLink,
   buildSessionRestartDeepLink,
+  isSafeSessionId,
   isRepoFullName,
   safeDeepLinkUrl,
 } from "./web/deeplinks.mjs";
@@ -1447,6 +1448,26 @@ export function createFleetService({
       }
       for (const session of overviewSessions) {
         if (session.deepLink && !ownerLinks.has(session.id)) ownerLinks.set(session.id, session.deepLink);
+      }
+      if (overviewActive && hostIncomplete && canonicalOwnerId && ownerRecord?.dbStatus === "ok") {
+        // Oversized host lists can arrive as a preview. Look up only assigned workers,
+        // never read a tool-provided file or widen the fleet to recover a link.
+        const ids = new Set();
+        for (const row of ownerQueue.items) {
+          const id = row.ownerSessionId;
+          if (isSafeSessionId(id) && !ownerLinks.has(id) && !catalogById.has(id) && !revokedOwnedIds.has(id) &&
+              !consumedLocalIds.has(id) && !["cancelled", "done", "delivered", "deferred"].includes(row.status)) ids.add(id);
+          if (ids.size === 8) break;
+        }
+        await Promise.all([...ids].map(async (id) => {
+          const detail = await safeToolCall("get_session", { project_session_id: id });
+          const child = detail.data?.session || detail.data;
+          if (detail.ok && !detail.data?.error && detail.data?.ok !== false && !archived(child) &&
+              (child?.id || child?.project_session_id || child?.session_id) === id && parentOf(child) === canonicalOwnerId) {
+            ownerLinks.set(id, safeDeepLinkUrl(child.app_url) || buildSessionDetailDeepLink(id));
+          }
+        }));
+        if (stopped || refreshEpoch !== viewerEpoch) return structuredClone(state);
       }
       for (const session of overviewSessions) {
         session.todos = session.todos.map((task) => task.ownerSessionId

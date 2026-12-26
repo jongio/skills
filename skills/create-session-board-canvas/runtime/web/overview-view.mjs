@@ -278,6 +278,8 @@ function ReleaseGateCard({ releaseGate }) {
 }
 
 function releaseTrackStatusBadge(status) {
+  if (status === "testing") return { label: "Testing", tone: "accent" };
+  if (status === "shipping") return { label: "Rolling out", tone: "accent" };
   if (status === "planned" || status === "deferred") return queueStatusBadge(status);
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
   if (status === "ready_to_merge") return queueStatusBadge(status);
@@ -350,26 +352,38 @@ function BuildStages({ track }) {
 }
 
 function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferredCount, showDeferred }) {
-  const tracks = releaseTracks.filter((t) => t.status !== "cancelled");
-  if (!tracks.length && !completedCount) return null;
-  const current = tracks.find((t) => t.current);
+  const current = releaseTracks.find((t) => t.current);
+  const tracks = releaseTracks.filter((t) => !t.current && !["cancelled", "deferred"].includes(t.status));
+  if (!current && !tracks.length && !completedCount) return null;
   const currentStatus = releaseTrackStatusBadge(current?.status);
   const history = tracks.find((t) => t.history);
+  const tasks = list(current?.queueItems).filter((item) => !["cancelled", "deferred"].includes(item.status));
+  const running = tasks.find((q) => ["verifying", "in_progress"].includes(q.status) && !q.ownerWaiting) ||
+    tasks.find((q) => ["ready_to_merge", "integrated", "in_progress"].includes(q.status));
+  const blocker = tasks.find((q) => q.status === "blocked");
+  const next = current?.record?.nextStep;
   return html`<section class="ck-card ov-summary" aria-label="Release progress">
     ${current && html`<div class="ov-current" key=${current.id}>
       <div class="ov-summary-head">
         <h2>Current · ${current.label}</h2>
         <${Badge} tone=${currentStatus.tone}>${currentStatus.label}</${Badge}>
       </div>
-      <${BuildStages} track=${current} />
-      <div class="ov-summary-list">
-        ${current.queueItems.filter((item) => item.status !== "cancelled").map((item) =>
-          html`<${ReleaseItem} key=${item.id} item=${item} />`)}
-      </div>
+      ${current.record?.targetRepo && html`<div class="ck-caption">${current.record.targetRepo}</div>`}
+      ${current.record?.summary && html`<p class="ov-brief">${current.record.summary}</p>`}
+      ${running && html`<p class="ov-now"><b>${running.ownerWaiting ? "Needs input" : queueStatusBadge(running.status).label}</b> ${running.title}</p>`}
+      ${blocker && html`<p class="ov-now tone-danger"><b>Blocked</b> ${blocker.blocker || blocker.title}</p>`}
+      ${next && html`<p class="ov-now"><b>Next</b> ${next}</p>`}
+      <details class="ov-task-details" key=${current.id}>
+        <summary>Build details${tasks.length ? ` (${tasks.length} tasks)` : ""}</summary>
+        <${BuildStages} track=${current} />
+        <div class="ov-summary-list">
+          ${tasks.map((item) => html`<${ReleaseItem} key=${item.id} item=${item} />`)}
+        </div>
+      </details>
     </div>`}
     <div>
       <div class="ov-summary-head">
-        <h2>Release progress</h2>
+        <h2>Build order</h2>
         ${completedCount > 0 && html`<div class="ov-section-actions">
           ${hidden && deferredCount > 0 && html`<button class="ck-btn ck-btn-sm" type="button" onClick=${showDeferred}>
             View deferred (${deferredCount})
@@ -380,16 +394,22 @@ function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferre
         </div>`}
       </div>
       <div class="ov-summary-list">
-        ${!tracks.length && html`<p class="ck-caption">All completed builds are hidden.</p>`}
+        ${!tracks.length && html`<p class="ck-caption">${hidden ? "Completed builds are hidden." : "No upcoming builds."}</p>`}
         ${tracks.map((track) => {
           const status = releaseTrackStatusBadge(track.status);
           return html`<div key=${track.id}>
             ${track === history && html`<h3>History</h3>`}
-            <div class="ov-summary-row">
-              <strong>${track.label} <span class="ck-caption">${list(track.repos).join(", ")}</span></strong>
-              <${ReleaseCount} progress=${track.progress} />
-              <${Badge} tone=${status.tone}>${status.label}</${Badge}>
-            </div>
+            <details class="ov-order-entry">
+              <summary class="ov-summary-row">
+                <strong>${track.label}</strong>
+                <span class="ov-purpose">${track.record?.summary || (track.record?.title !== track.label && track.record?.title) ||
+                  track.queueItems?.find((q) => !["cancelled", "deferred"].includes(q.status))?.title || list(track.repos).join(", ")}</span>
+                <${Badge} tone=${status.tone}>${status.label}</${Badge}>
+              </summary>
+              <div class="ck-caption">${list(track.repos).join(", ")} <${ReleaseCount} progress=${track.progress} /></div>
+              ${list(track.queueItems).filter((q) => q.status !== "cancelled").map((q) =>
+                html`<${ReleaseItem} key=${q.id} item=${q} />`)}
+            </details>
           </div>`;
         })}
       </div>
@@ -487,9 +507,10 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
             ` : html`<p class="ck-caption ov-release-empty-sessions">No child sessions mapped yet.</p>`}
 
             ${qItems.length > 0 && html`
-              <div class="ov-release-queue-summary">
+              <details class="ov-release-queue-summary">
+                <summary>View ${qItems.length} ${qItems.length === 1 ? "item" : "items"}</summary>
                 ${qItems.map((item) => html`<${ReleaseItem} key=${item.id} item=${item} />`)}
-              </div>
+              </details>
             `}
           </article>`;
         })}
@@ -1168,7 +1189,12 @@ export function OverviewWorkspace({
   const identity = overview.identity || {};
   const signals = overview.signals || {};
   const attentionCount = model.sharedAttention ?? signals.attentionCount;
-  const tracks = list(overview.releaseTracks);
+  const allTracks = list(overview.releaseTracks);
+  const current = allTracks.find((t) => t.current);
+  const activeRepo = current?.record?.targetRepo;
+  const tracks = current?.record ? allTracks.filter((t) =>
+    (t.record ? t.record.targetRepo === activeRepo : t.repos.includes(activeRepo) && t.history) &&
+    (!current.sortNum || t.sortNum)) : allTracks;
   const visibleTracks = hideCompleted ? tracks.filter((t) => !t.completed) : tracks;
 
   return html`<div class="ov-container">
@@ -1182,6 +1208,7 @@ export function OverviewWorkspace({
     <${ReleaseSummary} releaseTracks=${visibleTracks} hidden=${hideCompleted}
       deferredCount=${signals.workstream?.deferred} showDeferred=${showDeferred}
       toggle=${() => setHideCompleted(!hideCompleted)} completedCount=${tracks.filter((t) => t.completed).length} />
+    <p class="ck-caption">GitHub snapshot · ${signals.ci?.lastGithubFetchAt ? `Synced ${shortRelTime(signals.ci.lastGithubFetchAt)}` : "Select Sync GitHub to refresh"}</p>
     <section class="ov-kpi-grid" aria-label="Project overview telemetry">
       <${WorkstreamDonutCard} workstream=${signals.workstream} />
       <${WorkersCapacityCard} workers=${signals.workers} onInspectSession=${inspectSession} />
@@ -1213,7 +1240,8 @@ export function OverviewWorkspace({
 
     <div class="ov-main-grid">
       <div class="ov-left-col">
-        <${ActiveReleasesCard} releaseTracks=${visibleTracks} onInspectSession=${inspectSession} />
+        <${ActiveReleasesCard} releaseTracks=${hideCompleted ? allTracks.filter((t) => !t.completed) : allTracks}
+          onInspectSession=${inspectSession} />
         <${QueueWorkstreamCard} queue=${overview.queue} onInspectSession=${inspectSession}
           filter=${queueFilter} setFilter=${setQueueFilter} />
         <${ReposBuildsCard}

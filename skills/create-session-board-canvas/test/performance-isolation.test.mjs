@@ -1339,7 +1339,7 @@ test("catalog ownership revocation persists when later refreshes omit the worker
   assert.equal(snap4.sessions.some((s) => s.id === "moved-w1"), true);
 });
 
-test("pending panel C opening and closing during panel A set_scope('projects') still registers surviving panel B", async (t) => {
+test("closing panels during discovery leaves an independent session panel isolated", async (t) => {
   let blockThirdRefresh = false;
   let releaseThirdRefresh = () => {};
   let thirdRefreshStarted = () => {};
@@ -1422,12 +1422,12 @@ test("pending panel C opening and closing during panel A set_scope('projects') s
   releaseThirdRefresh();
   await Promise.all([switchPromise.catch(() => {}), openC]);
 
-  // Surviving panel B must remain in projects scope with active fleet polling.
-  assert.equal(fleetService.isPolling(), true);
+  // B never opted into fleet scope.
+  assert.equal(fleetService.isPolling(), false);
   const stateUrlB = new URL("/state", panelB.url);
   stateUrlB.search = new URL(panelB.url).search;
   const stateB = await (await fetch(stateUrlB)).json();
-  assert.equal(stateB.activeScope, "projects");
+  assert.equal(stateB.activeScope, "session");
 
   await runtime.closeInstance("panel-b");
   assert.equal(fleetService.isPolling(), false);

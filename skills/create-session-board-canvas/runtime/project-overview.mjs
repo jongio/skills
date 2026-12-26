@@ -758,7 +758,7 @@ export function buildProjectOverview({
   }));
   const releaseTracks = buildReleaseTracks({
     queueItems, sessions: sessionsWithReconciledPrs, repos, ownerQueueVerified, activeReleaseScope: settings?.activeReleaseScope,
-    releaseEta: projectConfig?.releaseEta, nowMs,
+    releases: projectQueue?.releases, releaseEta: projectConfig?.releaseEta, nowMs,
   });
 
   // 7. Velocity (30d daily buckets from real done timestamps & scoped fetched runs)

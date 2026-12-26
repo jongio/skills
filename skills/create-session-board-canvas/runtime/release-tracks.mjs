@@ -62,7 +62,7 @@ function targetIdentity(value) {
 
 export function buildReleaseTracks({
   queueItems = [], sessions = [], repos = [], ownerQueueVerified = true,
-  activeReleaseScope, releaseEta, nowMs = Date.now(),
+  activeReleaseScope, releaseEta, releases = [], nowMs = Date.now(),
 } = {}) {
   const tracks = new Map();
   const queueById = new Map(queueItems.map((q) => [q.id, q]));
@@ -89,6 +89,19 @@ export function buildReleaseTracks({
   // 1. Discover queue release tracks partitioned by repo unless explicitly linked via depends_on
   const queueTracksByRepoToken = new Map();
   const trackByQueueItemId = new Map();
+  const releaseTracks = new Map();
+  for (const record of releases) {
+    const ident = extractReleaseIdentity(record.title) || extractReleaseIdentity(record.id) || targetIdentity(record.title);
+    if (!ident) continue;
+    const key = `${record.targetRepo || "workspace"}::${ident.key}`;
+    const track = ensureTrack(`release:${record.id}`, ident.label, ident.sortNum, { coordinated: true });
+    track.record = record;
+    track.tokenKey = ident.key;
+    track.sources.add("project_releases");
+    if (record.targetRepo) track.repos.add(record.targetRepo);
+    releaseTracks.set(record.id, track);
+    queueTracksByRepoToken.set(key, queueTracksByRepoToken.has(key) ? null : track);
+  }
 
   const mergeTracks = (target, source) => {
     if (!source || target === source) return;
@@ -128,11 +141,11 @@ export function buildReleaseTracks({
 
     // Collect ALL existing tracks connected via explicit depends_on edges (in either direction) for the same token.
     const connected = new Set();
-    for (const depId of item.dependsOn || []) {
+    for (const depId of releases.length ? [] : item.dependsOn || []) {
       const linked = trackByQueueItemId.get(depId);
       if (linked && linked.tokenKey === ident.key) connected.add(linked);
     }
-    for (const other of queueItems) {
+    for (const other of releases.length ? [] : queueItems) {
       if ((other.dependsOn || []).includes(item.id)) {
         const linked = trackByQueueItemId.get(other.id);
         if (linked && linked.tokenKey === ident.key) connected.add(linked);
@@ -140,7 +153,7 @@ export function buildReleaseTracks({
     }
 
     const repoTokenKey = `${item.targetRepo || "workspace"}::${ident.key}`;
-    const existingByRepo = queueTracksByRepoToken.get(repoTokenKey);
+    const existingByRepo = releaseTracks.get(item.releaseId) || queueTracksByRepoToken.get(repoTokenKey);
     if (existingByRepo) connected.add(existingByRepo);
 
     let track = null;
@@ -153,7 +166,7 @@ export function buildReleaseTracks({
       track.tokenKey = ident.key;
     }
     // Always register this repo/token alias so sessions and GitHub releases in joined secondary repos attach to this track.
-    queueTracksByRepoToken.set(repoTokenKey, track);
+    if (!track.record || !queueTracksByRepoToken.has(repoTokenKey)) queueTracksByRepoToken.set(repoTokenKey, track);
 
     track.sources.add("queue");
     track.queueItems.set(item.id, { ...item, viaDependency: false });
@@ -169,6 +182,7 @@ export function buildReleaseTracks({
       visitedDeps.add(depId);
       const dep = queueById.get(depId);
       if (!dep) continue;
+      if (track.record && dep.releaseId !== track.record.id) continue;
       if (!track.queueItems.has(dep.id)) {
         track.queueItems.set(dep.id, { ...dep, viaDependency: true });
         if (!trackByQueueItemId.has(dep.id)) trackByQueueItemId.set(dep.id, track);
@@ -344,6 +358,15 @@ export function buildReleaseTracks({
         status = "draft";
       }
 
+      const record = track.record;
+      if (record) {
+        if (record.status === "released") status = "shipped";
+        else if (record.status === "cancelled") status = "cancelled";
+        else if (["planned", "in_progress", "testing", "shipping"].includes(record.status)) {
+          status = anyBlockedQueue ? "blocked" : record.status;
+        }
+      }
+
       let progress;
       if (activeQ.length > 0 || deferred) {
         progress = {
@@ -372,7 +395,8 @@ export function buildReleaseTracks({
         label: track.label,
         sortNum: track.sortNum,
         status,
-        completed: (!deferred || allDoneQueue) && (status === "shipped" || status === "queue_done") &&
+        record,
+        completed: (!activeQ.length || allDoneQueue) && (!deferred || allDoneQueue) && (status === "shipped" || status === "queue_done") &&
           !trackReleases.some((r) => r.isDraft || r.isPrerelease) &&
           !childSessions.some((s) => s.prs.some((pr) => pr.state === "OPEN")),
         sources: [...track.sources],
@@ -400,22 +424,27 @@ export function buildReleaseTracks({
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
-  const candidates = ranked.filter((t) => t.progress.unit === "queue_items" && t.status !== "shipped");
-  const matches = scope ? candidates.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
+  const known = ranked.filter((t) => releases.length ? t.record : t.progress.unit === "queue_items");
+  const candidates = known.filter((t) => !["shipped", "cancelled", "deferred"].includes(t.status));
+  const matches = scope ? known.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
   const scopeRepo = scopeLabel.match(/\(([^()]+)\)$/)?.[1];
   const scoped = scopeRepo ? matches.filter((t) => queueTracksByRepoToken.get(`${scopeRepo}::${scope.key}`)?.id === t.id) : matches;
-  const current = (scoped.length === 1 && scoped[0]) || candidates.find((t) => t.queueItems.some((item) => ["in_progress", "verifying", "integrated"].includes(item.status))) ||
-    candidates.find((t) => t.progress.done < t.progress.total) ||
-    candidates.find((t) => !t.completed && !t.progress.deferred);
+  const unique = scoped.length === 1 && candidates.includes(scoped[0]) ? scoped[0] : null;
+  const current = unique ||
+    candidates.find((t) => ["testing", "shipping"].includes(t.record?.status)) ||
+    candidates.find((t) => t.record?.status === "in_progress") ||
+    candidates.find((t) => t.queueItems.some((item) => ["in_progress", "verifying", "integrated"].includes(item.status))) ||
+    candidates.find((t) => !t.record && t.progress.done < t.progress.total) ||
+    candidates.find((t) => !t.record && !t.completed && !t.progress.deferred);
   if (current) current.current = true;
   // A fallback current track is not evidence that an estimate belongs to it.
-  if (ownerQueueVerified && scoped.length === 1 && releaseEta?.scope === scopeLabel &&
+  if (ownerQueueVerified && unique && releaseEta?.scope === scopeLabel &&
       releaseEta.as_of <= nowMs && nowMs < Math.min(releaseEta.expires_at, releaseEta.latest)) {
     current.eta = releaseEta;
   }
   for (const track of ranked) {
     const older = current?.sortNum && track.sortNum && track.sortNum < current.sortNum;
-    track.history = track !== current && (track.completed || Boolean(older));
+    track.history = track !== current && (track.record ? track.status === "shipped" : track.completed || Boolean(older));
   }
   const upcoming = ranked.filter((t) => t !== current && !t.history);
   const history = ranked.filter((t) => t.history).reverse();

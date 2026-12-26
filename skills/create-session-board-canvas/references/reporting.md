@@ -192,8 +192,10 @@ Continue text reporting until new work or an explicit request owns it again.
 
 ## Release estimates
 
-Use explicit `target_build` first (null means unassigned), then resolve `release_id` against a matching
-repository or project-wide `project_releases` row. Never guess a missing or foreign assignment from prose.
+Resolve `release_id` against a matching repository or project-wide `project_releases` row first.
+Without an ID use explicit `target_build` (null means unassigned). Never guess a missing or foreign assignment from prose.
+Release records supply status and summary even before tasks exist. Keep plans separate from shipped history.
+An optional `next_step` column gives the next confirmed action. GitHub results are manual snapshots.
 If multiple repositories match the active scope, prefer running work and omit the estimate.
 
 The board reads `project_config.active_release_eta` as JSON text from the coordinator. Example:

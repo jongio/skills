@@ -162,20 +162,20 @@ if (lease) {
     canvasOpener.observeEvent(event);
     if (isProgressEvent(event)) events.push(event);
   });
+  async function refreshPanels() {
+    if (!runtime) return;
+    const domains = new Map();
+    for (const [instanceId, { domainId }] of runtime._instances) domains.set(domainId, instanceId);
+    await Promise.all([...domains].map(([domainId, instanceId]) =>
+      runtime.invoke("get_status", {}, { domainId, instanceId })));
+  }
   const initializing = (async () => {
     const store = session.workspacePath
       ? workspaceStore(session.workspacePath, join("files", "session-progress", "board.json"))
       : sessionStore(session.sessionId, "session-progress", "board.json");
     service = await createProgressService({
       sessionId: session.sessionId, store, readSources: () => readSessionSources(session),
-      onChange: async () => {
-        if (runtime) {
-          await Promise.all([
-            runtime.invoke("get_status", {}, { domainId: session.sessionId }),
-            runtime.invoke("get_status", {}, { domainId: `${session.sessionId}:operator` }),
-          ]);
-        }
-      },
+      onChange: refreshPanels,
     });
     tracking = createTrackingSync(session, service);
     const copilotHome = process.env.COPILOT_HOME || join(homedir(), ".copilot");
@@ -199,9 +199,7 @@ if (lease) {
             }
           },
         }),
-      onChange: async () => {
-        if (runtime) await runtime.invoke("get_status", {}, { domainId: `${session.sessionId}:operator` });
-      },
+      onChange: refreshPanels,
     });
     const canvasConfig = createProgressCanvas(service, session.sessionId, {
       refreshTracking,

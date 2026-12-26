@@ -752,6 +752,51 @@ test("nested project owns its queue and resolves only its workers even with part
   }
 });
 
+test("oversized host lists recover only confirmed direct queue owners for navigation", async (t) => {
+  const fleet = createFleetService({
+    hostSessionId: "project",
+    executeHostTool: async (name, args) => {
+      if (name === "get_session") return { id: args.project_session_id, app_url: `gh://sessions/${args.project_session_id}`,
+        parent_session_id: args.project_session_id === "worker" ? "project" : "foreign" };
+      return { resultType: "success", textResultForLlm: "Output too large. Preview only." };
+    },
+    workerClient: { scan: async () => ({ sessions: [], projectOwner: {
+      sessionId: "project", dbStatus: "ok", queue: { hasTable: true,
+        items: ["worker", "other"].map((ownerSessionId) => ({
+          id: ownerSessionId, title: "Build 8", status: "in_progress", ownerSessionId,
+        })) },
+    } }) },
+  });
+  t.after(() => fleet.shutdown());
+  fleet.setOverviewActive(true);
+  const { overview, sessions } = await fleet.refreshFleet();
+  assert.equal(overview.queue.items.find((i) => i.id === "worker").ownerDeepLink, "gh://sessions/worker");
+  assert.equal(overview.releaseTracks[0].queueItems.find((i) => i.id === "other").ownerDeepLink, null);
+  assert.deepEqual(sessions, []);
+});
+
+test("release records include taskless plans and shipped history without adopting incidental work", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_releases(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, status TEXT, summary TEXT);
+    INSERT INTO project_releases VALUES
+      ('next','Build 10','example-org/app','planned','Offline support'),
+      ('now','Build 9','example-org/app','testing','Checking upgrades'),
+      ('past','Build 8','example-org/app','released','Account fixes');
+    CREATE TABLE project_queue(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, release_id TEXT, status TEXT);
+    INSERT INTO project_queue VALUES ('a','Compare Build 4','example-org/app','now','done'),
+      ('b','Compare Build 2','example-org/app','','in_progress');
+  `);
+  const { releaseTracks } = buildProjectOverview({ projectQueue: readProjectQueueDetailsFromDb(db), ownership: { dbStatus: "ok" } });
+  assert.deepEqual(releaseTracks.map((r) => [r.label, r.status, r.queueItems.length]),
+    [["Build 9", "testing", 1], ["Build 10", "planned", 0], ["Build 8", "shipped", 0]]);
+  assert.equal(releaseTracks[0].current, true);
+  assert.equal(releaseTracks[0].completed, false);
+  assert.equal(releaseTracks[1].record.summary, "Offline support");
+  assert.equal(releaseTracks[2].history, true);
+});
+
 test("Project release assignments override incidental build mentions and respect repository scope", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

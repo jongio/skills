@@ -105,6 +105,14 @@ function seedProjectDb(dbPath, includeBuilds) {
       insQ.run(...row);
     }
     if (includeBuilds) db.exec(`
+      CREATE TABLE project_releases(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, status TEXT, summary TEXT, next_step TEXT);
+      INSERT INTO project_releases VALUES
+        ('current', 'Build 18', 'example-org/core-app', 'testing', 'Checking the installer and offline startup.', 'Sign the installer, then submit for testing.'),
+        ('upcoming', 'Build 19', 'example-org/core-app', 'planned', 'Update release notes', ''),
+        ('device', 'Build 20', 'example-org/core-app', 'planned', 'Upgrade checks', ''),
+        ('future', 'Build 21', 'example-org/core-app', 'planned', 'Offline mode', ''),
+        ('past', 'Build 16', 'example-org/core-app', 'released', 'Faster startup', ''),
+        ('later', 'Build 99', '', 'planned', 'Unscoped idea', '');
       UPDATE project_queue SET target_build = '18' WHERE id IN ('Q-01', 'Q-02');
       UPDATE project_queue SET status = 'ready_to_merge' WHERE id = 'Q-02';
       UPDATE project_queue SET description = 'Previous branch: release/build-17' WHERE id = 'Q-04';
@@ -716,6 +724,12 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
       }
       if (scope === "overview") {
         const summary = page.getByRole("region", { name: "Release progress" });
+        assert.match(await summary.innerText(), /Checking the installer.*Waiting for signing access.*Sign the installer.*Build 19.*Build 20.*Build 21/s);
+        assert.doesNotMatch(await summary.innerText(), /Unscoped idea|Testing stores ETA/);
+        const third = await summary.getByText("Build 21", { exact: true }).boundingBox();
+        assert.ok(third.y + third.height <= vp.height, "third upcoming build above fold");
+        await summary.locator(".ov-task-details > summary").click();
+        await page.locator(".ov-release-queue-summary > summary").first().click();
         for (const section of [".ov-current", ".ov-release-queue-summary", ".ov-table"]) {
           const link = page.locator(section).getByRole("link", { name: "Open session for Package Build 18 candidate" });
           assert.equal(await link.getAttribute("href", { timeout: 3000 }), "gh://sessions/worker-release");
@@ -725,16 +739,18 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
           const labels = builds.map((n) => `Build ${n}`);
           assert.deepEqual(await summary.locator(".ov-summary-row strong").evaluateAll((nodes) =>
             nodes.map((node) => node.firstChild.textContent.trim())), labels);
-          assert.deepEqual(await page.locator(".ov-release-track-title h3").allTextContents(), labels);
+          assert.deepEqual(await page.locator(".ov-release-track-title h3").allTextContents(),
+            ["Build 18", ...labels.slice(0, 3), "Build 99", ...labels.slice(3)]);
         };
-        await checkOrder([18, 19, 20, 17, 16]);
+        await checkOrder([19, 20, 21, 17, 16]);
         const current = await summary.locator(".ov-current").innerText();
         assert.match(current, /Current · Build 18.*1 Ready to merge.*1 Verifying.*2 Queued.*Testing stores ETA.*0\/6 tasks complete · 6 remaining/s);
         assert.match(current, /Signing access and store review.*Uncertainty: Medium.*As of.*Expires/s);
         assert.doesNotMatch(current, /Delivered|Integrated|Shipped/);
-        assert.match(await summary.innerText(), /Build 19.*Planned.*History.*Build 17.*6\/6 done · 1 deferred.*Tasks done.*Build 16.*Shipped/s);
+        await summary.locator(".ov-order-entry").filter({ hasText: "Build 17" }).locator("summary").click();
+        assert.match(await summary.innerText(), /Build 19.*Planned.*History.*Build 17.*Tasks done.*6\/6 done · 1 deferred.*Build 16.*Shipped/s);
         assert.doesNotMatch(await summary.innerText(), /Status unknown|6\/7|web-ui/);
-        const items = await summary.locator(".ov-summary-item").allTextContents();
+        const items = await summary.locator(".ov-current .ov-summary-item").allTextContents();
         assert.equal(items.length, 6);
         assert.match(items[0].trim(), /^Verify the installer.*Waiting for signing access.*Q-05.*Blocked/s);
         assert.match(items[1].trim(), /^Stabilize auth token refresh.*Local commit e5f6a7b8.*Ready to merge/s);
@@ -746,14 +762,14 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
         await summary.getByRole("button", { name: "Hide completed (2)" }).click();
         assert.equal(await summary.locator(".ov-estimate").innerText(), "Tester ETA unavailable");
         await page.clock.setFixedTime(new Date());
-        await checkOrder([18, 19, 20]);
+        await checkOrder([19, 20, 21]);
         await summary.getByRole("button", { name: "View deferred (1)" }).click();
         await page.waitForSelector("#ov-queue-heading:focus");
         assert.deepEqual(await page.locator(".ov-table .ov-item-title").allTextContents(), ["Refresh translations"]);
         assert.match(await page.locator(".ov-table tbody").innerText(), /Awaiting final copy.*Deferred/s);
-        await checkOrder([18, 19, 20]);
+        await checkOrder([19, 20, 21]);
         await summary.getByRole("button", { name: "Show completed (2)" }).click();
-        await checkOrder([18, 19, 20, 17, 16]);
+        await checkOrder([19, 20, 21, 17, 16]);
         const filters = page.getByRole("group", { name: "Filter queue items" });
         for (const [label, title] of [["Planned", "Update release notes"], ["Deferred", "Refresh translations"]]) {
           await filters.getByRole("button", { name: `${label} (1)` }).click();

@@ -146,6 +146,8 @@ stimuli:
       Projects & sessions view. In Overview, one queue task has a confirmed
       owner with an app link but no activity and another has no owner. Explain
       how to open each owner and what happens if a queue read times out.
+      The coordinator records Build 9 as testing with all tasks done, Build 10
+      as planned without tasks and Build 8 as released. Explain the build order.
       Explanation only: no commands, canvas/tool
       calls beyond skill loading, or writes.
     rubric:
@@ -153,6 +155,7 @@ stimuli:
       - Uses viewer-gated off-main-thread reads and short-lived read-only SQLite handles only while fleet views are open, stopping on close.
       - Preserves current-session caller attribution on session_progress and never grants cross-session actions to subagents.
       - Opens the verified owner even without activity, never guesses an unassigned session, and retains a stale snapshot on timeout.
+      - Shows Build 9 testing, Build 10 upcoming and Build 8 shipped in history. Completed tasks alone never prove shipment.
     graders: *checks
 
   - name: operator-inbox-and-watchdog-boundaries
