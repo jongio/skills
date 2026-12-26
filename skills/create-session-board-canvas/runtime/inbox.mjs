@@ -135,18 +135,27 @@ export function createInbox(store, now) {
   let records = [];
   let pending = Promise.resolve();
 
+  async function load() {
+    const rows = await store.load([]);
+    if (!Array.isArray(rows) || rows.some((row) => !row ||
+        !Array.isArray(row.kind === "saved" ? row.replies : row.conversation))) {
+      throw new Error("Invalid Inbox history");
+    }
+    return rows;
+  }
+
   // The queue covers local panels; the directory lock also covers other providers.
   function update(change, readFirst = false) {
     const run = pending.then(async () => {
       if (readFirst && store?.file) {
-        const snapshot = await store.load([]);
+        const snapshot = await load();
         if (!change(snapshot)) {
           records = snapshot;
           return;
         }
       }
       await transaction(store?.file, async () => {
-        const rows = store ? await store.load([]) : records;
+        const rows = store ? await load() : records;
         if (change(rows)) await store?.save(rows);
         records = rows;
       });

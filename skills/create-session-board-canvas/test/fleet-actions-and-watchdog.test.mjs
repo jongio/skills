@@ -20,6 +20,33 @@ function memoryStore(initial = null) {
   };
 }
 
+test("unreadable Inbox history leaves live sessions visible and prompts read-only until recovery", async (t) => {
+  let broken = true;
+  const service = createFleetService({
+    hostSessionId: "root",
+    inboxStore: { load: async () => {
+      if (broken) throw new SyntaxError("Invalid JSON");
+      return [];
+    } },
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return [{ id: "root" }];
+      if (name === "get_sessions_status") return [{ id: "root", activity: "waiting",
+        awaiting_input: { request_id: "q", question: "Continue?" } }];
+      return [];
+    },
+  });
+  t.after(() => service.shutdown());
+  const degraded = await service.refreshFleet();
+  assert.equal(degraded.inboxIncomplete, true);
+  assert.equal(degraded.sessions[0].id, "root");
+  assert.equal(degraded.sharedInbox[0].canAnswerInline, false);
+  assert.equal((await service.respondPlan({ targetSessionId: "root", requestId: "p", approved: true })).requiresDeepLink, true);
+  broken = false;
+  const recovered = await service.refreshFleet();
+  assert.equal(recovered.inboxIncomplete, false);
+  assert.equal(recovered.sharedInbox[0].canAnswerInline, true);
+});
+
 test("independent dashboards retain concurrent replies and surface recurring attention", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "sample-inbox-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -327,7 +354,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   const inboxStore = memoryStore();
   let time = Date.parse("2026-01-01T10:00:00Z");
   let activity = "waiting";
-  let rejected = true;
+  let rejected = { ok: false, message: "Delivery refused" };
   let offline = false;
   let statusOverride;
   let eventsUnavailable = false;
@@ -351,7 +378,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
         }];
         if (name === "answer_session_input") {
           calls.push(args);
-          if (rejected) return { ok: false, message: "Delivery refused" };
+          if (rejected) return rejected;
           activity = "idle";
           return { ok: true };
         }
@@ -367,8 +394,10 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   assert.equal((await first.refreshFleet()).sharedAttention, 2);
   const answer = { targetSessionId: "worker", requestId: "two", answer: "Blue" };
   await assert.rejects(first.answerInput(answer), /Delivery refused/);
+  rejected = { status: "stale" };
+  await assert.rejects(first.answerInput(answer), /did not confirm/);
   assert.equal(await inboxStore.load(), null);
-  rejected = false;
+  rejected = null;
   await first.answerInput(answer);
   const next = open();
   const state = await next.refreshFleet();
@@ -377,7 +406,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   assert.equal(state.inbox[0].conversation[0].text, "Blue");
   const itemId = state.inbox[0].id;
   await assert.rejects(next.inboxAction({ itemId, projectId: "other", operation: "reply", message: "Hello" }), /no longer available/);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   const evidenceAt = new Date(++time).toISOString();
   replies.push({ at: evidenceAt, text: "Color applied." });
   subagents.push({ id: "helper", state: "working" });
@@ -1093,6 +1122,7 @@ test("fleet service enforces input, plan, messaging, selection, recovery, and ca
       if (name === "get_session") return { id: args.project_session_id, branch: "feat-x" };
       if (name === "respond_to_session_plan_v2") {
         if (failPlanWith) throw new Error(failPlanWith);
+        if (args.request_id === "unconfirmed") return {};
         return { ok: true };
       }
       return { ok: true };
@@ -1173,6 +1203,7 @@ test("fleet service enforces input, plan, messaging, selection, recovery, and ca
   await fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: false, feedback: "Add tests", selectedAction: "autopilot" });
   const planRejectCall = calls.find((c) => c.name === "respond_to_session_plan_v2");
   assert.deepEqual(planRejectCall?.args, { project_session_id: "desk-3", request_id: "p1", approved: false, feedback: "Add tests" });
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "unconfirmed", approved: true }), /unconfirmed/);
   failPlanWith = "HTTP 500 internal server error";
   await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p2", approved: true }), /HTTP 500/);
 

@@ -352,6 +352,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     "priority",
     "target_repo",
     "target_build",
+    "release_id",
     "blocker",
     "predicted_surfaces",
     "ratchet",
@@ -369,6 +370,12 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     .all(safeLimit + 1);
   const truncated = rawRows.length > safeLimit;
   const bounded = truncated ? rawRows.slice(0, safeLimit) : rawRows;
+  const releaseCols = new Set(cols.has("release_id")
+    ? db.prepare("PRAGMA table_info(project_releases)").all().map((col) => col.name) : []);
+  const releaseTitle = ["id", "title", "target_repo"].every((col) => releaseCols.has(col))
+    ? db.prepare(`SELECT title FROM project_releases WHERE id = ?
+        AND (target_repo = '' OR target_repo = ? COLLATE NOCASE)`)
+    : null;
 
   const items = [];
   const seen = new Set();
@@ -386,6 +393,11 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     const status = KNOWN_QUEUE_STATUSES.has(rawStatus) ? rawStatus : "unknown";
     const rawRepo = cleanScalar(row.target_repo, 140);
     const targetRepo = rawRepo && isRepoFullName(rawRepo) ? rawRepo : null;
+    let targetBuild = row.target_build === null ? null : cleanScalar(row.target_build) ?? undefined;
+    if (targetBuild === undefined && row.release_id) {
+      // An unresolved assignment must not fall back to incidental build mentions.
+      targetBuild = cleanScalar(releaseTitle?.get(row.release_id, targetRepo)?.title);
+    }
     const rawOwner = cleanScalar(row.owner_session_id, 128);
     const ownerSessionId = rawOwner && isSafeSessionId(rawOwner) ? rawOwner : null;
     const rawCommit = cleanScalar(row.local_commit, 64);
@@ -414,9 +426,9 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       title: cleanScalar(row.title, MAX_TITLE_LEN) || id,
       description: cleanScalar(row.description, MAX_DESC_LEN) || "",
       kind: (cleanScalar(row.kind, 32) || "feature").toLowerCase(),
-      priority: (cleanScalar(row.priority, 16) || "P1").toUpperCase(),
+      priority: (cleanScalar(row.priority, 16) || "P1").toUpperCase().replace(/^(\d+)$/, "P$1"),
       targetRepo,
-      targetBuild: row.target_build === null ? null : cleanScalar(row.target_build) ?? undefined,
+      targetBuild,
       blocker: cleanScalar(row.blocker),
       predictedSurfaces: parseStringList(row.predicted_surfaces, 20, 120),
       ratchet: Boolean(row.ratchet && row.ratchet !== "0" && row.ratchet !== "false"),

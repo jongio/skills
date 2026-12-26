@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "3.2.23"
+      "version": "3.2.24"
     },
     {
       "name": "statuslines",
@@ -144,7 +144,7 @@
       "name": "create-session-board-canvas",
       "source": "./skills/create-session-board-canvas",
       "description": "Show a live session progress board with canonical tasks, blockers, and primary/subagent updates.",
-      "version": "1.3.6"
+      "version": "1.3.7"
     },
     {
       "name": "repo-maintain",

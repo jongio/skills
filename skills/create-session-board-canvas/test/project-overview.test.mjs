@@ -716,6 +716,44 @@ test("canonical assignments exclude historical references without dropping legac
   assert.deepEqual(tracks(owners).map((t) => t.id), ["example-org/app::build:17", "example-org/tools::build:18"]);
 });
 
+test("Project release assignments override incidental build mentions and respect repository scope", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_releases(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT);
+    CREATE TABLE project_queue(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, release_id TEXT);
+    INSERT INTO project_releases VALUES ('summer','Build 12','example-org/app'), ('shared','Build 13','');
+    INSERT INTO project_queue VALUES
+      ('a','Fix sorting','example-org/app','summer'),
+      ('b','Compare Build 9','example-org/app','summer'),
+      ('c','Build 8','example-org/other','summer'),
+      ('d','Build 7','example-org/app','unknown'),
+      ('e','Update docs','example-org/other','shared');
+  `);
+  db.exec("ALTER TABLE project_queue ADD COLUMN priority INTEGER DEFAULT 0");
+  const projectQueue = readProjectQueueDetailsFromDb(db);
+  const tracks = buildReleaseTracks({ queueItems: projectQueue.items });
+  assert.equal(buildProjectOverview({ projectQueue }).signals.releaseGate.activeP0Count, 3);
+  assert.deepEqual(tracks.map((track) => [track.label, track.queueItems.map((item) => item.id)]),
+    [["Build 12", ["a", "b"]], ["Build 13", ["e"]]]);
+});
+
+test("ambiguous build scope falls back to active work without attaching the estimate", () => {
+  const queueItems = [
+    { id: "a", targetRepo: "example-org/one", targetBuild: 12, status: "deferred" },
+    { id: "b", targetRepo: "example-org/two", targetBuild: 12, status: "in_progress" },
+  ];
+  const releaseEta = { scope: "Build 12", as_of: 1, expires_at: 3, latest: 4 };
+  for (const status of ["done", "deferred"]) {
+    queueItems[0].status = status;
+    for (const items of [queueItems, [...queueItems].reverse()]) {
+      const [current] = buildReleaseTracks({ queueItems: items, activeReleaseScope: releaseEta.scope, releaseEta, nowMs: 2 });
+      assert.equal(current.queueItems[0].id, "b");
+      assert.equal(current.eta, undefined);
+    }
+  }
+});
+
 test("deferred work stays visible outside completion totals; only published builds are shipped", () => {
   const repo = "example-org/app";
   const queueItems = ["done", "done", "deferred"].map((status, i) => ({

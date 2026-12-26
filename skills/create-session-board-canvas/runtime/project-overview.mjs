@@ -420,7 +420,8 @@ export function buildProjectOverview({
     if (
       item.priority === "P0" &&
       !["done", "delivered", "cancelled", "deferred", "planned"].includes(item.status) &&
-      (item.kind === "release" || Boolean(extractReleaseIdentity(item.title, { allowBareSemver: false })))
+      (item.targetBuild !== undefined ? Boolean(item.targetBuild) :
+        item.kind === "release" || Boolean(extractReleaseIdentity(item.title, { allowBareSemver: false })))
     ) {
       activeP0Count += 1;
     }

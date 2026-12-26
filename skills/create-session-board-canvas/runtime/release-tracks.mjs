@@ -402,7 +402,7 @@ export function buildReleaseTracks({
   const matches = scope ? candidates.filter((t) => tracks.get(t.id).tokenKey === scope.key) : [];
   const scopeRepo = scopeLabel.match(/\(([^()]+)\)$/)?.[1];
   const scoped = scopeRepo ? matches.filter((t) => queueTracksByRepoToken.get(`${scopeRepo}::${scope.key}`)?.id === t.id) : matches;
-  const current = scoped[0] || candidates.find((t) => t.queueItems.some((item) => ["in_progress", "verifying", "integrated"].includes(item.status))) ||
+  const current = (scoped.length === 1 && scoped[0]) || candidates.find((t) => t.queueItems.some((item) => ["in_progress", "verifying", "integrated"].includes(item.status))) ||
     candidates.find((t) => t.progress.done < t.progress.total) ||
     candidates.find((t) => !t.completed && !t.progress.deferred);
   if (current) current.current = true;

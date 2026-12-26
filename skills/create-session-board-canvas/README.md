@@ -107,11 +107,13 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   Control view for the verified Project owner (`session.db` `project_config`
   allowlist + structured `project_queue`, including planned and deferred work),
   with current task stages, a [coordinator estimate](references/reporting.md#release-estimates), owners and blockers.
-  `target_build` takes precedence; a null target leaves a row unassigned. Legacy queues still use text matches.
+  `target_build` takes precedence; a null target leaves a row unassigned. Otherwise the board resolves
+  `release_id` against project-wide or matching repository releases. Unresolved IDs stay unassigned.
+  Legacy rows without assignments still use text matches. Numeric queue priorities display as P0, P1, etc.
   Deferred items stay outside progress totals. Hide completed hides finished builds, while **View deferred**
   opens the queue filtered to those tasks and their reasons. Deferred-only builds remain visible.
   Shipped requires matching published release evidence for every participating repository.
-  `active_release_scope` takes priority, then in-progress work and the first unfinished queue track.
+  A unique `active_release_scope` match takes priority, then in-progress work and the first unfinished queue track.
   Current work appears first, upcoming builds in ascending order, then history (newest first).
   Hide completed filters both release views. Tasks done does not imply shipped; pending reviews stay visible.
   Detailed cards include a workstream donut and stacked stage pipeline, active workers and
@@ -161,7 +163,8 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   The per-user `session-progress` artifact `inbox.json`
   keeps open threads across restarts. Owner replies come from bounded local
   session event tails; open the originating session for older or unavailable
-  history. Session-only mode does no fleet discovery.
+  history. If shared history is unreadable, live prompts remain visible but
+  require a response in the owner session. Session-only mode does no fleet discovery.
 - **Operator controls:** Answer `ask_user` prompts (`choices` and freeform)
   inline via `answer_session_input`, preview `plan.md` and approve/reject
   coordinated child plans (falling back to confirmation-gated `ghapp://sessions/<id>`

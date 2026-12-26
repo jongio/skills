@@ -1242,7 +1242,21 @@ export function createFleetService({
         ? await workerClient.readSavedInbox([...managedOwners]).catch(() => ({ sources: [], incomplete: true }))
         : { sources: [], incomplete: false };
       if (stopped || refreshEpoch !== viewerEpoch) return structuredClone(state);
-      const sharedInbox = await threads.project(live, owners, [...saved.sources, ...decisions]);
+      let sharedInbox;
+      let inboxStoreUnavailable = false;
+      try {
+        sharedInbox = await threads.project(live, owners, [...saved.sources, ...decisions]);
+      } catch (error) {
+        if (!inboxStore || !(error instanceof SyntaxError || error.code ||
+            /^(storage:|Inbox is locked|Invalid Inbox history)/.test(error.message))) throw error;
+        // Keep live prompts visible, but don't send an answer we can't track.
+        inboxStoreUnavailable = true;
+        sharedInbox = live.map((item) => ({
+          ...item, stage: "waiting", projectId: owners.get(item.sessionId).projectId,
+          external: owners.get(item.sessionId).external, canAnswerInline: false, canRespondInline: false,
+          canWakeInline: false, statusReason: "Inbox history unavailable. Open the owner session.",
+        }));
+      }
       for (const id of managedOwners) {
         const source = owners.get(id);
         const paused = source.todos.filter((task) => ["blocked", "paused"].includes(task.status));
@@ -1483,7 +1497,8 @@ export function createFleetService({
         sessions: mergedSessions,
         inbox,
         sharedInbox,
-        inboxIncomplete: inboxIncomplete || saved.incomplete,
+        inboxIncomplete: inboxIncomplete || saved.incomplete || inboxStoreUnavailable,
+        inboxStoreUnavailable,
         sharedAttention: sharedInbox.filter((item) => item.stage !== "working").length,
         workflows,
         overview,
@@ -1520,12 +1535,12 @@ export function createFleetService({
   function accepted(raw, requireReceipt = false) {
     const result = extractJsonPayload(raw);
     if (!result || result.ok === false || result.success === false || result.accepted === false || result.error || result.isError ||
-        ["rejected", "failed", "error", "denied", "cancelled"].includes(result.status)) {
+        ["rejected", "failed", "error", "denied", "cancelled", "stale"].includes(result.status)) {
       throw new Error(result?.message || result?.error || "Owner did not confirm delivery.");
     }
     if (requireReceipt && result.ok !== true && result.success !== true && result.accepted !== true &&
         !(typeof result.messageId === "string" && result.messageId.trim()) &&
-        !(raw?.resultType === "success" && typeof result.text === "string" && /^(?:message )?(?:sent|queued|accepted)\b/i.test(result.text)) &&
+        !(raw?.resultType === "success" && typeof result.text === "string" && /^(?:message )?(?:sent|queued|accepted|delivered)\b/i.test(result.text)) &&
         !["accepted", "queued", "sent", "delivered"].includes(result.status)) {
       throw new Error("Delivery unconfirmed. Check the owner session before retrying.");
     }
@@ -1630,7 +1645,7 @@ export function createFleetService({
         request_id: reqId,
         answer: text,
       });
-      accepted(raw);
+      accepted(raw, true);
       await threads.reply(item, text, sentAt);
       if (inFlightRefresh) await inFlightRefresh;
       await refreshFleet();
@@ -1647,7 +1662,7 @@ export function createFleetService({
       throw new Error("targetSessionId, requestId, and boolean approved are required");
     }
     const deepLink = buildSessionDetailDeepLink(id);
-    if (!executeHostTool) {
+    if (!executeHostTool || state.inboxStoreUnavailable) {
       return { ok: false, requiresDeepLink: true, deepLink, message: "Open the session directly to review and approve its plan." };
     }
 
@@ -1662,7 +1677,7 @@ export function createFleetService({
       const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "pending_plan" && i.requestId === reqId);
       const sentAt = now();
       const raw = await executeHostTool("respond_to_session_plan_v2", payload);
-      accepted(raw);
+      accepted(raw, true);
       if (item) await threads.reply(item, [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" "), sentAt);
       await refreshFleet();
       return { ok: true, targetSessionId: id };

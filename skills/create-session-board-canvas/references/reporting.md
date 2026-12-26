@@ -192,6 +192,10 @@ Continue text reporting until new work or an explicit request owns it again.
 
 ## Release estimates
 
+Use explicit `target_build` first (null means unassigned), then resolve `release_id` against a matching
+repository or project-wide `project_releases` row. Never guess a missing or foreign assignment from prose.
+If multiple repositories match the active scope, prefer running work and omit the estimate.
+
 The board reads `project_config.active_release_eta` as JSON text from the coordinator. Example:
 
 ```json
