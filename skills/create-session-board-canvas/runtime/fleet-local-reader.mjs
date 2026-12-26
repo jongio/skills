@@ -260,7 +260,8 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
         }))
       : [];
     const factories = tables.has("factory_runs")
-      ? db.prepare("SELECT id, status FROM factory_runs LIMIT 50").all().map((row) => ({
+      ? db.prepare(`SELECT id, status FROM factory_runs
+          WHERE status IN ('running', 'active', 'paused', 'failed') LIMIT 50`).all().map((row) => ({
           id: String(row.id || ""),
           status: String(row.status || ""),
         }))

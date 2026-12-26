@@ -364,8 +364,9 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
     ctx: { sessionId: "coord-root", agentId: null },
   });
   return { panel, runtime, messages, complete(text) {
+    const [tag] = messages.at(-1).message.match(/\[inbox:[a-f0-9]+\]/);
     writeFileSync(join(workerRelDir, "events.jsonl"), JSON.stringify({
-      type: "assistant.message", timestamp: new Date().toISOString(), data: { content: text },
+      type: "assistant.message", timestamp: new Date().toISOString(), data: { content: `${tag}\n${text}` },
     }) + "\n");
   } };
 }

@@ -24,12 +24,18 @@ test("unreadable Inbox history leaves live sessions visible and prompts read-onl
   let broken = true;
   const service = createFleetService({
     hostSessionId: "root",
-    inboxStore: { load: async () => {
+    workerClient: { scan: async () => ({ sessions: [{ id: "root", board: { operatorReports: [{
+      id: "notice", at: new Date(1000).toISOString(), requiresOperator: true,
+      decisions: [{ id: "format", title: "Guide format", bullets: ["Choose one"], choices: ["Short"] }],
+    }] } }] }), readSavedInbox: async () => ({ incomplete: false, sources: [{ sessionId: "root", items: [
+      { id: "saved", title: "Choose size", version: "v1", status: "Waiting", at: new Date(1000).toISOString() },
+    ] }] }) },
+    inboxStore: { ...memoryStore(), load: async () => {
       if (broken) throw new SyntaxError("Invalid JSON");
       return [];
     } },
     executeHostTool: async (name) => {
-      if (name === "list_sessions_and_chats") return [{ id: "root" }];
+      if (name === "list_sessions_and_chats") return [{ id: "root", session_type: "agent" }];
       if (name === "get_sessions_status") return [{ id: "root", activity: "waiting",
         awaiting_input: { request_id: "q", question: "Continue?" } }];
       return [];
@@ -40,6 +46,13 @@ test("unreadable Inbox history leaves live sessions visible and prompts read-onl
   assert.equal(degraded.inboxIncomplete, true);
   assert.equal(degraded.sessions[0].id, "root");
   assert.equal(degraded.sharedInbox[0].canAnswerInline, false);
+  assert.equal(degraded.sharedAttention, 3);
+  const saved = degraded.sharedInbox.find((item) => item.title === "Choose size");
+  assert.equal(saved.canReply, false);
+  assert.equal(saved.canVerify, false);
+  const decision = degraded.sharedInbox.find((item) => item.title === "Guide format");
+  assert.equal(decision.deepLink, "ghapp://sessions/root");
+  assert.ok(!decision.canReply);
   assert.equal((await service.respondPlan({ targetSessionId: "root", requestId: "p", approved: true })).requiresDeepLink, true);
   broken = false;
   const recovered = await service.refreshFleet();
@@ -174,13 +187,18 @@ test("one owner's two Inbox threads isolate follow-ups, verification and clearin
   assert.match(messages[0].message, /Question B[\s\S]*Check this one\./);
   assert.doesNotMatch(messages[0].message, /Question A/);
   const [tag] = messages[0].message.match(/\[inbox:[a-f0-9]+\]/);
+  await service.inboxAction({ ...target(b), operation: "reply", message: "Check again." });
+  const [currentTag] = messages[1].message.match(/\[inbox:[a-f0-9]+\]/);
+  assert.notEqual(currentTag, tag);
+  result(`${tag}\nDelayed result`);
+  result("Previous answer", "B");
   result("Ambiguous result");
   result(`${tag}\nConflicting metadata`, "A");
   assert.deepEqual((await refresh()).map((i) => i.stage), ["working", "working"]);
-  result(`${tag}\nB result`);
+  result(`${currentTag}\nB result`);
   const [pending, ready] = await refresh();
   assert.deepEqual(pending.conversation.map((m) => m.text), ["Answer A"]);
-  assert.deepEqual(ready.conversation.map((m) => m.text), ["Answer B", "Check this one.", "B result"]);
+  assert.deepEqual(ready.conversation.map((m) => m.text), ["Answer B", "Check this one.", "Check again.", "B result"]);
   assert.equal(pending.stage, "working");
   assert.equal(ready.stage, "verify");
   await assert.rejects(service.inboxAction({ ...target(a), operation: "verify", conversationId: ready.conversationId }), /no result/);
@@ -264,6 +282,8 @@ test("saved replies merge across panels, survive metadata edits and require a sc
   const project = (inbox) => inbox.project([], new Map([["owner", owner]]), [{ sessionId: "owner", items: [source] }]);
   const [card] = await project(first);
   const [other] = await project(second);
+  card.generation = "first";
+  other.generation = "second";
   await first.savedAction(card, "reply", "Try large");
   await second.savedAction(other, "reply", "Try small");
   await assert.rejects(second.savedAction(other, "verify"), /changed/);
@@ -271,14 +291,14 @@ test("saved replies merge across panels, survive metadata edits and require a sc
     { by: "You", body: "Try large", at: new Date(2000).toISOString() }];
   source.steps = ["Check the sample"];
   source.version = "two";
-  replies.push({ at: new Date(2500).toISOString(), text: `${threadTag(card)}\nEarlier result` },
+  replies.push({ at: new Date(3500).toISOString(), text: `${threadTag(card)}\nEarlier result` },
     { at: new Date(4000).toISOString(), text: "Unrelated response" });
   const [pending] = await project(first);
   assert.equal(pending.stage, "working");
   assert.deepEqual(pending.conversation.map((m) => m.text), ["Try small", "Try large", "Try small"]);
   assert.deepEqual(await first.project([], new Map([["owner", owner]]), []), []);
   assert.deepEqual((await project(first))[0].conversation, pending.conversation);
-  replies.push({ at: new Date(5000).toISOString(), text: `${threadTag(card)}\nResult ready` });
+  replies.push({ at: new Date(5000).toISOString(), text: `${threadTag(other)}\nResult ready` });
   owner.complete = false;
   assert.equal((await project(first))[0].stage, "working");
   owner.complete = true;

@@ -57,8 +57,11 @@ Never create Projects, fields, options, or milestones automatically.
    an existing item) and set the field (`gh project item-edit
    --single-select-option-id`), or set the milestone (`gh issue edit
    --milestone`).
-5. **Read back.** Re-read the item field value or the issue milestone (for
-   example `gh issue view --json projectItems,milestone`) and confirm it matches.
+5. **Read back.** Query the exact Project item with GitHub GraphQL. Page through
+   `fieldValues` and match `ProjectV2ItemFieldSingleSelectValue` by both
+   `field { ... on ProjectV2SingleSelectField { id } }` and `optionId` against
+   the intended field and option IDs. Membership and Status alone prove neither.
+   For milestones, compare `gh issue view --json milestone` with the intended milestone.
    Tool success alone is not verification. Then save the slug in
    `project_queue.release_id` when there is a row and the target is a release
    (leave it `''` for `Later`).

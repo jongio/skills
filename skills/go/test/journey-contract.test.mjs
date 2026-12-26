@@ -16,6 +16,7 @@ test("direct PR, local-main and queued delivery guard the triggering action and 
     assert.match(text, /Before every push.*merge.*automatic delivery.*CI triggers.*branch.*paths.*exclusions/i);
     assert.match(text, /explicit deployment approval for the exact target and revision/i);
     assert.match(text, /hold production-triggering queue admission unless .*gate.*approved.*immutable revision/i);
+    assert.match(text, /ordinary production-triggering merges require the same gate or an atomic check of both approved head and base at merge/i);
     assert.match(text, /recheck.*invalidate.*ask.*when ready/i);
     assert.match(text, /audit.*(keep or roll back|roll back).*never retroactive consent/i);
     assert.match(text, /stop.*`ask_user`/i);

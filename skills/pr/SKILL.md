@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "2.2.0"
+  version: "2.2.1"
 ---
 
 # PR Workflow
@@ -15,6 +15,9 @@ Reuse evidence only for the same worktree, base, changeset, and scope. Rerun che
 `go` supplies a board identity, continue [session progress](references/session-progress.md); missing canvas support
 never blocks delivery.
 
+In a plan or simulation, state each applicable gate and its verification explicitly, including the exact
+approval question. Distinguish planned actions from confirmed results. Never invent IDs or evidence.
+
 ## Production approval
 
 Before every push (including fixes), merge, queue admission or enabling automatic delivery, trace actual CI triggers
@@ -25,8 +28,8 @@ For automatic production publishing, require explicit deployment approval for th
 plus base OID for a merge). Design selection, merge approval and auto-push or auto-merge policies grant none. Recheck
 after waits and immediately before acting. If the target, revision or trigger changes, invalidate approval and ask
 again that turn when ready. Hold production-triggering queue admission unless a deployment gate enforces the approved
-target and actual immutable revision before publishing. A head pin cannot prevent earlier entries from advancing the
-base.
+target and actual immutable revision before publishing. For ordinary production-triggering merges require the same
+gate or an atomic check of both approved head and base at merge. A head pin alone cannot prevent base drift.
 
 On missing approval, even during an already-merged audit, stop, record the pending action and use `ask_user` this
 turn. Ask one plain yes/no question about what happens next (deploy or defer; if live, keep or roll back), never
@@ -92,13 +95,16 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
 
    Before merge, inventory related issues and record the scope and evidence using
    [issue reconciliation](references/issue-reconciliation.md), including misleading closing keywords. A missing or
-   incomplete inventory blocks merge.
+   incomplete inventory blocks merge. Preserve the template, remove misleading closing links, persist the
+   inventory and verify it by readback before merging. After merge verify each issue disposition independently.
 5. **Request reviews.** Verify repository owner and visibility. Expect Copilot and required human reviewers unless an
    explicit opt-out applies (including `pr_copilot_review=off` from `project_config`, which passes `--no-copilot`),
    and request any additional configured human/team reviewers from `pr_reviewers_json`. Rebuild the expected human
    reviewer roster from live `reviewRequests` plus prior human reviewers across pushes. Request eligible reviews after
    each push without waiting for CI. Read [review and monitoring rules](references/review-and-monitoring.md) before
    requesting, monitoring, or responding to reviews.
+   For each reviewer verify a submitted, non-dismissed review of the exact head; approval is a separate gate.
+   Disable existing GitHub auto-merge with `gh pr merge <number> --disable-auto` and verify it is off.
 6. **Monitor.** Always monitor with `pr-watch-daemon.mjs watch` (rebuilding `--expected-reviewers <csv>` from live
    `reviewRequests` plus prior human reviewers on every launch and relaunch, and relaunching on chunk timeouts,
    events, and after every feedback disposition) and the same reference for review inventory, CI repair, feedback, and
@@ -140,6 +146,12 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    GitHub so an approval submitted while edits were in flight is not silently dismissed; if a human approval appeared,
    pause and escalate via `ask_user` unless the fix resolves a blocking bug or failing required check. Stop on
    unresolved findings or missing evidence.
+
+   Report active progress at least every 60 seconds. Batch confirmed CI causes into one repair; after two
+   failed cycles pause speculation until new evidence. Maintain one finding ledger keyed by defect and evidence.
+   Resolve fixed human and bot threads after a terse reply linking the actual fixing commit. Leave unanswered
+   human questions open. Resolve declined bot threads with evidence. For body-only findings consolidate replies
+   by review ID and exact heading or concern token. Reuse dispositions unless evidence changes.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an explicit user request or a validated `go`
    or `repo-maintain` handoff (`"autoMerge": true`) with its authorization source; a later explicit user choice wins.
    If choices conflict or are unclear, ask and do not merge. Standing policies and reviewer approvals do not override

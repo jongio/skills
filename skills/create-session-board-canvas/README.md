@@ -168,7 +168,9 @@ Each open panel keeps its own selected tab. Panels share the same refresh work.
   without another operator reply. A manual reopen waits for follow-up. Choosing a
   preset sends it immediately and keeps a different draft for follow-up.
   Use Send or Ctrl+Enter for custom text. Follow-ups include the original
-  question and a thread tag for the owner to echo. When an owner has multiple
+  question and a unique reply tag for the owner to echo. Older tags cannot
+  verify a later reply. Running, paused or failed factories prevent verification.
+  When an owner has multiple
   threads, only a matching request ID or echoed tag can identify a result.
   Unattributed messages stay in the originating session.
   The per-user `session-progress` artifact `inbox.json`

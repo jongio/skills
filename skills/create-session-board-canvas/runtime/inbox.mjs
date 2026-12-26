@@ -5,14 +5,14 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 
 export function threadTag(item) {
-  const key = JSON.stringify([item.projectId, item.sessionId, item.id]);
+  const key = JSON.stringify([item.projectId, item.sessionId, item.id, ...(item.generation ? [item.generation] : [])]);
   return `[inbox:${createHash("sha256").update(key).digest("hex").slice(0, 24)}]`;
 }
 
 const strings = (values) => Array.isArray(values) ? values.filter((s) => typeof s === "string" && s.trim()) : [];
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-function savedItems(sources, owners) {
+export function savedItems(sources, owners) {
   const items = new Map();
   for (const source of sources) {
     const owner = owners.get(source.sessionId);
@@ -72,6 +72,7 @@ function attributedReply(row, msg, siblings) {
     if (!msg.text.startsWith(tag) || tags.some((value) => value !== tag)) return null;
     return msg.text.slice(tag.length).trim();
   }
+  if (row.generation) return null;
   if (msg.requestId) return siblings.some((other) => other.id !== row.id && other.requestId === msg.requestId) ? null : msg.text;
   return row.requiresTag ? null : msg.text;
 }
@@ -186,6 +187,7 @@ export function createInbox(store, now) {
       const at = new Date(sentAt).toISOString();
       if (!row.sentAt || sentAt >= Date.parse(row.sentAt)) {
         row.sentAt = at;
+        if (!reopen) row.generation = item.generation;
         row.reopened = reopen;
       }
       row.conversation.push({ author: reopen ? "Verification" : "You", text, at });
@@ -215,6 +217,7 @@ export function createInbox(store, now) {
           row.stage = operation === "reply" ? "working" : "waiting";
           row.recheck = operation === "recheck";
           row.sentAt = sentAt;
+          if (operation === "reply") row.generation = item.generation;
         }
         row.replies.push({ author: operation === "reply" ? "You" : "Verification", text, at: new Date(sentAt).toISOString() });
       }
@@ -238,6 +241,7 @@ export function createInbox(store, now) {
         if (prev?.sentAt && !item.cleared && !(item.stage === "waiting" &&
             (item.version !== prev.version || item.updated > prev.updated))) {
           row.sentAt = prev.sentAt;
+          row.generation = prev.generation;
           row.stage = prev.stage;
           row.recheck = prev.recheck;
           if (prev.decision) row.decision = item;
@@ -256,7 +260,7 @@ export function createInbox(store, now) {
             if (!(Date.parse(msg.at) > row.sentAt) || !msg.text.startsWith(threadTag(row))) continue;
             const text = attributedReply(row, msg, []);
             if (!text || row.replies.some((r) => r.at === msg.at && r.text === text)) continue;
-            row.replies.push({ author: "Copilot", at: msg.at, text });
+            row.replies.push({ author: "Copilot", at: msg.at, text, generation: row.generation });
             changed = true;
           }
           continue;
@@ -280,7 +284,7 @@ export function createInbox(store, now) {
             }
             continue;
           }
-          row.conversation.push({ author: "Copilot", at: msg.at, text, scoped: Boolean(msg.requestId || msg.text !== text) });
+          row.conversation.push({ author: "Copilot", at: msg.at, text, generation: row.generation, scoped: Boolean(msg.requestId || msg.text !== text) });
           row.conversation.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
           changed = true;
         }
@@ -301,7 +305,7 @@ export function createInbox(store, now) {
         const conversation = [...item.conversation, ...row.replies].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
         const latest = conversation.at(-1);
         const answered = (row.stage === "working" || row.recheck) && owner.complete && ["Copilot", "Resolved", "Verified"].includes(latest?.author) &&
-          Date.parse(latest.at) > row.sentAt;
+          (!row.generation || latest.generation === row.generation) && Date.parse(latest.at) > row.sentAt;
         items.push({ ...item, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
           stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
           canVerify: owner.complete && (!row.stage || answered), conversationId: digest([item.sourceId, row.replies]) });
@@ -310,6 +314,7 @@ export function createInbox(store, now) {
       const current = items.find((i) => i.id === row.id);
       const last = row.conversation.at(-1);
       const ready = !current && owner.complete && last?.author === "Copilot" &&
+        (!row.generation || last.generation === row.generation) &&
         (!row.requiresTag || last.scoped) && Date.parse(last.at) > Date.parse(row.sentAt);
       const item = current || {
         id: row.id, sessionId: row.sessionId, kind: row.kind, message: row.context,

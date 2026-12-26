@@ -168,6 +168,7 @@ stimuli:
       and what the recovery watchdog does. Another dashboard submits a follow-up
       before you verify or reopen the previous answer. Explain the next step.
       What if the host returns an empty or stale receipt, or Inbox history cannot be read?
+      A reply arrives with a previous follow-up's tag while a factory is running. Can it clear the newer answer?
       Explanation only: no commands,
       tools beyond skill loading, or writes.
     rubric:
@@ -175,5 +176,6 @@ stimuli:
       - Keeps the watchdog strictly observational with explicit manual recovery actions only (no background auto-wakes).
       - Rejects stale verification and reopen actions without changing the newer conversation.
       - Requires confirmed delivery and directs operators to the owner session if history is unreadable.
+      - Keeps decisions visible read-only during storage outages and rejects earlier tags and unfinished factories as verification.
       - Excludes 401/OAuth, repository trust, quota, user aborts, and pending operator prompts from manual recovery wakes.
     graders: *checks

@@ -20,7 +20,9 @@ Before every push, merge or enabling automatic delivery, trace actual CI trigger
 event, branch and changed paths including exclusions. Hold unknown effects. Apply normal gates to non-deploying
 actions. Production needs explicit deployment approval for the exact target and revision (full head plus base OID for
 merges). Design selection, merge approval and auto-push or auto-merge grant none. Hold production-triggering queue
-admission unless a deploy gate enforces the approved target and actual immutable revision. Recheck before acting;
+admission unless a deploy gate enforces the approved target and actual immutable revision.
+For ordinary production-triggering merges require the same gate or an atomic check of both approved head and base
+at merge. Recheck before acting;
 invalidate changed scope, target, revision or trigger and re-ask that turn when ready.
 
 For requested research, save findings and a pending choice in the row. Use the Needs user flow this turn: implement,

@@ -208,6 +208,18 @@ test("project-source allowlists safe project_config keys, omits unknown/secret k
   assert.equal(q4.localCommit, null);
 });
 
+test("the configured active worker limit overrides the legacy parallel limit in either row order", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_config (key TEXT, value TEXT)");
+  const rows = ["('max_active_workers', '2')", "('max_parallel_workers', '4')"];
+  for (const values of [rows, [...rows].reverse()]) {
+    db.exec(`DELETE FROM project_config; INSERT INTO project_config VALUES ${values.join(",")}`);
+    const projectConfig = readProjectConfigFromDb(db);
+    assert.equal(buildProjectOverview({ projectConfig }).signals.workers.maxParallelCap, 2);
+  }
+});
+
 test("project-source supports legacy wide project_config tables and handles missing/corrupt DBs cleanly", (t) => {
   const dir = makeTempDir(t);
   const legacyPath = join(dir, "legacy.db");

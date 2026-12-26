@@ -1,6 +1,7 @@
 
 import { createGithubBuildsClient } from "./github-builds.mjs";
-import { createInbox, threadTag } from "./inbox.mjs";
+import { randomUUID } from "node:crypto";
+import { createInbox, savedItems, threadTag } from "./inbox.mjs";
 import { progressInputSchema } from "./host.mjs";
 import { validate } from "./canvas-kit/validate.mjs";
 import { buildProjectOverview, resolveScopedRepoTargets } from "./project-overview.mjs";
@@ -1129,6 +1130,7 @@ export function createFleetService({
             Boolean(tail) && tail.activity !== "busy" && !session.subagents.some((agent) => agent.state === "working") &&
             !session.taskProgress.truncated && !session.incompleteLeafCount && !session.resumableWorkflowCount &&
             !local?.workflows?.some((run) => run.status === "running") &&
+            !local?.factories?.some((run) => ["running", "active", "paused", "failed"].includes(run.status)) &&
             !["wake_verify", "attention_only", "cli_resume", "zombie_stall"].includes(rec?.action),
           canReply: !local?.boardUnavailable && !blocked && !rec?.hasSignal && session.surface !== "cli" && (!hostIncomplete || selfConfirmed) &&
             (session.id === hostSessionId ? Boolean(askHostAgent) : hostToolsAvailable),
@@ -1258,8 +1260,11 @@ export function createFleetService({
             /^(storage:|Inbox is locked|Invalid Inbox history)/.test(error.message))) throw error;
         // Keep live prompts visible, but don't send an answer we can't track.
         inboxStoreUnavailable = true;
-        sharedInbox = live.map((item) => ({
+        const readOnly = [...savedItems([...saved.sources, ...decisions], owners).values()]
+          .filter((item) => item.stage === "waiting" && !item.cleared);
+        sharedInbox = [...live, ...readOnly].map((item) => ({
           ...item, stage: "waiting", projectId: owners.get(item.sessionId).projectId,
+          projectName: owners.get(item.sessionId).projectName, canReply: false, canVerify: false,
           external: owners.get(item.sessionId).external, canAnswerInline: false, canRespondInline: false,
           canWakeInline: false, statusReason: "Inbox history unavailable. Open the owner session.",
         }));
@@ -1751,6 +1756,7 @@ export function createFleetService({
       throw new Error("Target session is blocked on an input question; answer the question first before sending a message.");
     }
 
+    if (item) item = { ...item, generation: randomUUID() };
     const saved = Boolean(item?.sourceId);
     const context = saved ? { id: item.savedId, title: item.title, bullets: item.steps, detail: item.message, version: item.version } :
       item?.question || item?.summary || item?.message || item?.reason;

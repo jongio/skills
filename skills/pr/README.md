@@ -65,6 +65,7 @@ the default.
 If CI automatically publishes to production, the triggering action needs separate
 deployment approval for the exact target and revision, even in auto mode.
 Hold queue admission unless a gate enforces approval of the actual revision before deployment.
+For a direct production-triggering merge, require that gate or an atomic match of the approved head and base.
 
 In approval mode, the final prompt is one plain yes/no question that leads with
 what merging does and what waits on "no"; the repository, full head OID, and

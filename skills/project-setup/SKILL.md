@@ -10,7 +10,7 @@ description: >-
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.3.0"
+  version: "2.3.1"
 ---
 
 # Project Setup
@@ -36,8 +36,9 @@ metadata:
      clean). **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
    - `issue_tracking`: `off` (default) or `auto` (file through `pr`'s release-aware issue contract; save `issue_ref`).
-   - **`worker_agent`** (`"jongio-skills:dev"`) and **`worker_mode`** (`autopilot` default, opt-in `plan`). If the
-     spawn schema omits `kickoff.agent`, the kickoff asks the worker to invoke `go` first.
+   - State both defaults. Default coordinators to `interactive` where supported. Honor explicit modes;
+     report unsupported switches. **`worker_agent`** (`"jongio-skills:dev"`) and **`worker_mode`** (`autopilot` default,
+     opt-in `plan`). If `kickoff.agent` is unsupported, ask the worker to invoke `go` first in the kickoff.
    - **`max_active_workers`**: all active workers including Triage (default 4). **`max_heavy_workers`**:
      concurrent native builds, emulators or VMs (recommend 1-2, default 2). Save positive integers.
    - **`model_routing_json`**: per role (`worker`: `medium`, `coordinator`: `high`, `architect`: `high`,
@@ -48,8 +49,8 @@ metadata:
    - **`coordinator_check`**: `off` (default) or `15m` by explicit opt-in, independent of Architect and Triage.
    - **`architect_automation`**: suggest `daily` by default; leave off until confirmed. Offer `off`, `1h`
      (hourly, `every_minutes: 60`), `daily`, or `weekly`. Include this rule in adaptive prompts only:
-     after three consecutive clean runs at one interval, move hourly to daily or daily to weekly; reset the
-     persisted streak on change, findings or incomplete runs. Keep explicit fixed choices and off unchanged.
+     after three consecutive clean runs move hourly to daily; three more move daily to weekly (six total).
+     Reset the streak on change, findings or incomplete runs. Keep explicit fixed choices and off unchanged.
      Require consent for adaptive scheduling; update only the verified owned schedule. Spawn the
      `architect` child with the `model_routing_json.architect` fields the spawn schema supports and without
      `notify_on_idle`; it reports findings or `QUEUE-ADD:` via `send_session_message` and stays silent when clean.
@@ -79,11 +80,11 @@ metadata:
    - **JSON fallback:** `project-state.json` mirrors each table as a same-named top-level array of row objects
      (`project_config`, `project_queue`, `project_releases`) with the same fields.
    - **Sync Project Memory:** `update_project_memory` saves the `AGENTS.md`/`CLAUDE.md`/ADR digest and `project_config`.
-   - Preserve opt-outs. Invoke `queue` for coordinator check setup only; if unavailable, leave schedules untouched.
+   - Preserve opt-outs. Invoke `queue` for coordinator check setup only on the existing coordinator.
+     If unavailable, leave schedules untouched. Change only requested schedules.
    - Reconcile automations with `save_session_automation` using persisted `architect_automation_id` /
      `architect_session_id` (`clear: true` when `off`). Follow Queue's owner, ID and prompt checks before
-     retiring an authorized legacy `manager_sweep`. Refresh the architect prompt.
-
+     retiring an authorized legacy `manager_sweep`.
 ### Coordination
 
 - Follow `queue`: one standalone kickoff and worktree worker per item, one list row, and a one-sentence reply.
@@ -93,7 +94,6 @@ metadata:
   then call `ask_user` yourself this turn with concrete choices. Batch related decisions. Never request secret values.
   The coordinator owns any reported user action unless a matching live prompt exists. Preserve live prompts;
   keep unanswered rows blocked. No proxy answers without exact authority. Auto policies cannot authorize production.
-  Default coordinators to `interactive` where supported. Honor explicit modes; report unsupported switches.
   Dispatch eligible independent work before blocking prompts and on available turns. Never answer to free capacity.
   Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts.
 - Stay silent after kickoffs and routine notices. At worker stops, release progress and wakes apply Queue's decisions

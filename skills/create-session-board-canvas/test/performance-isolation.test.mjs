@@ -179,6 +179,12 @@ test("answered decisions survive report replacement and require readable board a
   assert.equal(working.stage, "working");
   assert.equal(working.conversation.at(-1).text, "Guide ready");
   writeWorkflow("UPDATE workflow_runs SET status='completed'");
+  writeWorkflow("CREATE TABLE factory_runs AS SELECT * FROM workflow_runs");
+  for (const status of ["running", "active", "paused", "failed"]) {
+    writeWorkflow(`UPDATE factory_runs SET status='${status}' WHERE id='sample'`);
+    assert.equal((await fleet.refreshFleet()).sharedInbox[0].stage, "working", status);
+  }
+  writeWorkflow("UPDATE factory_runs SET status='completed'");
   writeFileSync(board, "{");
   const [stale] = (await fleet.refreshFleet()).sharedInbox;
   assert.equal(stale.canVerify, false);

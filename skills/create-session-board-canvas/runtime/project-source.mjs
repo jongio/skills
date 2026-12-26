@@ -22,6 +22,7 @@ const ALLOWED_SCALAR_KEYS = Object.freeze({
   worker_mode: "workerMode",
   worker_agent: "workerAgent",
   max_parallel_workers: "maxParallelWorkers",
+  max_active_workers: "maxActiveWorkers",
   session_board: "sessionBoard",
   manager_sweep: "managerSweep",
   architect_automation: "architectAutomation",
@@ -319,6 +320,7 @@ export function readProjectConfigFromDb(db) {
     }
   }
 
+  if (settings.maxActiveWorkers) settings.maxParallelWorkers = settings.maxActiveWorkers;
   return {
     hasTable: true,
     settings,

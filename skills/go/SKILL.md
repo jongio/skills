@@ -3,7 +3,7 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.6.0"
+  version: "1.6.1"
 ---
 
 # Go
@@ -35,13 +35,11 @@ Preserve the user's goal, scope and existing changes.
 
 ## Worktree
 
-Default to a linked worktree. Compare normalized paths from `git rev-parse --absolute-git-dir` and
+Compare normalized paths from `git rev-parse --absolute-git-dir` and
 `git rev-parse --path-format=absolute --git-common-dir` before tests or edits.
-Different paths mean this is already a worktree; continue there. When an `origin` remote exists, run
-`git fetch origin <default>` first, then if this is a clean worktree with zero local commits (`git status --porcelain`
-empty and `git rev-list --count origin/<default>..HEAD == 0`), run `git merge --ff-only origin/<default>` so work
-starts from the latest `origin/<default>` (in local-only repos, use local `<default>`). If detection fails, continue
-in the current checkout and note it.
+Different paths mean this is already a worktree; stay there. With `origin`, run `git fetch origin <default>`.
+Only if `git status --porcelain` is empty and `git rev-list --count origin/<default>..HEAD == 0`, run
+`git merge --ff-only origin/<default>`. If detection fails, stay and report it.
 
 In the main checkout, create a worktree without asking unless the user asked to stay or the checkout has in-scope
 uncommitted changes to finish; then continue in place. Branch a fresh task from `origin/<default>` (or local
@@ -51,37 +49,38 @@ branch from `HEAD`. Never move or discard existing edits without approval.
 ## Merge choice
 
 Default to `--merge=approval`. Accept `--merge=auto` only when explicitly requested, including equivalent plain
-language or a `queue` kickoff that passes the user's confirmed `merge_policy=auto`. If choices conflict, ask before
-merging and keep working until then. Standing policies and reviewer approvals do not override approval mode. Auto mode
+language or a confirmed `merge_policy=auto` kickoff. If modes conflict, choose neither; ask before merging.
+Standing policies and reviewer approvals do not override approval mode. Auto mode
 skips only the final merge prompt. Default to squash merge and delete the PR branch after merge unless the user
 explicitly asks for another strategy or to keep the branch. Pass the selected mode, authorization, strategy, and
 cleanup choice to `pr`. Never merge without required checks and explicit authorization.
 
-Before every push (including local-main), merge or enabling automatic delivery, trace actual CI triggers through
-downstream jobs. Match the event, destination branch and changed paths including exclusions. Hold unknown effects;
-non-deploying actions use normal gates. Production requires explicit deployment approval for the exact target and
-revision (full head plus base OID for merges). Design selection, merge approval and auto-push or auto-merge grant
-none. Hold production-triggering queue admission unless a deploy gate enforces the approved target and actual
-immutable revision. Pass these constraints to `pr`. Recheck before acting; invalidate approval if target, revision or
-trigger changes and ask again that turn when ready.
+Before every push (including local-main), merge or automatic delivery, trace CI triggers and downstream jobs
+by event, branch and paths including exclusions. Hold unknown effects. Production needs explicit deployment approval
+for the exact target and revision (head and base OIDs). Design, merge approval and auto-push or auto-merge grant none.
+Hold production-triggering queue admission unless a deploy gate enforces the approved target and actual
+immutable revision. For ordinary production-triggering merges require the same gate or an atomic check of both
+approved head and base at merge. Tell `pr`. Recheck before acting; invalidate on target, revision or trigger
+change and ask that turn when ready.
 
 ## Workflow
 
-Run the six steps in order. Design and readiness skills are quick inline self-checks: they never block a direct user
-request. If a named skill is missing, do the same check inline, note it, and continue. When a check or reviewer finds
+Design and readiness are inline checks; they never block a direct user request.
+If a named skill is missing, do the same check inline, note it, and continue. Give its install command. For
+`gut-check`, ask who benefits, what already works and which smaller design avoids throwaway APIs. When a check finds
 a problem (including `ASK_USER`, `WAIT_OR_REDESIGN`, or "do not proceed"), fix it or take the simpler design it
 recommends and continue; ask only for the decisions listed in Bias to action.
 
 1. **Understand the change.** Read repository instructions and current work. Map affected journeys, equivalent entry
    points, their shared behavior owner, trust boundaries, and host-specific test needs. Do not expand scope. Search
    sibling packages for reusable primitives, respect layer direction and inspect feature flags before editing.
-   Match sibling size and style. Avoid speculative flags, formats or options. For a new issue (including
+   Match siblings. For a new issue (including
    `issue_tracking=auto`), file it through `pr`'s Filing issues contract. If the branch already has an open PR with
    GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is off before tests or edits.
 2. **Plan and test.** State a short plan, expected diff footprint, and acceptance criteria. For changes over 200 net
    production lines, new public surface, or high-risk auth, billing, schema, or release boundaries, run `gut-check` on
-   the design and apply its recommendation; skip it for smaller routine fixes. Judge existing commits on merit.
+   the design and apply its recommendation; skip it for smaller routine fixes. Redesign weak slices even if coded.
    Run `test-doctor fix` on the affected scope, add focused regression tests and run relevant checks.
    A local check cannot prove cross-host behavior; report missing host evidence.
 3. **Implement and verify.** Verify rendered UI per platform. Show every created or changed visual (icons, graphics,
@@ -90,16 +89,16 @@ recommends and continue; ask only for the decisions listed in Bias to action.
    owners and helpers. Preserve unrelated behavior. Keep equivalent entry points consistent, including approvals,
    cancellation, retries, and recovery. Justify intended differences between entry points and disclose capability gaps.
    For new enum variants, flags or rendered sections, sweep all consumers, doc comments, and prompt text. Keep new
-   abstractions and exports only for production callers or required APIs. Parallelize only independent subtasks on
-   disjoint files. Before staging, committing, or rebasing, run
+   exports only for production callers. Test duplicate effects after unknown outcomes before retry or fallback.
+   Before staging, committing, or rebasing, run
    `git diff --ignore-cr-at-eol --stat` and restore any untouched CRLF-only files (`git checkout -- <file>`).
 4. **Review.** Get one independent read-only review (local `code-review`, or a bounded `code-review`/`rubber-duck`
    sub-agent that does not edit or run commands). Ask it to check scope, regressions, call contracts, lifecycle
    symmetry, fail-closed external effects, layer boundaries, duplication, and simplification candidates. For new
    files, new public exports, or over 200 net production lines, ask for a whole-diff design pass. Fix confirmed
    findings, recheck them, and continue.
-5. **Check readiness.** Run `ready` on the complete change as a quick self-check. Fix confirmed in-scope findings and
-   rerun affected checks. Any failed required test, lint, or build check blocks handoff until fixed. If this change
+5. **Check readiness.** Run `ready`. After edits or rebase rerun affected checks; reuse only unaffected evidence.
+   Any failed required test, lint, or build check blocks handoff until fixed. If this change
    edits `ready` itself, use focused contract tests instead.
 6. **Hand off to `pr`.** Invoke `pr` with the goal, scope, base/head identity, evidence, publication limits, merge
    mode and authorization, any confirmed `pr_copilot_review` and `pr_reviewers_json` reviewers, any linked `issue_ref`
@@ -123,8 +122,7 @@ Send a one-line visible status update at each stage change and before a blocking
 While monitoring a PR, send a timestamped PR status table on each poll. Never rely on hidden `<thought>` text or send
 an empty `assistant.message`.
 
-Cap each shell wait at the smaller of the live tool's wait limit and the time remaining until the next 60-second
-progress update. `read_powershell` takes `delay` in seconds. If the delay is rejected, retry the read with a valid
+Bound waits by tool limits and 60-second updates. If the delay is rejected, retry the read with a valid
 delay and the same active `shellId`. Never restart the active command.
 
 ## Safety
@@ -140,11 +138,12 @@ prose or `task_complete`.
 
 Before handoff and closeout, fix safe in-scope work now. Keep unmet requirements blocked on the original task
 with owner and next action. Respect explicit deferrals. Read-only or audit-only: report findings without writes.
+Leave deferred work alone. Never request broader access merely to file an audit finding.
 For verified separate work, dedupe in the owning repo's queue and open issues. Reuse matches; otherwise send
 `QUEUE-ADD: <repo>: <request>` when authorized. Auto-file only with authorized `issue_tracking=auto` for that repo
 (default off); check visibility, sanitize evidence, follow templates and assignment rules. Verify and record
 the confirmed queue ID or open issue link before archive. A receipt alone is insufficient. Recheck uncertain writes
-before retry. If untracked, retain the session with owner and retry action.
+before retry or switching trackers. If untracked, retain the session with owner and retry action.
 Report verified references. In `pr` mode, claim completion only after GitHub confirms the intended head merged
 with expected reviews complete. In approval mode,
 report "awaiting merge approval; not merged" until confirmation arrives. When publishing is not allowed or possible,
