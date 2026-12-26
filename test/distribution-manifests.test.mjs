@@ -1377,3 +1377,27 @@ test("deploy workflow scopes main pushes to site and thumbnail inputs and keeps 
     "deploy.yml push paths must stay scoped to site, thumbnail, and deploy workflow inputs",
   );
 });
+
+test("changed skills must have evals; CI lints them and never runs them on PRs or pushes", {
+  skip: process.platform === "win32" && !existsSync("C:/Program Files/Git/bin/bash.exe") && "needs bash",
+}, async (t) => {
+  const evalWorkflow = workflows["skill-eval.yml"];
+  for (const trigger of ["pull_request", "pull_request_target", "push"]) {
+    assert.equal(hasWorkflowTrigger(evalWorkflow, trigger), false, `skill eval must not run on ${trigger}`);
+  }
+  const step = getStepBlocks(workflows["skill-lint.yml"]).find((lines) =>
+    lines.some((line) => line.includes("- name: Validate eval specs")),
+  );
+  const [script] = getRunScripts(step.join("\n"));
+  const directory = await mkdtemp(path.join(tmpdir(), "eval-exists-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(path.join(directory, "skills", "sample-skill"), { recursive: true });
+  const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+  const result = spawnSync(bash, ["-euo", "pipefail", "-c", script], {
+    cwd: directory,
+    encoding: "utf8",
+    env: { ...process.env, SKILL_DIRS: "skills/sample-skill" },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /skills\/sample-skill has no evals\/sample-skill\/eval\.yaml/);
+});

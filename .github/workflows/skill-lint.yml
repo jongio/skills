@@ -255,6 +255,11 @@ jobs:
           SKILL_DIRS: ${{ needs.detect.outputs.dirs }}
         run: |
           while IFS= read -r dir; do
+            # Every changed skill needs evals; they are run locally before merge, never here.
+            if [ ! -f "$dir/evals/${dir#skills/}/eval.yaml" ]; then
+              echo "::error::$dir has no evals/${dir#skills/}/eval.yaml."
+              exit 1
+            fi
             while IFS= read -r -d '' spec; do
               echo "Validating $spec"
               vally lint --eval-spec "$spec" --strict

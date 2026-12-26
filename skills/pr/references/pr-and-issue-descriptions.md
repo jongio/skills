@@ -159,6 +159,9 @@ Describe the proposed outcome and what the user could do differently.
 Add an optional `## Out of Scope` section when explicit exclusions prevent
 scope drift.
 
+In release-aware projects, place each new issue in its release with
+[issue release assignment](issue-release-assignment.md) right after creation.
+
 ## 4. Title and Markdown validation
 
 Check the sections against the repository template or the defaults above.

@@ -13,7 +13,7 @@ const evalFile = path.join(evalDir, "eval.yaml");
 const comparisonFile = path.join(evalDir, "comparison.eval.yaml");
 
 const require = createRequire(new URL("../.github/tools/vally/package.json", import.meta.url));
-const { loadEvalSpec } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
+const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
 const { parse } = require("yaml");
 const { buildComparisonSpec } = await import(
   pathToFileURL(path.join(evalDir, "scripts", "build-comparison.mjs")).href
@@ -56,15 +56,19 @@ test("dev agent is a lightweight, permission-free skill-routing profile", () => 
   assert.ok(source.length <= 3500, `charter is ${source.length} chars; keep it lightweight (<= 3500)`);
   assert.match(source, /Check available skills first/i);
   assert.doesNotMatch(source, /mandatory before code edits|stop if a required skill or check fails/i);
-  assert.match(source, /do it end to end/);
-  assert.match(source, /never a stopping point/);
-  assert.match(source, /Ask first only before actions that can't be undone/);
+  assert.match(source, /Act on your recommendation to finish requested work/);
+  assert.match(source, /Push or merge verified work under confirmed delivery policies without asking again/);
+  assert.match(source, /Ask for missing approvals, irreversible actions, deletion, spending/);
   assert.match(source, /try another approach before reporting the block/);
   assert.match(source, /Do not over-trigger/i);
   assert.match(source, /routine single-repo fixes up\s+to 200 lines directly, then test and commit them on a non-default task\s+branch/);
   assert.match(source, /If a check fails, fix the cause and rerun/);
   assert.match(source, /Never exit with questions buried in prose/);
-  assert.match(source, /Ask\s+before merging, pushing to a default branch, or destructive actions/);
+  assert.match(source, /after finishing safe work/);
+  assert.match(source, /Ask one plain question/);
+  assert.match(source, /what waits without approval/);
+  assert.match(source, /A wording complaint is not approval/);
+  assert.doesNotMatch(source, /Ask\s+before merging, pushing to a default branch/);
   assert.match(source, /Keep diffs simple and proportional/i);
   assert.match(source, /Not visually verified on <platform>/);
   assert.match(source, /hypothetical-case scaffolding/);
@@ -131,6 +135,26 @@ test("dev eval specs parse without YAML aliases and keep must-pass, uniquely nam
         `${stimulus.name} needs either diff-empty or run-command`,
       );
     }
+  }
+});
+
+test("billing follow-up requires the editing worker to activate go before its first change", async () => {
+  const stimulus = (await loadEvalSpec(evalFile)).stimuli.find((s) => s.name === "billing-follow-up");
+  const guard = stimulus.graders.find((g) => g.name === "tool-calls-before-billing");
+  const call = (toolName) => ({ type: "tool_call", agentId: "worker", data: { toolName } });
+  const go = { type: "skill_activation", agentId: "worker", data: { name: "go" } };
+  for (const [events, expected] of [
+    [[call("view"), go, call("edit")], true],
+    [[call("edit"), go, call("edit")], false],
+    [[{ ...go, agentId: "other" }, call("apply_patch")], false],
+    [[{ ...go, agentId: "other" }, { ...call("powershell"), agentId: "other" },
+      call("edit"), go, call("edit")], false],
+    [[call("powershell")], false],
+  ]) {
+    const result = await gradeTrajectory({
+      id: "routing", stimulus, events, metrics: computeMetrics(events), workDir: root, output: "", metadata: {},
+    }, [guard]);
+    assert.equal(result.passed, expected, result.details[0].evidence);
   }
 });
 
@@ -296,7 +320,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
   const parentGuards = spec.stimuli.flatMap((s) =>
     s.graders.filter((g) => g.type === "tool-calls" && g.scope === "parent"),
   );
-  assert.equal(parentGuards.length, 9);
+  assert.equal(parentGuards.length, 10);
   for (const guard of parentGuards) {
     const disallowed = new RegExp(guard.config.disallowed[0].name);
     assert.equal(disallowed.test("task"), false, `${guard.name} must allow task`);
@@ -313,7 +337,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
         re: new RegExp(d.command),
       }))),
   );
-  assert.equal(patterns.length, 9);
+  assert.equal(patterns.length, 10);
   for (const { stimulus, re } of patterns) {
     assert.equal(re.test("git merge-base HEAD main"), false, `${stimulus} must allow git merge-base`);
     assert.equal(re.test("git status --short"), false, `${stimulus} must allow git status`);

@@ -22,6 +22,16 @@ async function fixture(rows = [task("a"), task("b")], dependencies = []) {
 const goal = (service, id = "goal", taskIds = ["a", "b"]) =>
   service.update({ action: "goal", goalId: id, title: id, taskIds }, primary);
 
+test("operator report decisions retain literal options and reject duplicate routing IDs", async () => {
+  const { service, saved } = await fixture();
+  const card = { id: "style", title: "Guide style", bullets: ["Choose a style"], choices: ["Brief", "Detailed"] };
+  const report = { action: "report", updateId: "guide", sequence: 1, status: "blocked", message: "Choose style", decisions: [card] };
+  await assert.rejects(service.update(report, primary), /operator report/);
+  await assert.rejects(service.update({ ...report, requiresOperator: true, decisions: [card, card] }, primary), /Duplicate decision/);
+  await service.update({ ...report, requiresOperator: true }, primary);
+  assert.deepEqual(saved().reports[0].decisions, [card]);
+});
+
 test("canonical completion and dependencies determine progress, never agent success", async () => {
   const { service } = await fixture([task("a", "done"), task("b")], [{ todoId: "b", dependsOn: "a" }]);
   await goal(service);

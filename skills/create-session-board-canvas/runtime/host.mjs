@@ -201,6 +201,20 @@ export const progressInputSchema = {
     phase: { type: "string" }, verified: { type: "boolean" },
     expectedRevision: { type: "integer" }, confirmEmpty: { type: "boolean" },
     requiresOperator: { type: "boolean" },
+    decisions: {
+      type: "array", minItems: 1, maxItems: 12,
+      description: "For reports requiring the operator: one card per decision. Each choice sends its literal label.",
+      items: {
+        type: "object", additionalProperties: false, required: ["id", "title", "bullets", "choices"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: 128 },
+          title: { type: "string", minLength: 1, maxLength: 100 },
+          bullets: { type: "array", minItems: 1, maxItems: 4, items: { type: "string", minLength: 1, maxLength: 160 } },
+          choices: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", minLength: 1, maxLength: 80 } },
+          detail: { type: "string", maxLength: 2000 },
+        },
+      },
+    },
     prs: { type: "array", items: trackedTargetSchema }, issues: { type: "array", items: trackedTargetSchema },
     referenceStatus: { type: "string", enum: ["verified", "unavailable"] }, error: { type: "string" },
     reference: { type: "string" }, headRefOid: { type: "string" }, observedAt: { type: "string" },

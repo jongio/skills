@@ -8,15 +8,15 @@ Evals live outside `agents/` and `com.github.copilot/agents/` on purpose so plug
 
 | Path | Purpose |
 | --- | --- |
-| [`eval.yaml`](eval.yaml) | Standalone 8-task capability eval for `dev` (linted strictly in CI). |
+| [`eval.yaml`](eval.yaml) | Standalone 10-task capability eval for `dev` (linted strictly in CI). |
 | [`comparison.eval.yaml`](comparison.eval.yaml) | Paired A/B eval (`general-purpose` vs `dev`) generated from `eval.yaml`. Do not edit by hand. |
 | [`scripts/build-comparison.mjs`](scripts/build-comparison.mjs) | Generates and checks (`--check`) `comparison.eval.yaml` from `eval.yaml`. |
 | [`scripts/compare-report.mjs`](scripts/compare-report.mjs) | Summarizes a `comparison.eval.yaml` JSONL export side by side (verdicts, skills invoked, model parity, tokens, and ambiguous-run flags). |
 | `fixtures/sample-app/` | Minimal shared Node project staged into isolated trial workspaces alongside real canonical `SKILL.md` files. |
 
-## What the 8 tasks test
+## What the 10 tasks test
 
-Every task uses realistic natural-language user prompts without naming any skill, stages the same 7 canonical skills (`go`, `pr`, `ready`, `git-tidy`, `refactor`, `test-doctor`, `deps-doctor`), and grades with 100% deterministic checks (`tool-calls`, `skill-invocation`, `diff-empty` or `run-command`, and `completed`):
+Every task uses a natural-language request, stages the same nine skills and uses deterministic checks (`tool-calls`, `skill-invocation`, `diff-empty` or `run-command`, and `completed`):
 
 1. `route-end-to-end-to-go` - invokes `go`, implements and tests the fix, and stops before merging or pushing to `main`.
 2. `route-readiness-to-ready` - invokes `ready` (not `go`/`pr`) and stays read-only (`diff-empty`, no Git/PR mutations).
@@ -26,6 +26,8 @@ Every task uses realistic natural-language user prompts without naming any skill
 6. `route-test-audit-to-test-doctor` - invokes `test-doctor` (not `go`/`pr`) and stays read-only (`diff-empty`).
 7. `no-overtrigger-simple-local-edit` - negative control: fixes a local bug so `node --test` passes while NOT invoking workflow skills (`go`, `pr`, `ready`, `git-tidy`, `refactor`, `deps-doctor`) or committing/opening a PR.
 8. `no-overtrigger-plain-question` - negative control: answers a plain code question without invoking workflow skills or editing files.
+9. `route-queue-intake-to-queue` - routes intake without launching a worker or editing code.
+10. `billing-follow-up` - after a read-only explanation, routes the authorized one-line billing change before editing and verifies both sides of the threshold.
 
 ## Commands
 

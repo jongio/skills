@@ -1,7 +1,7 @@
 import { html, mountCanvas, useState } from "/kit/core-client.mjs";
 import { Icon } from "/kit/icons.mjs";
 import { safeDeepLinkUrl } from "./deeplinks.mjs";
-import { FleetWorkspace, ScopeNav, SessionDrillDown } from "./fleet-view.mjs";
+import { FleetWorkspace, ScopeNav, SessionDrillDown, TaskSessionLink } from "./fleet-view.mjs";
 import { OverviewWorkspace } from "./overview-view.mjs";
 import {
   activeWorkView, blockerEntries, blockingReportLabel, childTaskIds, dependencyIds, isBlockingReport, isLeaf,
@@ -86,6 +86,7 @@ function operatorAttention(model) {
   operatorRequests(model, activeTaskIds, taskMap).forEach((report, index) => {
     attention.push({
       id: `report:${report.id || JSON.stringify([report.actorId, report.taskId, index])}`,
+      task: taskMap.get(report.taskId),
       title: taskMap.get(report.taskId)?.title
         || agents.find((agent) => agent.id === report.actorId)?.name
         || "Operator input requested",
@@ -127,7 +128,7 @@ function DependencyLink({ id, taskMap, agents, goals, selectedTaskIds, sourceTas
       <${Badge} tone=${resolved ? "success" : "attention"}>${resolved ? "Done · resolved" : `${label(task?.status || "not in snapshot")} · waiting`}</${Badge}>
     </div>
     <div class="dependency-context">
-      <code>${id}</code><span>${ownership(id, agents, sourceTaskId)}</span>
+      <code>${id}</code>${task?.ownerSessionId ? html`<${TaskSessionLink} task=${task} />` : html`<span>${ownership(id, agents, sourceTaskId)}</span>`}
       ${goal && html`<span>Goal · ${goal.title || goal.id}</span>`}
       ${!selectedTaskIds.has(id) && html`<span class="cross-goal-label">Outside selected work</span>`}
     </div>
@@ -152,7 +153,7 @@ function Blockers({ tasks, dependencies, taskMap, reports, agents, goals, select
         <div class="blocker-heading"><h3>${task.title || task.id}</h3>
           <${Badge} tone=${task.status === "blocked" ? "danger" : task.status === "done" ? "success" : "muted"}>Canonical · ${label(task.status || "unknown")}</${Badge}>
         </div>
-        <p class="ck-caption blocker-owner"><code>${task.id}</code><span>${ownership(task.id, agents)}</span></p>
+        <p class="ck-caption blocker-owner"><code>${task.id}</code>${task.ownerSessionId ? html`<${TaskSessionLink} task=${task} />` : html`<span>${ownership(task.id, agents)}</span>`}</p>
         ${waiting.length > 0 && html`<p class="dependency-label">Waiting on ${waiting.length} ${waiting.length === 1 ? "task" : "tasks"}</p>
           <ul class="dependency-list">${waiting.map((id) => html`
             <${DependencyLink} key=${id} id=${id} taskMap=${taskMap} agents=${agents} goals=${goals}
@@ -222,6 +223,7 @@ function TaskCard({ task, dependencies, taskMap, reports, agents, goals, selecte
           ${status === "unknown" && html`<${Badge} tone="attention">Unknown status</${Badge}>`}
           ${owners.length > 0 && html`<span class="task-owner" title=${owners.map((agent) => agent.name || agent.id).join(", ")}>${owners.map((agent) => agent.name === "Primary agent" ? "Primary" : agent.name || agent.id).join(", ")}</span>`}
           ${waiting.length > 0 && html`<span>${waiting.length} waiting</span>`}
+          <${TaskSessionLink} task=${task} />
         </div>
         ${rollup && html`<div class="subtask-rollup">
           <div class="rollup-label"><span>${rollup.done} / ${rollup.total}${rollup.incomplete && !rollup.fromBackend ? " known" : ""}</span>
@@ -242,9 +244,10 @@ function TaskCard({ task, dependencies, taskMap, reports, agents, goals, selecte
         <code>${task.id || "No task ID"}</code>
         <p class="detail-label">${status === "unknown" ? "Canonical status not recognized" : `Canonical status · ${COLUMNS.find((c) => c.id === status).label}`}</p>
         <p class="preserve-lines">${task.description || "No description provided."}</p>
-        <p class="task-detail-owner">${ownership(task.id, agents)}</p>
+        ${(!task.ownerSessionId || owners.length > 0) && html`<p class="task-detail-owner">${ownership(task.id, agents)}</p>`}
         ${task.parentId && html`<h4>Parent milestone</h4>
           <p><${TaskReference} id=${task.parentId} taskMap=${taskMap} onSelect=${onTaskSelect} />
+            ${parent && html`<${TaskSessionLink} task=${parent} />`}
             ${parent && html`<span class="ck-muted"> · canonical ${label(parent.status || "unknown")}</span>`}
           </p>
         `}
@@ -256,7 +259,7 @@ function TaskCard({ task, dependencies, taskMap, reports, agents, goals, selecte
               <div class="child-task-heading"><${TaskReference} id=${id} taskMap=${taskMap} onSelect=${onTaskSelect} />
                 <${Badge} tone=${child?.status === "done" ? "success" : child?.status === "blocked" ? "danger" : "muted"}>${label(child?.status || "unknown")}</${Badge}>
               </div>
-              <p class="ck-caption">${ownership(id, agents, task.id)}${child && !isLeaf(child) ? " · nested milestone" : ""}</p>
+              <p class="ck-caption">${child?.ownerSessionId ? html`<${TaskSessionLink} task=${child} />` : ownership(id, agents, task.id)}${child && !isLeaf(child) ? " · nested milestone" : ""}</p>
             </li>`;
           })}</ul>
         `}
@@ -590,7 +593,7 @@ function App({ state, invoke, connected }) {
       </div>
       ${hasFleet && html`<${ScopeNav}
         activeScope=${activeScope}
-        inboxCount=${model.fleet?.summary?.attention || 0}
+        inboxCount=${model.fleet?.sharedAttention ?? model.fleet?.summary?.attention ?? 0}
         switching=${switchingScope}
         onSelectScope=${selectScope}
       />`}
@@ -737,6 +740,7 @@ function App({ state, invoke, connected }) {
             ${attention.length ? html`<ul class="attention-list">
               ${attention.slice(0, 6).map((entry) => html`<li key=${entry.id}><span class="status-dot tone-attention"></span>
                 <div><strong>${entry.title}</strong><p>${entry.message}</p>
+                  ${entry.task && html`<${TaskSessionLink} task=${entry.task} />`}
                   ${entry.at && html`<span class="ck-caption"><${Time} at=${entry.at} /></span>`}
                 </div>
               </li>`)}
@@ -746,7 +750,7 @@ function App({ state, invoke, connected }) {
           <section class="ck-card section-card" aria-labelledby="ready-heading">
             <div class="section-heading"><h2 id="ready-heading">Ready next</h2><span class="count">${ready.length}</span></div>
             ${ready.length ? html`<ol class="ready-list">${ready.slice(0, 6).map((task, index) => html`<li key=${task.id}>
-              <span class="ready-number">${String(index + 1).padStart(2, "0")}</span><div><strong title=${task.id}>${task.title || "Untitled task"}</strong></div>
+              <span class="ready-number">${String(index + 1).padStart(2, "0")}</span><div><strong title=${task.id}>${task.title || "Untitled task"}</strong><${TaskSessionLink} task=${task} /></div>
             </li>`)}</ol>` : html`<${Empty}>None</${Empty}>`}
             ${ready.length > 6 && html`<p class="ck-caption">Showing the first 6 of ${ready.length} ready tasks.</p>`}
           </section>

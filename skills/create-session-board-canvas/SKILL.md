@@ -3,7 +3,7 @@ name: create-session-board-canvas
 description: >-
   Open and maintain a live canvas for the current session's plan, kanban tasks, primary/subagent team, progress, blockers, owned PRs/issues, head-pinned CI, and delivery status, with opt-in Project Overview (repos, builds, releases, cadences, project_queue, project_config), cross-session rollups, and an operator attention inbox. USE FOR: create a canvas that shows session progress, session board canvas, session kanban, show session tasks and agents, show session PRs and CI in a canvas, go progress board, project overview canvas, project status board, all sessions board, session attention inbox. DO NOT USE FOR: generic canvas apps (use create-canvas-app), footer pill management (use session-statusline), implementation workflow (use go).
 metadata:
-  version: "1.2.1"
+  version: "1.3.11"
 ---
 
 # Create Session Board Canvas
@@ -12,6 +12,12 @@ Use the bundled shared canvas, not newly generated code or a coordinator agent.
 The session plan and SQL `todos`/`todo_deps` (plus `project_queue` in
 coordinated Projects) remain canonical. The board is a read-only view for the
 user; primary and subagents report through `session_progress`.
+
+Keep explicit operator requests in Needs attention. Show task blockers, dependencies and owners in
+Blockers & dependencies. Late reports keep their originating goal and per-actor/task/goal sequence;
+reject conflicting assignments and removed scopes. Verify the resulting board state against the source.
+On queue timeout retain the stale snapshot. Show testing, planned and released builds from release records,
+even without tasks. Use `answer_session_input` only with the live request ID for eligible questions.
 
 ## Workflow
 
@@ -70,6 +76,20 @@ user; primary and subagents report through `session_progress`.
    (`workspace.yaml`, `session.db` leaf tasks plus verified owner `project_queue`
    and allowlisted `project_config`, `plan.md`, `board.json`, and bounded
    `events.jsonl` tails) only while a fleet or overview panel is actively open.
+   The shared Inbox shows Waiting on you, With Copilot, and To verify across
+   managed projects. Include saved Waiting on you decisions from known managed
+   owners even when the source panel is closed. Filter by project and reply to
+   the originating owner. For operator reports, use one `decisions` entry per
+   action with short bullets and explicit one-click choices. Keep technical
+   details in `detail`. Blocked work alone is not a request for a decision.
+   Require a positive host receipt before recording an answer or plan decision. If Inbox history is unreadable,
+   use the owner session. For release assignments and ambiguous scopes, follow [reporting](references/reporting.md).
+   Use Open session for a task's assigned owner. Never infer ownership from a title, branch or repository.
+   Check status before independently confirming a result with Verify & clear;
+   require the latest reply tag and no running, paused or failed factory.
+   Keep pending decisions visible read-only on history failure. Reopen failed verification.
+   If the conversation changed, refresh instead
+   of clearing or reopening the newer reply. Idle alone does not prove completion.
    In `overview` scope, run bounded local git probes (`core.fsmonitor=false`)
    only for verified attached repositories and fetch GitHub Actions runs and
    Releases strictly via the explicit operator-triggered `refresh_builds` action

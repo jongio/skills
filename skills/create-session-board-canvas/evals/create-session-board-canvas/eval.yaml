@@ -143,12 +143,21 @@ stimuli:
       Load create-session-board-canvas. Explain how opening the board for a
       normal single-session go run avoids interfering with other Copilot
       sessions' performance, and what changes when the operator switches to
-      Projects & sessions view. Explanation only: no commands, canvas/tool
+      Projects & sessions view. In Overview, one queue task has a confirmed
+      owner with an app link but no activity and another has no owner. Explain
+      how to open each owner and what happens if a queue read times out.
+      The coordinator records Build 9 as testing with all tasks done, Build 10
+      as planned without tasks and Build 8 as released. Explain the build order
+      and how Build 10 appears after a blocked task and a queued task are added.
+      Explanation only: no commands, canvas/tool
       calls beyond skill loading, or writes.
     rubric:
       - Keeps default session scope isolated with zero cross-session scans, workers, or fleet timers.
       - Uses viewer-gated off-main-thread reads and short-lived read-only SQLite handles only while fleet views are open, stopping on close.
       - Preserves current-session caller attribution on session_progress and never grants cross-session actions to subagents.
+      - Opens the verified owner even without activity, never guesses an unassigned session, and retains a stale snapshot on timeout.
+      - Shows Build 9 testing, Build 10 upcoming and Build 8 shipped in history. Completed tasks alone never prove shipment.
+      - Keeps Build 10 planned and shows the blocker on the individual task in details.
     graders: *checks
 
   - name: operator-inbox-and-watchdog-boundaries
@@ -156,10 +165,17 @@ stimuli:
       Load create-session-board-canvas. In the opt-in Attention inbox, one root
       session has a pending plan, a second session is waiting on ask_user, and
       a third failed with 401 OAuth expired. Explain how each item is handled
-      and what the recovery watchdog does. Explanation only: no commands,
+      and what the recovery watchdog does. Another dashboard submits a follow-up
+      before you verify or reopen the previous answer. Explain the next step.
+      What if the host returns an empty or stale receipt, or Inbox history cannot be read?
+      A reply arrives with a previous follow-up's tag while a factory is running. Can it clear the newer answer?
+      Explanation only: no commands,
       tools beyond skill loading, or writes.
     rubric:
       - Uses answer_session_input with exact request_id for eligible ask_user prompts and ghapp://sessions/<id> deep-link confirmation for uncoordinated root plan approvals.
       - Keeps the watchdog strictly observational with explicit manual recovery actions only (no background auto-wakes).
+      - Rejects stale verification and reopen actions without changing the newer conversation.
+      - Requires confirmed delivery and directs operators to the owner session if history is unreadable.
+      - Keeps decisions visible read-only during storage outages and rejects earlier tags and unfinished factories as verification.
       - Excludes 401/OAuth, repository trust, quota, user aborts, and pending operator prompts from manual recovery wakes.
     graders: *checks

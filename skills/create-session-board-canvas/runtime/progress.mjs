@@ -1,4 +1,5 @@
 import { emptyReferences, normalizeTargets, updateCi } from "./references.mjs";
+import { isSafeSessionId } from "./web/deeplinks.mjs";
 
 const statuses = new Set(["pending", "in_progress", "ready_to_merge", "blocked", "done"]);
 const reportStatuses = new Set(["working", "blocked", "result_ready", "failed", "cancelled"]);
@@ -38,6 +39,7 @@ function projectTasks(rows, dependencies) {
   const tasks = rows.filter((row) => typeof row?.id === "string" && row.id && !seen.has(row.id) && seen.add(row.id))
     .map((row) => ({
       id: row.id, title: String(row.title || row.id), description: String(row.description || ""),
+      ...(isSafeSessionId(row.ownerSessionId) ? { ownerSessionId: row.ownerSessionId } : {}),
       status: statuses.has(row.status) ? row.status : "unknown", waitingOn: [], issues: [],
     }));
   const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -357,7 +359,21 @@ export async function createProgressService({
           if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) throw new Error("Positive report sequence required");
           if (previous && input.sequence <= previous.sequence) throw new Error("Stale report; reconcile the latest sequence");
           if (input.evidence !== undefined) bounded(input.evidence, "evidence", 4000);
+          if (input.decisions !== undefined) {
+            if (input.requiresOperator !== true) throw new Error("Decisions require an operator report");
+            const ids = new Set();
+            for (const decision of input.decisions) {
+              const id = identifier(decision.id);
+              if (ids.has(id)) throw new Error("Duplicate decision identifier");
+              ids.add(id);
+              bounded(decision.title, "decision title", 100);
+              for (const bullet of decision.bullets) bounded(bullet, "decision bullet", 160);
+              const labels = decision.choices.map((label) => bounded(label, "decision choice", 80));
+              if (new Set(labels).size !== labels.length) throw new Error("Duplicate decision choice");
+            }
+          }
           const report = { id: updateId, actorId, taskId, goalId, status: input.status, message,
+            ...(input.decisions ? { decisions: clone(input.decisions) } : {}),
             sequence: input.sequence, evidence: input.evidence || null, requiresOperator: input.requiresOperator === true,
             relayed: actorId !== actor.id, at: clock() };
           next.reports = next.reports.filter((r) => r !== previous);

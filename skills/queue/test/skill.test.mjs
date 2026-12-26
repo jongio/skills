@@ -47,12 +47,42 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   assert.match(flat, /rebase on the default branch, run the repo's required checks, and merge when clean/);
   assert.match(flat, /Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request/);
   assert.match(flat, /Stay silent after each kickoff/);
-  assert.match(flat, /when two workers edit the same files: tell one to go first/);
-  assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\)[\s\S]*unresolved heavy Triage launch[\s\S]*`queued`/);
+  assert.match(flat, /when two workers edit the same files: tell one to go first/i);
+  assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\).*unresolved launches including \[Triage\]/);
   assert.match(flat, /`\/queue status` \(optional, on request only\)/);
-  for (const removed of [/manager_sweep/, /release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
+  for (const removed of [/release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);
   }
+});
+
+test("prerequisite waits require a verified pause and re-admission of the existing worker", () => {
+  assert.match(flat, /Only for explicitly blocking requests from verified owned workers/);
+  assert.match(flat, /verified pause.*`queued`.*retain.*owner/i);
+  assert.match(flat, /prerequisite succeeds.*both limits.*`in_progress`.*resume.*never respawn/i);
+});
+
+test("completion triggers safe archival without idle subscriptions", async () => {
+  assert.match(flat, /verified `done` or `cancelled`.*`archive_session`.*same turn/);
+  const rules = (await readFile(new URL("../references/archive.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(rules, /Never archive main or coordinator sessions.*empty or entirely terminal/);
+  assert.match(rules, /owned.*idle.*code.*started for a specific queue item and still coordinates/);
+  assert.match(flat, /prior owner IDs in `description`/);
+  assert.match(flat, /completion, worker stop, release or natural wake.*references\/archive\.md.*all live owned children/);
+  assert.match(rules, /`get_sessions_status`.*queue history.*prior owners.*each worker independently.*`get_session`/);
+  assert.match(rules, /Retain detached, foreign or uncertain sessions/);
+  assert.match(rules, /busy.*retain.*worker ID.*reason.*Preserve kickoff, replacement owner and status.*Retry all checks/i);
+  assert.match(rules, /untracked.*zero unpushed.*live dependencies.*preview/);
+  assert.match(rules, /record.*reason.*next natural reconciliation.*never poll/i);
+  assert.match(flat, /Dedupe `QUEUE-ADD:` by repo\/scope; return row ID/);
+  assert.match(rules, /confirmed ID or the open issue link in the owning repo.*send receipt is insufficient/i);
+  assert.match(rules, /tracking fails, retain the worker with owner and retry action.*If all checks pass, call `archive_session`/);
+  assert.match(rules, /every live child.*not only active rows.*retained `done` rows/);
+  assert.match(rules, /worker's own turns since kickoff.*direct user request after kickoff sets its current scope.*retain until.*verified delivered/);
+  assert.match(rules, /history is unreadable or incomplete.*any turn.*unresolved choice or feedback.*plain text followed by a completion/);
+  assert.match(rules, /Verify every deliverable.*session files.*outside the worktree.*Retain if delivery is unverified/);
+  assert.match(rules, /Immediately before `archive_session`.*`worker_archive`, live eligibility and the latest worker turn.*Retain if disabled, changed since verification or uncertain/);
+  assert.match(rules, /Only an issue this worker had to resolve must be closed; verified filing-only deliverables and parent trackers.*never block/);
+  assert.doesNotMatch(rules, /linked issue closed and no open PR/);
 });
 
 test("safety keeps intake read-only and merges behind required checks", () => {
@@ -60,13 +90,14 @@ test("safety keeps intake read-only and merges behind required checks", () => {
   assert.match(flat, /never merge with failing required checks or unresolved required reviews/);
   assert.match(flat, /When `merge_policy=ask`, ask the user once before merging/);
   assert.match(flat, /Never spawn grandchild sessions/);
+  assert.match(flat, /File new issues through `pr` \(release-aware: item's release or `Later`\)/);
 });
 
 test("coordinator keeps release records current for read-only consumers", async () => {
   const releases = (await readFile(new URL("../references/releases.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(flat, /Keep \[release records\]\(references\/releases\.md\) current;/);
   assert.match(flat, /`heavy`, and `release_id` when it ships in a release/);
-  assert.match(flat, /for a release-only update, just update them, reply in one sentence, and start no worker/);
+  assert.match(flat, /for a release-only update, just update them, reply once and refill/);
   for (const phrase of [
     "CREATE TABLE IF NOT EXISTS project_releases",
     "status TEXT NOT NULL DEFAULT 'planned'",
@@ -83,6 +114,43 @@ test("coordinator keeps release records current for read-only consumers", async 
   assert.doesNotMatch(releases, /[\u2013\u2014]/);
 });
 
+test("release progress and wakes roll authorized work forward without turning status into dispatch", async () => {
+  const releases = (await readFile(new URL("../references/releases.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(flat, /release progress or wake, reconcile verified outcomes, then \[refill\]\(references\/priority\.md#refill\)/);
+  assert.match(flat, /\[rolling window\]\(references\/releases\.md#rolling-window\)/);
+  assert.match(flat, /`\/queue status`[^.]+\. No writes\./);
+  assert.match(releases, /As soon as the candidate's delivery inputs are isolated.*actively start or resume.*verification, authentication or review waits, and shipping/);
+  assert.match(releases, /frozen main tip, contend for an occupied device.*Continue safe preparation in the worker's own worktree/);
+  assert.match(releases, /On verified release or cancellation, advance to the next confirmed candidate and repeat at the same refill/);
+  assert.match(releases, /while `sample-a` ships, start `sample-b`; when `sample-b` .* ships, start eligible `sample-c`/);
+  assert.match(releases, /leave planning-only rows, `Later` issues, unapproved scope, and releases beyond the window untouched/);
+  assert.match(releases, /A reservation, planning note, or issue assignment alone does not advance it/);
+});
+
+test("coordinator-managed priority puts active build work first without new authority", async () => {
+  const priority = (await readFile(new URL("../references/priority.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(flat, /\[`priority`\]\(references\/priority\.md\)/);
+  assert.match(priority, /try the delivery candidate and its actual prerequisites first, then authorized work in its isolated immediate successor, then ordinary independent work/);
+  for (const phrase of [
+    "It never grants authority: merge, push, release, and hold rules stay exactly as they are",
+    "`ALTER TABLE project_queue ADD COLUMN priority INTEGER DEFAULT 1`",
+    "a row without `priority` counts as `1`",
+    "Actual blockers inherit build priority",
+    "Released, cancelled, or planned releases give no boost",
+    "Never move an item into a release to raise its priority",
+    "without `project_releases` rows every item uses its stored value, so the queue stays FIFO",
+    "use lowest effective priority, then oldest enqueue time (FIFO",
+    "Count reservations, unresolved launches and owned `blocked` rows",
+    "requeue only with proof it did not occur",
+    "A request to pause is not released capacity",
+    "If none can yield safely, the build item waits",
+    "Never start a new worker for it",
+  ]) {
+    assert.ok(priority.includes(phrase), `missing priority rule: ${phrase}`);
+  }
+  assert.doesNotMatch(priority, /[\u2013\u2014]/);
+});
+
 test("evals cover spawn intake, child forwarding, overlap, and status", () => {
   const names = [...evalSpec.matchAll(/^  - name: (\S+)$/gm)].map((match) => match[1]);
   for (const name of [
@@ -91,6 +159,8 @@ test("evals cover spawn intake, child forwarding, overlap, and status", () => {
     "queue-overlap-tells-one-to-go-first",
     "queue-status-reads-list",
     "queue-tracks-release-progress",
+    "queue-prioritizes-active-build-work",
+    "queue-rolls-authorized-releases-during-shipping",
   ]) {
     assert.ok(names.includes(name), `missing eval ${name}`);
   }

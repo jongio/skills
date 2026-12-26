@@ -1,0 +1,15 @@
+name: queue e2b4fdf462464d13366389a69cdd60dd2d9f88f8 vs working copy
+evals:
+  - ../skills/queue/evals/queue/eval.yaml
+vary:
+  - /environment/skills
+baseline: e2b4fdf462464d13366389a69cdd60dd2d9f88f8
+variants:
+  e2b4fdf462464d13366389a69cdd60dd2d9f88f8:
+    environment:
+      skills:
+        - ../.copilot/evals/skill-versions/skills/queue/e2b4fdf462464d13366389a69cdd60dd2d9f88f8
+  working-copy:
+    environment:
+      skills:
+        - ../skills/queue

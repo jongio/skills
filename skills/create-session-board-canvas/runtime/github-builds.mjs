@@ -76,7 +76,7 @@ function normalizeRelease(raw, repo) {
     isDraft: Boolean(raw.isDraft),
     isPrerelease: Boolean(raw.isPrerelease),
     isLatest: Boolean(raw.isLatest),
-    publishedAt: typeof raw.publishedAt === "string" && raw.publishedAt ? raw.publishedAt : (typeof raw.createdAt === "string" ? raw.createdAt : null),
+    publishedAt: typeof raw.publishedAt === "string" ? raw.publishedAt : null,
     url: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tagName)}`,
   };
 }
