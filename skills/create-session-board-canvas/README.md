@@ -108,7 +108,7 @@ Each open panel keeps its own selected tab. Panels share the same refresh work.
 
 - **Project Overview (`scope: "overview"`):** Start with the current build's status,
   summary, active work, blocker and next step when recorded. **Build order** shows
-  upcoming builds for the same repository, including plans with no tasks, then history.
+  upcoming builds for the same repository, including named releases and plans with no tasks, then history.
   Planned builds stay **Planned**; expand a build to see which tasks are blocked.
   Expand a row or **Build details** for tasks, stages and the
   [coordinator estimate](references/reporting.md#release-estimates).
@@ -153,6 +153,7 @@ Each open panel keeps its own selected tab. Panels share the same refresh work.
   Blocked or paused work without an operator request appears in **With Copilot**
   without raising the decision count. The source file stays read-only. Replies
   go to the owner session and dashboard actions apply to the displayed version.
+  While delivery is pending, other panels cannot clear the saved request.
   Operator reports can supply [structured decisions](references/reporting.md)
   with a heading, bullets and one-click replies. Expand Details or History
   for longer context. If a fleet list is truncated, the board can recheck

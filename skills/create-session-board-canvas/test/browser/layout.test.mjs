@@ -111,6 +111,7 @@ function seedProjectDb(dbPath, includeBuilds) {
         ('upcoming', 'Build 19', 'example-org/core-app', 'planned', 'Update release notes', ''),
         ('device', 'Build 20', 'example-org/core-app', 'planned', 'Upgrade checks', ''),
         ('future', 'Build 21', 'example-org/core-app', 'planned', 'Offline mode', ''),
+        ('summer', 'Summer', 'example-org/core-app', 'planned', 'New colors', ''),
         ('past', 'Build 16', 'example-org/core-app', 'released', 'Faster startup', ''),
         ('later', 'Build 99', '', 'planned', 'Unscoped idea', '');
       UPDATE project_queue SET target_build = '18' WHERE id IN ('Q-01', 'Q-02');
@@ -744,13 +745,13 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
           assert.equal(await page.locator(section).getByRole("link", { name: "Open session for Verify the installer" }).count(), 0);
         }
         const checkOrder = async (builds) => {
-          const labels = builds.map((n) => `Build ${n}`);
+          const labels = builds.map((n) => typeof n === "number" ? `Build ${n}` : n);
           assert.deepEqual(await summary.locator(".ov-summary-row strong").evaluateAll((nodes) =>
             nodes.map((node) => node.firstChild.textContent.trim())), labels);
           assert.deepEqual(await page.locator(".ov-release-track-title h3").allTextContents(),
             ["Build 18", ...labels.slice(0, 3), "Build 99", ...labels.slice(3)]);
         };
-        await checkOrder([19, 20, 21, 17, 16]);
+        await checkOrder([19, 20, 21, "Summer", 17, 16]);
         const current = await summary.locator(".ov-current").innerText();
         assert.match(current, /Current · Build 18.*1 Ready to merge.*1 Verifying.*2 Queued.*Testing stores ETA.*0\/6 tasks complete · 6 remaining/s);
         assert.match(current, /Signing access and store review.*Uncertainty: Medium.*As of.*Expires/s);
@@ -770,14 +771,14 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
         await summary.getByRole("button", { name: "Hide completed (2)" }).click();
         assert.equal(await summary.locator(".ov-estimate").innerText(), "Tester ETA unavailable");
         await page.clock.setFixedTime(new Date());
-        await checkOrder([19, 20, 21]);
+        await checkOrder([19, 20, 21, "Summer"]);
         await summary.getByRole("button", { name: "View deferred (1)" }).click();
         await page.waitForSelector("#ov-queue-heading:focus");
         assert.deepEqual(await page.locator(".ov-table .ov-item-title").allTextContents(), ["Refresh translations"]);
         assert.match(await page.locator(".ov-table tbody").innerText(), /Awaiting final copy.*Deferred/s);
-        await checkOrder([19, 20, 21]);
+        await checkOrder([19, 20, 21, "Summer"]);
         await summary.getByRole("button", { name: "Show completed (2)" }).click();
-        await checkOrder([19, 20, 21, 17, 16]);
+        await checkOrder([19, 20, 21, "Summer", 17, 16]);
         const filters = page.getByRole("group", { name: "Filter queue items" });
         for (const [label, title] of [["Planned", "Update release notes"], ["Deferred", "Refresh translations"]]) {
           await filters.getByRole("button", { name: `${label} (1)` }).click();

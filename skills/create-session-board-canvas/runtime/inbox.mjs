@@ -200,9 +200,16 @@ export function createInbox(store, now) {
     await update((rows) => {
       const row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
       if (!row || row.sourceId !== item.sourceId || row.cleared ||
-          (operation !== "reply" && !isDeepStrictEqual(row.replies, item.localReplies))) {
+          (row.pending && (row.pending.generation !== item.generation || !["reply", "cancel"].includes(operation))) ||
+          (!["reply", "cancel"].includes(operation) && !isDeepStrictEqual(row.replies, item.localReplies))) {
         throw new Error("Saved request changed. Refresh the Inbox.");
       }
+      if (operation === "reserve") {
+        row.pending = { generation: item.generation, pid: process.pid };
+        return true;
+      }
+      delete row.pending;
+      if (operation === "cancel") return true;
       if (operation === "verify") {
         row.cleared = true;
         row.replies = [];
@@ -232,6 +239,18 @@ export function createInbox(store, now) {
       for (const item of saved.values()) {
         const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
         const prev = rows[index];
+        if (prev?.pending) {
+          try {
+            process.kill(prev.pending.pid, 0);
+            continue;
+          } catch (error) {
+            if (error.code !== "ESRCH") throw error;
+            delete prev.pending;
+            prev.stage = "waiting";
+            prev.replies.push({ author: "Verification", text: "Delivery interrupted. Check the owner session.", at: new Date(now()).toISOString() });
+            changed = true;
+          }
+        }
         if (prev && (prev.updated > item.updated || (prev.updated === item.updated && prev.version === item.version &&
           (prev.cleared || (!item.cleared && prev.sourceId === item.sourceId))))) continue;
         const replies = item.cleared ? [] : (prev?.replies || []).filter((reply) =>
@@ -308,7 +327,7 @@ export function createInbox(store, now) {
           (!row.generation || latest.generation === row.generation) && Date.parse(latest.at) > row.sentAt;
         items.push({ ...item, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
           stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
-          canVerify: owner.complete && (!row.stage || answered), conversationId: digest([item.sourceId, row.replies]) });
+          canVerify: !row.pending && owner.complete && (!row.stage || answered), conversationId: digest([item.sourceId, row.replies]) });
         continue;
       }
       const current = items.find((i) => i.id === row.id);

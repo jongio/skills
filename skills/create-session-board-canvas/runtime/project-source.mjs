@@ -380,6 +380,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     "owner_session_id",
     "local_commit",
     "issue_ref",
+    "completed_at",
     "updated_at",
   ].filter((col) => cols.has(col));
 
@@ -458,6 +459,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       issueRef,
       issueUrl,
       issueDeepLink,
+      completedAt: cleanScalar(row.completed_at, 64),
       updatedAt: cleanScalar(row.updated_at, 64),
     });
   }

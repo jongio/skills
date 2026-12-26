@@ -631,6 +631,17 @@ export function readLocalFleetSnapshot({
       b.recencyMs - a.recencyMs,
   );
   const selected = candidates.slice(0, Math.max(1, maxSessions));
+  // Index only saved Inbox owners beyond the activity cap. The reader revalidates
+  // workspace identity and path components before accepting any saved decisions.
+  for (const extra of candidates.slice(selected.length)) {
+    if (!extra.wsStat || !extra.subEntries.some((entry) => entry.name === "extensions" && entry.isDirectory())) continue;
+    const file = join(extra.sessionDir, "workspace.yaml");
+    if (!extra.subEntries.some((entry) => entry.name === "workspace.yaml" && entry.isFile())) continue;
+    const workspace = parseWorkspaceYaml(readBoundedUtf8(file, 16 * 1024)?.content);
+    for (const alias of new Set([workspace.id, workspace.mc_session_id])) {
+      if (alias && alias !== extra.id) cache.aliases.set(alias, cache.aliases.has(alias) ? "" : extra.id);
+    }
+  }
 
   const sessions = [];
   const dirByResolvedId = new Map();

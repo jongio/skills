@@ -1193,8 +1193,7 @@ export function OverviewWorkspace({
   const current = allTracks.find((t) => t.current);
   const activeRepo = current?.record?.targetRepo;
   const tracks = current?.record ? allTracks.filter((t) =>
-    (t.record ? t.record.targetRepo === activeRepo : t.repos.includes(activeRepo) && t.history) &&
-    (!current.sortNum || t.sortNum)) : allTracks;
+    t.record ? t.record.targetRepo === activeRepo : t.repos.includes(activeRepo) && t.history) : allTracks;
   const visibleTracks = hideCompleted ? tracks.filter((t) => !t.completed) : tracks;
 
   return html`<div class="ov-container">

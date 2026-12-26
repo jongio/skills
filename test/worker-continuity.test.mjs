@@ -27,7 +27,9 @@ test("contract: reconcile before FIFO refill across intake paths", () => {
   assert.match(queue, /On intake, done\/blocker, release progress or wake, reconcile.*priority\.md#refill.*rolling window.*priority; oldest eligible wins ties across ordinary and Triage/i);
   assert.match(priority, /Reconcile live owners.*delivery candidate.*immediate successor.*ordinary independent work.*lowest effective priority, then oldest enqueue time/);
   assert.match(priority, /Recount `max_active_workers`.*`max_heavy_workers`.*before each launch or resume.*claim gate.*never ordinary reservation/);
-  assert.match(triage, /priority\.md#refill.*equal release group and priority.*queued `updated_at`.*Before `claim`.*eligible `decided`.*never resume `claimed`.*one-row claim permits one attempt/);
+  assert.match(triage, /priority\.md#refill.*equal release group and priority.*queued `enqueued_at`.*Before `claim`.*eligible `decided`.*never resume `claimed`.*one-row claim permits one attempt/);
+  assert.match(setup, /enqueued_at TEXT, completed_at TEXT, updated_at TEXT NOT NULL/);
+  assert.match(priority, /Preserve the original `enqueued_at`.*set `completed_at` on verified completion and clear it on reopen/);
   assert.match(queue, /`max_active_workers` \(default 4\)/);
   assert.match(queue, /Before each ordinary launch or refill.*`in_progress` with empty owner.*Keep it counted/);
   assert.match(queue, /free commit memory.*bounded retry/i);

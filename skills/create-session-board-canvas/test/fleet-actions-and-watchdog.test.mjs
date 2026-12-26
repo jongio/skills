@@ -284,6 +284,9 @@ test("saved replies merge across panels, survive metadata edits and require a sc
   const [other] = await project(second);
   card.generation = "first";
   other.generation = "second";
+  await first.savedAction(card, "reserve");
+  await assert.rejects(second.savedAction(other, "verify"), /changed/);
+  assert.equal((await project(second))[0].canVerify, false);
   await first.savedAction(card, "reply", "Try large");
   await second.savedAction(other, "reply", "Try small");
   await assert.rejects(second.savedAction(other, "verify"), /changed/);

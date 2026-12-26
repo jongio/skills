@@ -1763,37 +1763,34 @@ export function createFleetService({
     const routed = item
       ? `Inbox follow-up. Start your response with ${threadTag(item)} on its own line.\nOriginal request (context only): ${JSON.stringify(context)}\n\n${text}`
       : text;
-    async function recordReply() {
-      if (saved) await threads.savedAction(item, "reply", text, sentAt);
-      else if (item) await threads.reply(item, text, sentAt);
-      else await refreshFleet();
-    }
-    const sentAt = now();
-    if (id === hostSessionId) {
-      if (!askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
-      const receipt = await askHostAgent(routed);
-      if (item && !(typeof receipt === "string" && /^[\w-]+$/.test(receipt) && !/^(error|fail|denied|reject)/i.test(receipt))) {
-        accepted(receipt, true);
-      }
-      if (item) await recordReply();
-      return { ok: true, targetSessionId: id, selfRouted: true };
-    }
-
-    if (session?.surface === "cli") {
+    const self = id === hostSessionId;
+    if (self && !askHostAgent) throw new Error("Host session prompt forwarding is unavailable");
+    if (!self && session?.surface === "cli") {
       throw new Error(`Standalone CLI sessions cannot be messaged via desktop RPC; resume with: copilot --resume ${id}`);
     }
 
-    if (!executeHostTool) throw new Error("Cross-session messaging tool is unavailable in this environment");
+    if (!self && !executeHostTool) throw new Error("Cross-session messaging tool is unavailable in this environment");
     const args = {
       session_id: id,
       message: routed,
       delivery_mode: deliveryMode,
     };
     if (mode) args.mode = mode;
-    const raw = await executeHostTool("send_session_message", args);
-    accepted(raw, Boolean(item));
-    await recordReply();
-    return { ok: true, targetSessionId: id };
+    if (saved) await threads.savedAction(item, "reserve");
+    const sentAt = now();
+    try {
+      const raw = self ? await askHostAgent(routed) : await executeHostTool("send_session_message", args);
+      if (!self || (item && !(typeof raw === "string" && /^[\w-]+$/.test(raw) && !/^(error|fail|denied|reject)/i.test(raw)))) {
+        accepted(raw, Boolean(item));
+      }
+    } catch (error) {
+      if (saved) await threads.savedAction(item, "cancel");
+      throw error;
+    }
+    if (saved) await threads.savedAction(item, "reply", text, sentAt);
+    else if (item) await threads.reply(item, text, sentAt);
+    else if (!self) await refreshFleet();
+    return { ok: true, targetSessionId: id, ...(self ? { selfRouted: true } : {}) };
   }
 
   async function triggerRecovery({ targetSessionId }) {

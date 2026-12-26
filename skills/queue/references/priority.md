@@ -9,6 +9,10 @@ Only when `project_queue` exists and `PRAGMA table_info(project_queue)` has no `
 `ALTER TABLE project_queue ADD COLUMN priority INTEGER DEFAULT 1`. In `project-state.json`, a row without
 `priority` counts as `1`. Lower numbers run first.
 
+Add missing `enqueued_at` and `completed_at` TEXT columns on upgrade. Preserve the original `enqueued_at`
+for FIFO. Refresh `updated_at` on changes; set `completed_at` on verified completion and clear it on reopen.
+Use UTC ISO 8601. Never invent legacy dates.
+
 ## Effective priority
 
 Compute it when choosing work; store only what the coordinator or user set.

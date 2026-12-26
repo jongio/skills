@@ -66,7 +66,8 @@ metadata:
      CREATE TABLE IF NOT EXISTS project_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
      CREATE TABLE IF NOT EXISTS project_queue (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '',
      target_repo TEXT DEFAULT '', owner_session_id TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'in_progress',
-     heavy INTEGER DEFAULT 0, issue_ref TEXT DEFAULT '', release_id TEXT DEFAULT '', updated_at TEXT NOT NULL);
+     heavy INTEGER DEFAULT 0, issue_ref TEXT DEFAULT '', release_id TEXT DEFAULT '',
+     enqueued_at TEXT, completed_at TEXT, updated_at TEXT NOT NULL);
      CREATE TABLE IF NOT EXISTS project_releases (id TEXT PRIMARY KEY, title TEXT NOT NULL,
      target_repo TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',
      channel TEXT DEFAULT '', target_date TEXT DEFAULT '', shipped_at TEXT DEFAULT '', summary TEXT DEFAULT '',
@@ -86,7 +87,6 @@ metadata:
      `architect_session_id` (`clear: true` when `off`). Follow Queue's owner, ID and prompt checks before
      retiring an authorized legacy `manager_sweep`.
 ### Coordination
-
 - Follow `queue`: one standalone kickoff and worktree worker per item, one list row, and a one-sentence reply.
   Workers own authorized provider setup through verification. Prefer authenticated MCP/API/CLI, respect required
   tools and machine policy, and use sites last. Ask only for human steps such as sign-in, then resume.

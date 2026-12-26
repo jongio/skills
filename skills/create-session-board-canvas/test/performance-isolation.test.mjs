@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createCanvasRuntime } from "../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../runtime/canvas.mjs";
-import { createLocalFleetCache, readLocalFleetSnapshot } from "../runtime/fleet-local-reader.mjs";
+import { createLocalFleetCache, readLocalFleetSnapshot, readSavedInbox } from "../runtime/fleet-local-reader.mjs";
 import { createFleetService } from "../runtime/fleet-service.mjs";
 import { createFleetWorkerClient } from "../runtime/fleet-worker-client.mjs";
 import { createProgressService } from "../runtime/progress.mjs";
@@ -52,6 +52,23 @@ function seedSessionDb(dbPath, { todos = [], deps = [], workflowStatus = null } 
     db.close();
   }
 }
+
+test("saved Inbox aliases survive the activity cap and are revalidated before use", (t) => {
+  const home = makeTempCopilotHome(t);
+  const cache = createLocalFleetCache();
+  for (const id of ["recent", "older"]) {
+    const dir = join(home, "session-state", id);
+    mkdirSync(join(dir, "extensions", "waiting-on-you"), { recursive: true });
+    writeFileSync(join(dir, "workspace.yaml"), `id: ${id}\nmc_session_id: app-${id}\n`);
+    writeFileSync(join(dir, "extensions", "waiting-on-you", "inbox.json"), '{"items":[{"id":"sample"}]}');
+  }
+  const snap = readLocalFleetSnapshot({ copilotHome: home, cache, maxSessions: 1, prioritySessionIds: ["recent"] });
+  assert.deepEqual(snap.sessions.map((s) => s.id), ["recent"]);
+  const read = () => readSavedInbox(home, ["app-older"], cache.aliases);
+  assert.equal(read().sources[0].sessionId, "app-older");
+  writeFileSync(join(home, "session-state", "older", "workspace.yaml"), "id: changed\n");
+  assert.deepEqual(read(), { sources: [], incomplete: true });
+});
 
 test("closed-panel saved decisions survive idle and busy owners and require a current version and positive receipt", async (t) => {
   const home = makeTempCopilotHome(t);

@@ -787,6 +787,16 @@ test("oversized host lists recover only confirmed direct queue owners for naviga
   assert.deepEqual(sessions, []);
 });
 
+test("velocity uses completion time even after a later queue edit", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE project_queue(id TEXT, title TEXT, status TEXT, enqueued_at TEXT, completed_at TEXT, updated_at TEXT);
+    INSERT INTO project_queue VALUES ('a','Package','done','2026-12-20T00:00:00Z','2026-12-26T12:00:00Z','2026-12-27T12:00:00Z')`);
+  const { velocity } = buildProjectOverview({ projectQueue: readProjectQueueDetailsFromDb(db),
+    now: () => Date.parse("2026-12-28T12:00:00Z") });
+  assert.deepEqual(velocity.days.filter((day) => day.completedItems).map((day) => day.date), ["2026-12-26"]);
+});
+
 test("release records include taskless plans and shipped history without adopting incidental work", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

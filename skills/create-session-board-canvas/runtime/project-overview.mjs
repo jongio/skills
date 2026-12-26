@@ -221,7 +221,7 @@ function buildVelocity({ queueItems = [], githubBuildsByRepo = new Map(), scoped
   let hasData = false;
   for (const item of queueItems) {
     if (item.status !== "done" && item.status !== "delivered") continue;
-    const key = parseDayKey(item.updatedAt);
+    const key = parseDayKey(item.completedAt || item.updatedAt);
     const bucket = key ? byDate.get(key) : null;
     if (bucket) {
       bucket.completedItems += 1;

@@ -30,10 +30,10 @@ for a release-only update, just update them, reply once and refill. For new work
    rollout approval. For user steps record `blocked`, owner, action and issue link, then call `ask_user` this turn.
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
-   column below, keeping rows. Save kickoff in `description`, UTC enqueue time in `updated_at`, and `heavy` (1 for
+   column below, keeping rows. Save kickoff in `description`, UTC enqueue time in `enqueued_at`, and `heavy` (1 for
    native builds, emulators or VMs). Leave `queued` when `max_active_workers` (default 4) is full or when
    the item is heavy and `max_heavy_workers` (default 2) is full. Count `in_progress`, owned `blocked` workers
-   and unresolved launches including [Triage](references/triage.md#heavy-capacity). Preserve enqueue times.
+   and unresolved launches including [Triage](references/triage.md#heavy-capacity). Preserve `enqueued_at`.
    Before each ordinary launch or refill, reconcile and rank first. Reserve new work `in_progress` with empty owner.
    Include its ID in the kickoff. Keep it counted until verified by ID; requeue only on proof no launch occurred.
 4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`

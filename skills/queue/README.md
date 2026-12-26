@@ -29,6 +29,7 @@ owns the whole job, including the merge, and adds one line to the Project's
   (`max_active_workers` defaults to 4, `max_heavy_workers` to 2).
   Workers report completion or blockers directly, without idle subscriptions.
   Explicit Auto tiers travel with the model on every launch.
+  Keep `enqueued_at` for FIFO, `updated_at` for changes and `completed_at` for the completion chart.
   A verified pause lets a prerequisite use the parent's slot. The same
   worker resumes after dependency success and capacity recheck.
 - `/queue status` reads the list and live sessions on request.

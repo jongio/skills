@@ -24,7 +24,7 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
    Store `user` or `policy` origin and JSON `effect_scope` with the confirmed `targetRepo`, assignee or instructions.
    For dispatch include boolean `heavy` (missing means heavy) and UTC ISO `decidedAt` in `effect_scope` at decision.
    Preserve `decidedAt` across retries. Use [Queue refill](priority.md#refill) for every dispatch. Within equal
-   release group and priority, order with queued `updated_at` by instant then queue ID; legacy undated
+   release group and priority, order with queued `enqueued_at` by instant then queue ID; legacy undated
    decisions go first by queue ID.
    For auto-go, also save verified `area` (if known), `labels`, and booleans `evidenceComplete`, `straightforward`,
    and `existingWork`. Recheck those facts before claiming. SQL requires the first matching route's pre-approval.
