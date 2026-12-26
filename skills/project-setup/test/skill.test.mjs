@@ -35,11 +35,12 @@ test("settings cover delivery, merge policy, workers, heavy-work limit, models, 
     "pr_copilot_review",
     "pr_reviewers_json",
     "issue_tracking",
+    "`pr`'s release-aware issue contract",
     '**`worker_agent`** (`"jongio-skills:dev"`)',
     "**`max_heavy_workers`**",
     "model_routing_json",
     "accepted_unverified_ui_platforms_json",
-    "`off` (default), `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`",
+    "leave off until confirmed. Offer `off`, `1h` (hourly, `every_minutes: 60`), `daily`, or `weekly`",
     "without `notify_on_idle`",
     'input: { scope: "fleet" }',
   ]) {
@@ -56,7 +57,7 @@ test("state persists session-only and preserves rows on re-run", () => {
     "heavy INTEGER DEFAULT 0",
     "PRAGMA table_info(project_queue)",
     "keep legacy columns and rows",
-    "clear any legacy `manager_sweep` automation",
+    "owner, ID and prompt checks before retiring an authorized legacy `manager_sweep`",
     "Preserve existing `project_queue` and `project_releases` rows on re-run",
   ]) {
     assert.ok(flat.includes(phrase), `missing persistence contract: ${phrase}`);
@@ -69,20 +70,26 @@ test("release records follow the published project_releases contract", () => {
     "target_repo TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',",
     "channel TEXT DEFAULT '', target_date TEXT DEFAULT '', shipped_at TEXT DEFAULT '', summary TEXT DEFAULT '',",
     "release_id TEXT DEFAULT ''",
-    "(including `release_id`)",
+    "(including `release_id` and Queue's `priority`)",
     "`planned`, `in_progress`, `testing`, `shipping`, `released`, or `cancelled`",
     "same-named top-level array of row objects (`project_config`, `project_queue`, `project_releases`)",
     "never invent dates or versions",
+    "keeping approved order and horizon",
+    "Plans authorize no work",
+    "release progress and wakes apply Queue's decisions and rolling refill",
   ]) {
     assert.ok(flat.includes(phrase), `missing release contract: ${phrase}`);
   }
 });
 
 test("coordination follows queue's spawn model without sweep or lock machinery", () => {
+  assert.match(flat, /Default coordinators to `interactive` where supported.*Honor explicit modes.*unsupported switches/);
+  assert.match(flat, /`worker_mode`.*`autopilot` default/);
+  assert.match(flat, /Dispatch eligible independent work before blocking prompts and on available turns/);
   assert.match(flat, /Follow `queue`: one standalone kickoff and worktree worker per item/);
   assert.match(flat, /Workers rebase, run the repo's checks, merge when clean, and fix their own conflicts/);
   assert.match(flat, /Stay silent after kickoffs/);
-  assert.match(flat, /when two workers edit the same files \(tell one to go first\)/);
+  assert.match(flat, /when two workers edit the same files \(higher priority goes first\)/);
   assert.match(flat, /Never call `relay_session_input` or bubble a child session's `ask_user` prompt up to the main coordinator/);
   for (const removed of [/release_freeze/, /velocity/i, /single-writer/, /ready_to_merge/, /post_rebase_checks/, /archive gate/i]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);
@@ -97,6 +104,7 @@ test("README and evals describe the simplified setup", () => {
   assert.doesNotMatch(readme, /manager-sweep\.md|velocity-audit\.md/);
   const names = [...evalSpec.matchAll(/^  - name: (\S+)$/gm)].map((match) => match[1]);
   assert.deepEqual(names, [
+    "interactive-coordinator-independent-work",
     "setup-org-repo-pr-mode",
     "setup-personal-local-main-mode",
     "rerun-setup-preserves-queue-and-repo",

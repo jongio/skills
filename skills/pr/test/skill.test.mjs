@@ -88,7 +88,12 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /Standing policies and reviewer approvals do not override approval mode/);
   assert.match(normalizedSkill, /unless the user explicitly chose another strategy or to keep the branch; carry those choices into the final prompt/);
   assert.match(normalizedSkill, /If the chosen strategy is unavailable, stop and ask; never switch strategy silently/);
-  assert.match(normalizedSkill, /"Merge this head", "Auto merge for this invocation", or "Not yet"/);
+  assert.match(normalizedSkill, /ask one yes\/no question in plain words that leads with the effect/);
+  assert.match(normalizedSkill, /Keep the repository, full head OID, strategy, and cleanup choice as supporting context/);
+  assert.doesNotMatch(normalizedSkill, /"Auto merge for this invocation", or "Not yet"/);
+  const approval = evalSpec.split("  - name: default-merge-approval\n")[1].split("\n  - name: ")[0];
+  assert.match(approval, /yes\/no/);
+  assert.doesNotMatch(approval, /invocation-only auto/);
   assert.match(normalizedSkill, /A new head or changed strategy invalidates the confirmation; ask again/);
   assert.match(normalizedSkill, /After any wait, including this prompt, recheck every gate on the same full head before merging; a stale or failed read never passes/);
   assert.match(normalizedSkill, /report "awaiting merge approval; not merged"/);
@@ -185,6 +190,40 @@ test("issues are reconciled only against verified scope and merge state", async 
   assert.match(issues, /Do not mutate issues before GitHub confirms the intended head actually merged/);
 });
 
+test("new issues get verified release placement only in release-aware projects", async () => {
+  assert.match(normalizedSkill, /## Filing issues/);
+  assert.match(normalizedSkill, /\[issue release assignment\]\(references\/issue-release-assignment\.md\)/);
+  assert.match(normalizedSkill, /filing-only requests, follow-ups, `issue_tracking=auto` workers/);
+  assert.match(normalizedSkill, /issue filed, release assignment pending/);
+  const contract = (await readFile(new URL("../references/issue-release-assignment.md", import.meta.url), "utf8"))
+    .replace(/\s+/g, " ");
+  for (const phrase of [
+    "Otherwise do nothing. Non-release projects",
+    "never create or migrate it here",
+    "existing single-select release field",
+    "A milestone alone never populates the Project field",
+    "Never create Projects, fields, options, or milestones automatically",
+    "Explicit scope wins",
+    "Unscheduled work goes to `Later`",
+    "Never expand a frozen release",
+    "Only `planned` and `in_progress` releases accept new issues",
+    "`testing`, `shipping`, `released`, or `cancelled`",
+    "silently swap it for `Later`",
+    "Dedupe before creating",
+    "create at most one issue",
+    "before any release write",
+    "Stop on no match, more than one match, or missing access",
+    "Tool success alone is not verification",
+    "Never re-create the issue or repeat a confirmed write",
+    "do not write private Project names",
+  ]) {
+    assert.ok(contract.includes(phrase), `missing release assignment rule: ${phrase}`);
+  }
+  assert.doesNotMatch(contract, /[\u2013\u2014]/);
+  const descriptions = await readFile(new URL("../references/pr-and-issue-descriptions.md", import.meta.url), "utf8");
+  assert.match(descriptions, /\[issue release assignment\]\(issue-release-assignment\.md\)/);
+});
+
 test("publish stage enforces a fail-closed confidentiality check before public posts", async () => {
   assert.match(normalizedSkill, /Verify repository visibility \(fail closed when unknown\)/);
   assert.match(normalizedSkill, /before pushing or posting any public PR title, body, comment, review reply, or issue update/);
@@ -234,6 +273,7 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
   assert.doesNotMatch(evalSpec, /devx|devy/i);
   const cases = [...evalSpec.matchAll(/^  - name: (.+)$/gm)].map(([, name]) => name);
   assert.deepEqual(cases, [
+    "production-trigger-and-stale-approval",
     "verified-private-owner-exception",
     "long-running-gate-and-approval-wait",
     "other-private-owner-requires-current-head-review",

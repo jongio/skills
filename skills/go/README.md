@@ -8,7 +8,7 @@ Plan, test, and implement the current context, then hand verified changes to pr 
 npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --skill pr --skill doc-doctor --skill ready --skill create-session-board-canvas
 ```
 
-Invoke `/go <context>` with an issue, conversation, code, or error.
+Invoke `/go <context>` with an issue, conversation, code, or error. New and changed visuals appear inline in the session where supported.
 `go` drives the request end to end. It treats a plan, recommendation, or
 review verdict as a step to act on and asks only before irreversible, costly,
 messaging, or publishing actions, or when the request is truly ambiguous.
@@ -20,6 +20,9 @@ self-check and fixes confirmed findings. Failed required tests, lint, or builds
 block handoff until fixed. `pr` then owns Git, CI, reviews, and merge, and the
 default merge mode still waits for your approval.
 Only `pr` invokes `doc-doctor`, so calling `go` does not run it twice.
+At closeout, unfinished requirements stay on the original task. Separate actionable findings get a confirmed
+queue ID or owning-repository issue link. Automatic filing requires authorized `issue_tracking=auto` for that
+repository. Read-only audits report findings without writes; explicit deferrals stand.
 `go` runs every workflow step on every run, including an independent review, and
 always calls `pr`. When publishing is not allowed or possible, `pr` stops after
 its local stages and reports "not published".
@@ -78,6 +81,8 @@ and feedback gates pass, without a final merge prompt. Use `--merge=approval`
 `pr` for this invocation only; standing policies and reviewer approvals do not
 override the default. Conflicting choices require clarification. Auto mode
 does not enable GitHub's `--auto` queue or bypass other approval boundaries.
+If CI would deploy to production, approve that exact target and revision
+separately before the triggering push or merge.
 Without final confirmation in approval mode, delivery pauses as awaiting
 merge approval, not merged.
 

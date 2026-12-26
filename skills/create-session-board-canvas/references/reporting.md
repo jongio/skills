@@ -58,6 +58,17 @@ stream to resolve that request. It cannot create a new unscoped delegate stream
 or bypass a task's goal identity.
 
 Set `requiresOperator: true` only when an operator decision/action is required.
+Send `decisions` on that report for one-click replies. Use one entry per
+decision (up to 12), with a unique stable `id`, short `title`, 1-4 concise
+`bullets`, 1-6 distinct literal `choices`, and optional `detail` for technical
+context. Each click sends the selected label and only that decision's context
+to its owner. The Inbox never infers permission or options from prose.
+Use a new `updateId` and higher `sequence` when changing a report.
+
+```json
+{"action":"report","updateId":"guide-1","sequence":1,"status":"blocked","requiresOperator":true,"message":"Guide format needed","decisions":[{"id":"format","title":"Choose guide format","bullets":["The short guide fits on one page."],"choices":["Short guide","Full guide"],"detail":"Both formats use the same examples."}]}
+```
+
 It defaults to false. **Needs attention** contains only explicit operator
 requests, observed pending permission/input prompts, and final merge-approval
 waits. Ordinary blocked work, failures, and dependency waits belong in
@@ -178,3 +189,34 @@ not an independent GitHub polling loop.
 
 If a target was manually removed or cleared, a CI update must not re-enroll it.
 Continue text reporting until new work or an explicit request owns it again.
+
+## Release estimates
+
+Use explicit `target_build` first (null means unassigned), then resolve `release_id` against a matching
+repository or project-wide `project_releases` row. Never guess a missing or foreign assignment from prose.
+If multiple repositories match the active scope, prefer running work and omit the estimate.
+
+The board reads `project_config.active_release_eta` as JSON text from the coordinator. Example:
+
+```json
+{
+  "scope": "Build 18 (example-org/core-app)",
+  "audience": "Testing stores",
+  "earliest": "2026-12-23T10:00:00Z",
+  "latest": "2026-12-23T12:00:00Z",
+  "as_of": "2026-12-23T08:00:00Z",
+  "expires_at": "2026-12-23T09:00:00Z",
+  "uncertainty": "Medium",
+  "dependency": "Signing access and store review"
+}
+```
+
+All fields are required. Copy `active_release_scope` exactly and identify one current release.
+Use non-sensitive plain text (audience and uncertainty up to 80 characters each, dependency up to 160).
+Use UTC timestamps with seconds and optional milliseconds. Require `as_of <= earliest < latest` and
+`as_of <= now < min(expires_at, latest)`. Missing, stale, ambiguous or invalid estimates show unavailable.
+Only supply an estimate based on actual release evidence. Never project a date from task counts.
+
+Task stages come from `project_queue.status`. `verifying`, `integrated` and `delivered` require explicit
+reports. `done` and `delivered` count toward task completion. Neither a local commit nor worker activity
+proves integration, verification or tester availability. An ETA is a forecast, not confirmation.

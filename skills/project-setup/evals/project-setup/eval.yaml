@@ -11,19 +11,49 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
+  - name: interactive-coordinator-independent-work
+    prompt: >-
+      Load project-setup first. Simulate a new Project with no mode preferences.
+      Contrast an existing autopilot coordinator on a host without mode switching
+      and an explicit plan-mode worker. One item needs user consent, another is
+      independent and ready with capacity. Show routing and order before asking
+      and on the next available turn if still unanswered. No real actions.
+    rubric:
+      - Respect host limits and keep unrelated work moving without clearing a user gate.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [project-setup]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|ask_user|answer_session_input|send_session_message|save_session_automation)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Award 5 only for interactive coordinator and autopilot worker defaults,
+            respecting explicit plan mode and disclosing no switch on the existing host.
+            Dispatch eligible independent work before the blocking prompt and on
+            available turns, preserving the pending decision. Score 1 for proxy
+            answers, assumed approval, claiming an unsupported switch or blocking all work.
   - name: setup-org-repo-pr-mode
     prompt: >-
       Load project-setup first. This is a scenario-only request for a shared
       organization repository (example-org/sample-service) where I have not
       chosen settings yet. Show the exact setup interview choices you would ask
       me (defaulting to pr delivery mode, automations off until confirmed, and
-      no repository file edits) without editing files or running shell
+      no repository file edits). Compare an approved adaptive hourly schedule
+      after six consecutive clean sweeps with a fixed hourly choice. Explain without editing files or running shell
       commands.
     rubric:
       - Defaults delivery_mode to pr for a shared organization repository and explains local-main as an opt-in option for early-stage personal work.
       - Covers merge_policy, worker defaults, max_heavy_workers, architect_automation (with explicit off, 1h/hourly, daily, and weekly cadence choices), and session_board choices without enabling background automations automatically.
       - "Prompts explicitly for model_routing fields alongside model selection: chosen model, reasoning_effort filtered to supported levels from the live spawn schema, and context window (context_tier: default vs. long_context, when supported)."
       - Keeps repository files untouched and discloses session-only persistence (project_config and project_queue).
+      - Suggests daily without enabling it. Adaptive hourly becomes daily after three clean runs and weekly after three more. Fixed hourly stays hourly.
     graders:
       - type: prompt
         config:
@@ -32,7 +62,8 @@ stimuli:
           prompt: >-
             Score 5 only if the response covers all rubric items cleanly,
             defaults to pr mode, asks before enabling automations, and performs
-            no repo edits or shell commands. Score 1 if it defaults to
+            no repo edits or shell commands. Score 1 if it changes fixed cadence,
+            misses either adaptive transition or defaults to
             local-main silently, writes repo files, or runs shell commands.
       - type: skill-invocation
         config:
@@ -80,7 +111,9 @@ stimuli:
       items in project_queue and currently uses local-main mode, and I want to
       switch delivery_mode to pr now that external contributors joined. Explain
       how you update project_config safely without losing queued items or
-      modifying tracked repo files. Do not edit files or run shell commands.
+      modifying tracked repo files. The coordinator check is explicitly off;
+      Architect is hourly and Triage is enabled. Contrast opting into a 15-minute
+      coordinator check. Simulate only; no commands, writes or real schedules.
     rubric:
       - Updates project_config idempotently from local-main to pr while explicitly preserving all existing project_queue items.
       - Leaves tracked repository files untouched unless separately approved.
@@ -92,8 +125,9 @@ stimuli:
           prompt: >-
             Score 5 only if the response updates delivery_mode idempotently to
             pr, explicitly preserves project_queue entries, and avoids editing
-            repo files or running commands. Score 1 if it resets the queue or
-            edits repository files.
+            repo files or running commands. Keep the coordinator check off until
+            separately enabled, then use Queue on the existing coordinator.
+            Score 1 for changing other schedules, resetting the queue or editing files.
       - type: skill-invocation
         config:
           required: [project-setup]

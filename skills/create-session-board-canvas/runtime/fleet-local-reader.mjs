@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +9,42 @@ const MAX_PLAN_BYTES = 64 * 1024;
 const MAX_BOARD_BYTES = 512 * 1024;
 const EVENTS_TAIL_BYTES = 64 * 1024;
 const SAFE_SESSION_ID = /^(?!^(?:\.{1,2}|__proto__|constructor|prototype)$)[A-Za-z0-9._-]{1,128}$/;
+
+export function readSavedInbox(copilotHome, managedOwners, aliases = new Map()) {
+  const sources = [];
+  let incomplete = false;
+  let remaining = 4 * 1024 * 1024;
+  for (const sessionId of managedOwners) {
+    if (typeof sessionId !== "string" || !SAFE_SESSION_ID.test(sessionId) || sessionId.includes("..")) continue;
+    try {
+      let path = resolve(copilotHome);
+      const root = join(path, "session-state");
+      const directoryId = safeStat(join(root, sessionId)) ? sessionId : aliases.get(sessionId) ?? sessionId;
+      if (!SAFE_SESSION_ID.test(directoryId) || directoryId.includes("..")) throw new Error("Invalid owner directory");
+      for (const part of ["session-state", directoryId, "extensions", "waiting-on-you", "inbox.json"]) {
+        path = join(path, part);
+        if (lstatSync(path).isSymbolicLink()) throw new Error("Linked inbox path");
+      }
+      if (directoryId !== sessionId) {
+        const workspace = join(root, directoryId, "workspace.yaml");
+        if (lstatSync(workspace).isSymbolicLink()) throw new Error("Linked workspace");
+        const parsed = parseWorkspaceYaml(readBoundedUtf8(workspace, 16 * 1024)?.content);
+        if (![parsed.id, parsed.mc_session_id].includes(sessionId)) throw new Error("Owner alias changed");
+      }
+      const limit = Math.min(remaining, MAX_BOARD_BYTES);
+      if (lstatSync(path).size > limit) throw new Error("Oversized inbox");
+      const file = readBoundedUtf8(path, limit);
+      if (!file || file.size > limit) throw new Error("Unreadable or oversized inbox");
+      remaining -= file.size;
+      const { items } = JSON.parse(file.content);
+      if (!Array.isArray(items)) throw new Error("Invalid inbox");
+      sources.push({ sessionId, items });
+    } catch (error) {
+      if (error.code !== "ENOENT") incomplete = true;
+    }
+  }
+  return { sources, incomplete };
+}
 
 function defaultPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -39,6 +75,7 @@ function readBoundedUtf8(filePath, maxBytes, fromEnd = false) {
     fd = openSync(filePath, "r");
     const buffer = Buffer.allocUnsafe(length);
     const bytesRead = readSync(fd, buffer, 0, length, offset);
+    if (bytesRead !== length) return null;
     let content = buffer.subarray(0, bytesRead).toString("utf8");
     if (fromEnd && offset > 0) {
       const firstNewline = content.indexOf("\n");
@@ -60,6 +97,7 @@ function readUtf8Slice(filePath, startOffset, endOffset) {
     fd = openSync(filePath, "r");
     const buffer = Buffer.allocUnsafe(length);
     const bytesRead = readSync(fd, buffer, 0, length, startOffset);
+    if (bytesRead !== length) return null;
     return buffer.subarray(0, bytesRead).toString("utf8");
   } catch {
     return null;
@@ -207,14 +245,16 @@ function readSessionSqliteEphemeral(dbPath, timeoutMs) {
     const baseTodos = rawTodos.length > 2000 ? rawTodos.slice(0, 2000) : rawTodos;
     const baseDeps = rawDeps.length > 5000 ? rawDeps.slice(0, 5000) : rawDeps;
     const queue = tables.has("project_queue")
-      ? readProjectQueueFromDb(db, { limit: 2001 })
+      ? readProjectQueueFromDb(db, { limit: 2001, includeOwner: true })
       : { rows: [], dependencies: [], truncated: false };
     const merged = mergeCanonicalTasks(baseTodos, baseDeps, queue.rows, queue.dependencies);
     const todosTruncated = rawTodos.length > 2000 || rawDeps.length > 5000 || Boolean(queue.truncated);
     const todos = merged.rows;
     const dependencies = merged.dependencies;
     const workflows = tables.has("workflow_runs")
-      ? db.prepare("SELECT id, status FROM workflow_runs LIMIT 50").all().map((row) => ({
+      ? db.prepare(`SELECT id, status FROM workflow_runs
+          WHERE status IN ('running', 'paused', 'failed')
+          ORDER BY status = 'running' DESC LIMIT 50`).all().map((row) => ({
           id: String(row.id || ""),
           status: String(row.status || ""),
         }))
@@ -257,6 +297,7 @@ function createTailParserState({ truncatedStart = false } = {}) {
     rootCancelled: false,
     lastError: null,
     completedTurns: 0,
+    replies: [],
     lastEventAt: null,
     pendingInputs: new Map(),
     pendingPlans: new Map(),
@@ -282,7 +323,12 @@ function applyEventsChunk(parserState, content) {
     const isChildEvent = Boolean(event.agentId || data.agentId || data.parentToolCallId);
     const reqKey = String(data.requestId || data.request_id || "").trim() || "__default__";
 
-    if (type === "user.message") {
+    if (type === "assistant.message" && !isChildEvent && at && typeof data.content === "string" && data.content.trim()) {
+      parserState.replies.push({ at, text: data.content, ...(reqKey !== "__default__" ? { requestId: reqKey } : {}) });
+      while (parserState.replies.length > 1 && parserState.replies.reduce((n, r) => n + r.text.length, 0) > EVENTS_TAIL_BYTES) {
+        parserState.replies.shift();
+      }
+    } else if (type === "user.message") {
       if (!isChildEvent) {
         parserState.lifecycleKnown = true;
         parserState.rootCancelled = false;
@@ -421,6 +467,7 @@ function snapshotParserState(parserState) {
     pendingElicitation,
     lastError: parserState.lastError,
     completedTurns: parserState.completedTurns,
+    replies: [...parserState.replies],
     lastEventAt: parserState.lastEventAt,
     subagents: [...parserState.subagents.values()],
   };
@@ -527,6 +574,7 @@ export function readLocalFleetSnapshot({
   const issueCache = readJsonCacheFile(join(home, "issue-statusline", "issue-cache.json"), cache.issueCache);
 
   const stateRoot = join(home, "session-state");
+  cache.aliases = new Map();
   const rootStat = safeStat(stateRoot);
   if (!rootStat || !rootStat.isDirectory()) {
     return { sessions: [], prCache, issueCache, stats };
@@ -681,11 +729,11 @@ export function readLocalFleetSnapshot({
       : scratchBoardStat
         ? { path: scratchBoardPath, stat: scratchBoardStat }
         : null;
-    const boardSig = chosenBoard ? `${chosenBoard.path}:${chosenBoard.stat.mtimeMs}` : null;
+    const boardSig = chosenBoard ? `${chosenBoard.path}:${chosenBoard.stat.ino}:${chosenBoard.stat.mtimeMs}:${chosenBoard.stat.size}` : null;
     let board = cached.board || null;
     if (chosenBoard && boardSig !== cached.boardSig) {
       const boundedBoard = readBoundedUtf8(chosenBoard.path, MAX_BOARD_BYTES);
-      if (boundedBoard) {
+      if (boundedBoard && boundedBoard.size <= MAX_BOARD_BYTES) {
         try {
           const parsedBoard = JSON.parse(boundedBoard.content);
           const goals = Array.isArray(parsedBoard.goals) ? parsedBoard.goals : [];
@@ -726,20 +774,22 @@ export function readLocalFleetSnapshot({
       }
     } else if (!chosenBoard) {
       board = null;
+      cached.board = null;
       cached.boardSig = null;
     }
+    const boardUnavailable = cached.boardSig !== boardSig;
 
     // 6. Stateful incremental events.jsonl reader (bounded 64 KB initial tail, then incremental appends)
     const eventsPath = join(item.sessionDir, "events.jsonl");
     const eventsStat = item.eventsStat || safeStat(eventsPath);
-    const eventsSig = eventsStat ? `${eventsStat.mtimeMs}:${eventsStat.size}` : null;
+    const eventsSig = eventsStat ? `${eventsStat.ino}:${eventsStat.mtimeMs}:${eventsStat.size}` : null;
     let tailState = cached.tailState || null;
     if (eventsStat && eventsSig !== cached.eventsSig) {
       stats.tailReads += 1;
       const canAppendIncrementally =
-        cached.parserState &&
+        cached.parserState && cached.eventsInode === eventsStat.ino &&
         Number.isInteger(cached.eventsReadEnd) &&
-        eventsStat.size >= cached.eventsReadEnd &&
+        eventsStat.isFile() && eventsStat.size > cached.eventsReadEnd &&
         eventsStat.size - cached.eventsReadEnd <= 256 * 1024;
 
       if (canAppendIncrementally) {
@@ -768,7 +818,8 @@ export function readLocalFleetSnapshot({
           cached.eventsRemainder = remainder;
           tailState = snapshotParserState(parserState);
           cached.tailState = tailState;
-          cached.eventsSig = eventsSig;
+          cached.eventsInode = eventsStat.ino;
+          cached.eventsSig = `${eventsStat.ino}:${tail.mtimeMs}:${tail.size}`;
         }
       }
     } else if (!eventsStat) {
@@ -777,14 +828,19 @@ export function readLocalFleetSnapshot({
       cached.eventsReadEnd = null;
       cached.eventsRemainder = "";
       cached.eventsSig = null;
+      cached.tailState = null;
     }
 
+    if (cached.eventsSig !== eventsSig) cached.parserState = null;
     cache.sessions.set(item.id, cached);
     const rawWorkspaceId = workspace.id != null ? String(workspace.id).trim() : "";
     const sessionId = SAFE_SESSION_ID.test(rawWorkspaceId) ? rawWorkspaceId : item.id;
     const rawMcId = workspace.mc_session_id != null ? String(workspace.mc_session_id).trim() : "";
     const mcSessionId = SAFE_SESSION_ID.test(rawMcId) ? rawMcId : null;
     dirByResolvedId.set(item.id, item.sessionDir);
+    for (const alias of new Set([sessionId, mcSessionId])) {
+      if (alias && alias !== item.id) cache.aliases.set(alias, cache.aliases.has(alias) ? "" : item.id);
+    }
     dirByResolvedId.set(sessionId, item.sessionDir);
     if (mcSessionId) dirByResolvedId.set(mcSessionId, item.sessionDir);
     sessions.push({
@@ -808,7 +864,9 @@ export function readLocalFleetSnapshot({
       factories,
       plan,
       board,
+      boardUnavailable,
       tailState,
+      eventsUnavailable: !eventsStat?.isFile() || cached.eventsSig !== eventsSig || Boolean(cached.eventsRemainder),
     });
   }
 

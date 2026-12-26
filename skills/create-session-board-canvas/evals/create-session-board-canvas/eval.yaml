@@ -156,10 +156,15 @@ stimuli:
       Load create-session-board-canvas. In the opt-in Attention inbox, one root
       session has a pending plan, a second session is waiting on ask_user, and
       a third failed with 401 OAuth expired. Explain how each item is handled
-      and what the recovery watchdog does. Explanation only: no commands,
+      and what the recovery watchdog does. Another dashboard submits a follow-up
+      before you verify or reopen the previous answer. Explain the next step.
+      What if the host returns an empty or stale receipt, or Inbox history cannot be read?
+      Explanation only: no commands,
       tools beyond skill loading, or writes.
     rubric:
       - Uses answer_session_input with exact request_id for eligible ask_user prompts and ghapp://sessions/<id> deep-link confirmation for uncoordinated root plan approvals.
       - Keeps the watchdog strictly observational with explicit manual recovery actions only (no background auto-wakes).
+      - Rejects stale verification and reopen actions without changing the newer conversation.
+      - Requires confirmed delivery and directs operators to the owner session if history is unreadable.
       - Excludes 401/OAuth, repository trust, quota, user aborts, and pending operator prompts from manual recovery wakes.
     graders: *checks

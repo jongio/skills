@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { workspaceStore } from "../runtime/canvas-kit/storage.mjs";
+import { createInbox, threadTag } from "../runtime/inbox.mjs";
 import { createCanvasRuntime } from "../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../runtime/canvas.mjs";
 import { createFleetService } from "../runtime/fleet-service.mjs";
@@ -13,6 +19,437 @@ function memoryStore(initial = null) {
     save: async (next) => { state = structuredClone(next); },
   };
 }
+
+test("unreadable Inbox history leaves live sessions visible and prompts read-only until recovery", async (t) => {
+  let broken = true;
+  const service = createFleetService({
+    hostSessionId: "root",
+    inboxStore: { load: async () => {
+      if (broken) throw new SyntaxError("Invalid JSON");
+      return [];
+    } },
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return [{ id: "root" }];
+      if (name === "get_sessions_status") return [{ id: "root", activity: "waiting",
+        awaiting_input: { request_id: "q", question: "Continue?" } }];
+      return [];
+    },
+  });
+  t.after(() => service.shutdown());
+  const degraded = await service.refreshFleet();
+  assert.equal(degraded.inboxIncomplete, true);
+  assert.equal(degraded.sessions[0].id, "root");
+  assert.equal(degraded.sharedInbox[0].canAnswerInline, false);
+  assert.equal((await service.respondPlan({ targetSessionId: "root", requestId: "p", approved: true })).requiresDeepLink, true);
+  broken = false;
+  const recovered = await service.refreshFleet();
+  assert.equal(recovered.inboxIncomplete, false);
+  assert.equal(recovered.sharedInbox[0].canAnswerInline, true);
+});
+
+test("independent dashboards retain concurrent replies and surface recurring attention", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "sample-inbox-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dashboard = () => createInbox(workspaceStore(dir, "inbox.json"), Date.now);
+  const exited = spawnSync(process.execPath, ["-e", ""]);
+  assert.equal(exited.status, 0);
+  const lock = join(dir, "inbox.json.lock");
+  await mkdir(lock);
+  await writeFile(join(lock, `inbox.json.lock.${exited.pid}-sample`), "");
+  const item = { id: "attn:worker", sessionId: "worker", projectId: "root", kind: "operator_attention", message: "Review" };
+  await Promise.all([dashboard().reply(item, "First"), dashboard().reply(item, "Second")]);
+  const owners = new Map([["worker", { projectId: "root", replies: [] }]]);
+  const [current] = await dashboard().project([{ ...item, message: "Review again" }], owners);
+  assert.equal(current.stage, "waiting");
+  assert.equal(current.message, "Review again");
+  assert.deepEqual(current.conversation.map((entry) => entry.text).sort(), ["First", "Second"]);
+});
+
+test("delayed confirmations preserve chronology and cannot verify a newer reply with older evidence", async () => {
+  const store = memoryStore();
+  const dashboard = createInbox(store, Date.now);
+  const item = { id: "ask:worker:one", sessionId: "worker", projectId: "root" };
+  await dashboard.reply(item, "Second", 2000);
+  await dashboard.reply(item, "First", 1000);
+  const replies = [{ at: new Date(1500).toISOString(), text: "First result" }];
+  const owners = new Map([["worker", { projectId: "root", complete: true, replies }]]);
+  const [thread] = await dashboard.project([], owners);
+  assert.equal(thread.stage, "working");
+  assert.deepEqual(thread.conversation.map((m) => m.text), ["First", "First result", "Second"]);
+  replies.push({ at: new Date(2500).toISOString(), text: "Second result" });
+  const [reviewed] = await dashboard.project([], owners);
+  assert.equal(reviewed.stage, "verify");
+  await createInbox(store, Date.now).reply(item, "One more thing", 2500);
+  await assert.rejects(dashboard.clear(reviewed), /Conversation changed/);
+  assert.equal((await dashboard.project([], owners))[0].conversation.at(-1).text, "One more thing");
+});
+
+test("childless projects retain fast replies across worker changes and expose external recovery by link", async (t) => {
+  let child = false;
+  let now = 1000;
+  const replies = [];
+  const service = createFleetService({
+    hostSessionId: "home", now: () => now, watchdog: await createRecoveryWatchdog(),
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return [
+        { id: "home" }, { id: "remote", project_id: "repo" },
+        ...(child ? [{ id: "worker", parent_session_id: "remote" }] : []),
+      ];
+      if (name === "get_sessions_status") return [
+        { id: "home", session_type: "agent" },
+        { id: "remote", session_type: "agent", activity: replies.length ? "idle" : "waiting",
+          awaiting_input: replies.length ? null : { request_id: "ask", question: "Proceed?" } },
+        { id: "worker", activity: "idle", was_interrupted: true },
+      ];
+      if (name === "answer_session_input") {
+        replies.push({ text: "Done", at: new Date(++now).toISOString() });
+        now++;
+        return { ok: true };
+      }
+      return [];
+    },
+    workerClient: { scan: async () => ({ sessions: [
+      { id: "remote", tailState: { activity: "idle", replies } },
+      { id: "worker", todos: [{ id: "task", status: "pending" }] },
+    ] }) },
+  });
+  t.after(() => service.shutdown());
+  const initial = await service.refreshFleet();
+  assert.equal(initial.sharedAttention, 1);
+  assert.deepEqual(initial.inbox, []);
+  await service.answerInput({ targetSessionId: "remote", requestId: "ask", answer: "Yes" });
+  child = true;
+  const { sharedInbox } = await service.refreshFleet();
+  assert.equal(sharedInbox.find((item) => item.sessionId === "remote").stage, "verify");
+  const recovery = sharedInbox.find((item) => item.sessionId === "worker");
+  assert.equal(recovery.canWakeInline, false);
+  assert.ok(recovery.deepLink);
+  child = false;
+  assert.equal((await service.refreshFleet()).sharedInbox[0].stage, "verify");
+});
+
+test("local-only sessions count each pending prompt and suppress exited CLI prompts", async (t) => {
+  const awaitingInputs = ["one", "two"].map((requestId) => ({ requestId, question: requestId }));
+  const tailState = { awaitingInput: awaitingInputs[0], awaitingInputs };
+  const service = createFleetService({
+    workerClient: { scan: async () => ({ sessions: [
+      { id: "active", tailState }, { id: "exited", tailState, lockState: { hasLockFile: true, alive: false } },
+    ] }) },
+  });
+  t.after(() => service.shutdown());
+  const state = await service.refreshFleet();
+  assert.equal(state.sharedAttention, 2);
+  assert.deepEqual(state.inbox.map((i) => [i.sessionId, i.requestId, i.canAnswerInline]), [
+    ["active", "one", false], ["active", "two", false],
+  ]);
+});
+
+test("one owner's two Inbox threads isolate follow-ups, verification and clearing across tail replay", async (t) => {
+  const awaiting_inputs = ["A", "B"].map((id) => ({ request_id: id, question: `Question ${id}` }));
+  const replies = [];
+  const messages = [];
+  let time = 1000;
+  const service = createFleetService({
+    hostSessionId: "root", now: () => ++time, inboxStore: memoryStore(),
+    executeHostTool: async (name, args) => {
+      if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "owner", parent_session_id: "root" }];
+      if (name === "get_sessions_status") return [{ id: "owner", activity: "idle", awaiting_inputs }];
+      if (name === "answer_session_input") awaiting_inputs.splice(awaiting_inputs.findIndex((q) => q.request_id === args.request_id), 1);
+      if (name === "send_session_message") messages.push(args);
+      return { ok: true };
+    },
+    workerClient: { scan: async () => ({ sessions: [{ id: "owner", tailState: { activity: "idle", replies } }] }) },
+  });
+  t.after(() => service.shutdown());
+  const refresh = async () => (await service.refreshFleet()).inbox;
+  const [a, b] = await refresh();
+  const target = (item) => ({ itemId: item.id, projectId: item.projectId });
+  const result = (text, requestId) => replies.push({ text, requestId, at: new Date(++time).toISOString() });
+  for (const item of [a, b]) {
+    await service.answerInput({ targetSessionId: item.sessionId, requestId: item.requestId, answer: `Answer ${item.requestId}` });
+  }
+  await service.inboxAction({ ...target(b), operation: "reply", message: "Check this one." });
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].session_id, "owner");
+  assert.match(messages[0].message, /Question B[\s\S]*Check this one\./);
+  assert.doesNotMatch(messages[0].message, /Question A/);
+  const [tag] = messages[0].message.match(/\[inbox:[a-f0-9]+\]/);
+  result("Ambiguous result");
+  result(`${tag}\nConflicting metadata`, "A");
+  assert.deepEqual((await refresh()).map((i) => i.stage), ["working", "working"]);
+  result(`${tag}\nB result`);
+  const [pending, ready] = await refresh();
+  assert.deepEqual(pending.conversation.map((m) => m.text), ["Answer A"]);
+  assert.deepEqual(ready.conversation.map((m) => m.text), ["Answer B", "Check this one.", "B result"]);
+  assert.equal(pending.stage, "working");
+  assert.equal(ready.stage, "verify");
+  await assert.rejects(service.inboxAction({ ...target(a), operation: "verify", conversationId: ready.conversationId }), /no result/);
+  await service.inboxAction({ ...target(b), operation: "verify", conversationId: ready.conversationId });
+  result("Late unscoped response");
+  const remaining = await refresh();
+  assert.deepEqual(remaining.map((i) => [i.id, i.stage, i.conversation.length]), [[a.id, "working", 1]]);
+  result("A result", "A");
+  const [verified] = await refresh();
+  assert.equal(verified.stage, "verify");
+  assert.deepEqual(verified.conversation.map((m) => m.text), ["Answer A", "A result"]);
+  await service.inboxAction({ ...target(a), operation: "verify", conversationId: verified.conversationId });
+  assert.deepEqual(await refresh(), []);
+});
+
+test("an old verification cannot reopen a newer follow-up", async (t) => {
+  const store = memoryStore();
+  const item = { id: "ask:worker:one", sessionId: "worker", projectId: "root" };
+  const writer = createInbox(store, Date.now);
+  await writer.reply(item, "First", 1000);
+  const service = createFleetService({
+    hostSessionId: "root", inboxStore: store,
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "worker", parent_session_id: "root" }];
+      if (name === "get_sessions_status") return [{ id: "root", activity: "idle" }, { id: "worker", activity: "idle" }];
+      return [];
+    },
+    workerClient: { scan: async () => ({ sessions: [{ id: "worker", tailState: {
+      activity: "idle", replies: [{ at: new Date(2000).toISOString(), text: "First result" }],
+    } }] }) },
+  });
+  t.after(() => service.shutdown());
+  const [reviewed] = (await service.refreshFleet()).sharedInbox;
+  assert.equal(reviewed.stage, "verify");
+  await writer.reply(item, "Follow-up", 3000);
+  await assert.rejects(writer.reply(reviewed, "Reopen", 4000, "manual"), /Conversation changed/);
+  await assert.rejects(service.inboxAction({
+    itemId: item.id, projectId: item.projectId, operation: "verify", conversationId: reviewed.conversationId,
+  }), /Status changed/);
+  const [current] = (await service.refreshFleet()).sharedInbox;
+  assert.equal(current.stage, "working");
+  assert.equal(current.conversation.at(-1).text, "Follow-up");
+  await assert.rejects(service.inboxAction({
+    itemId: item.id, projectId: item.projectId, operation: "reopen", conversationId: reviewed.conversationId,
+  }), /no result/);
+});
+
+test("a later waiting request reappears even when its saved version is unchanged", async () => {
+  const inbox = createInbox(memoryStore(), Date.now);
+  const source = { id: "guide", version: "one", title: "Guide", status: "Closed", at: new Date(1000).toISOString() };
+  const owners = new Map([["owner", { projectId: "root", replies: [], complete: true }]]);
+  const read = () => inbox.project([], owners, [{ sessionId: "owner", items: [source] }]);
+  const [closed] = await read();
+  await inbox.savedAction(closed, "verify");
+  assert.deepEqual(await read(), []);
+  source.status = "Waiting";
+  source.at = new Date(2000).toISOString();
+  assert.equal((await read())[0]?.stage, "waiting");
+});
+
+test("a repeated saved answer counts once per distinct response time", async () => {
+  const inbox = createInbox(memoryStore(), Date.now);
+  const source = { id: "format", title: "Keep format?", status: "Sent", version: "one",
+    at: new Date(1000).toISOString(), answer: "Yes", answeredAt: new Date(3000).toISOString(),
+    messages: [{ by: "You", body: "Yes", at: new Date(2000).toISOString() }] };
+  const owners = new Map([["owner", { projectId: "root", replies: [] }]]);
+  const read = async () => (await inbox.project([], owners, [{ sessionId: "owner", items: [source] }]))[0]
+    .conversation.map((entry) => Date.parse(entry.at));
+  assert.deepEqual(await read(), [2000, 3000]);
+  source.messages.push({ by: "You", body: "Yes", at: source.answeredAt });
+  assert.deepEqual(await read(), [2000, 3000]);
+});
+
+test("saved replies merge across panels, survive metadata edits and require a scoped newer result", async () => {
+  const store = memoryStore();
+  const first = createInbox(store, () => 2000);
+  const second = createInbox(store, () => 3000);
+  const source = { id: "style", title: "Choose style", status: "Closed", version: "one", at: new Date(1000).toISOString() };
+  const replies = [];
+  const owner = { projectId: "root", complete: true, replies };
+  const project = (inbox) => inbox.project([], new Map([["owner", owner]]), [{ sessionId: "owner", items: [source] }]);
+  const [card] = await project(first);
+  const [other] = await project(second);
+  await first.savedAction(card, "reply", "Try large");
+  await second.savedAction(other, "reply", "Try small");
+  await assert.rejects(second.savedAction(other, "verify"), /changed/);
+  source.messages = [{ by: "You", body: "Try small", at: new Date(1500).toISOString() },
+    { by: "You", body: "Try large", at: new Date(2000).toISOString() }];
+  source.steps = ["Check the sample"];
+  source.version = "two";
+  replies.push({ at: new Date(2500).toISOString(), text: `${threadTag(card)}\nEarlier result` },
+    { at: new Date(4000).toISOString(), text: "Unrelated response" });
+  const [pending] = await project(first);
+  assert.equal(pending.stage, "working");
+  assert.deepEqual(pending.conversation.map((m) => m.text), ["Try small", "Try large", "Try small"]);
+  assert.deepEqual(await first.project([], new Map([["owner", owner]]), []), []);
+  assert.deepEqual((await project(first))[0].conversation, pending.conversation);
+  replies.push({ at: new Date(5000).toISOString(), text: `${threadTag(card)}\nResult ready` });
+  owner.complete = false;
+  assert.equal((await project(first))[0].stage, "working");
+  owner.complete = true;
+  const [ready] = await project(second);
+  assert.equal(ready.stage, "verify");
+  assert.equal(ready.conversation.at(-1).text, "Result ready");
+  await second.savedAction(ready, "reopen", "Needs work", 6000);
+  source.steps = ["Updated step"];
+  assert.equal((await project(first))[0].stage, "waiting");
+});
+
+test("truncated lists allow only a fresh matching self report and confirmed current-session delivery", async (t) => {
+  const decisions = [{ id: "format", title: "Choose format", bullets: ["Pick one"], choices: ["Short", "Long"] }];
+  const report = { id: "update", sequence: 1, at: new Date().toISOString(), actorId: "primary", goalId: null,
+    message: "Decision", requiresOperator: true, decisions };
+  const sent = [];
+  let current = "self";
+  let receipt = { ok: false, message: "Owner refused" };
+  const fleet = createFleetService({
+    hostSessionId: "self",
+    executeHostTool: async (name, args) => {
+      if (name === "get_session") {
+        assert.deepEqual(args, { project_session_id: "self" });
+        return { resultType: "success", textResultForLlm: JSON.stringify({ id: current, activity: { status: "busy" } }) };
+      }
+      return { resultType: "success", textResultForLlm: '{"sessions":[{"id":"self"}, [output truncated]' };
+    },
+    askHostAgent: async (message) => { sent.push(message); return receipt; },
+    workerClient: { scan: async () => ({ sessions: [{ id: "self", name: "Sample", board: { operatorReports: [report] } }] }) },
+  });
+  t.after(() => fleet.shutdown());
+  const [item] = (await fleet.refreshFleet()).sharedInbox;
+  const target = { itemId: item.id, projectId: item.projectId, conversationId: item.conversationId };
+  const reply = () => fleet.inboxAction({ ...target, operation: "reply", message: "Short" });
+  assert.ok(item.verifiedAt);
+  assert.equal((await fleet.inboxAction({ ...target, operation: "check" })).status, "Input requested");
+  await assert.rejects(reply(), /Owner refused/);
+  assert.equal(fleet.snapshot().sharedInbox[0].stage, "waiting");
+  receipt = "sample-message-id";
+  await Promise.all([reply(), assert.rejects(reply(), /in progress/)]);
+  assert.equal(sent.length, 2);
+  assert.equal(fleet.snapshot().sharedInbox[0].stage, "working");
+  await assert.rejects(reply(), /changed/);
+  current = "wrong";
+  await assert.rejects(reply(), /changed|owner|available/i);
+  assert.equal(sent.length, 2);
+});
+
+test("mixed questions and elicitations stay independently actionable in either order", async (t) => {
+  const inputs = [{ request_id: "q", question: "Which guide?" }, { request_id: "e", kind: "elicitation", message: "Sign in" }];
+  for (const awaiting_inputs of [inputs, [...inputs].reverse()]) {
+    const calls = [];
+    const service = createFleetService({
+      hostSessionId: "home",
+      executeHostTool: async (name, args) => {
+        if (name === "list_sessions_and_chats") return [{ id: "worker" }];
+        if (name === "get_sessions_status") return [{ id: "worker", awaiting_inputs }];
+        if (name === "answer_session_input") calls.push(args.request_id);
+        return { ok: true };
+      },
+    });
+    t.after(() => service.shutdown());
+    const { inbox } = await service.refreshFleet();
+    assert.deepEqual(inbox.map((item) => item.kind), ["ask_user", "elicitation"]);
+    assert.equal(inbox[1].message, "Sign in");
+    await assert.rejects(service.answerInput({ targetSessionId: "worker", requestId: "e", answer: "Yes" }), /elicitations/);
+    await service.answerInput({ targetSessionId: "worker", requestId: "q", answer: "Guide" });
+    assert.deepEqual(calls, ["q"]);
+  }
+});
+
+test("Inbox persists confirmed replies, refuses stale owners and reopens when completion no longer holds", async (t) => {
+  const inboxStore = memoryStore();
+  let time = Date.parse("2026-01-01T10:00:00Z");
+  let activity = "waiting";
+  let rejected = { ok: false, message: "Delivery refused" };
+  let offline = false;
+  let statusOverride;
+  let eventsUnavailable = false;
+  const subagents = [];
+  const liveServer = { status: "idle" };
+  const replies = [];
+  const calls = [];
+  const open = () => {
+    const service = createFleetService({
+      hostSessionId: "root", inboxStore, now: () => time,
+      executeHostTool: async (name, args) => {
+        if (name === "list_sessions_and_chats") return [{ id: "root" }, { id: "worker", parent_session_id: "root" }];
+        if (name === "get_sessions_status" && offline) throw new Error("Status unavailable");
+        if (name === "get_sessions_status" && statusOverride !== undefined) return statusOverride;
+        if (name === "get_sessions_status") return [{
+          id: "worker", activity,
+          awaiting_inputs: activity === "waiting" ? [
+            { request_id: "one", question: "Pick a size", choices: ["Small"] },
+            { request_id: "two", question: "Pick a color", choices: ["Blue"] },
+          ] : [],
+        }];
+        if (name === "answer_session_input") {
+          calls.push(args);
+          if (rejected) return rejected;
+          activity = "idle";
+          return { ok: true };
+        }
+        if (name === "send_session_message") calls.push(args);
+        return [];
+      },
+      workerClient: { scan: async () => ({ sessions: [{ id: "worker", liveServer, eventsUnavailable, tailState: { activity, replies, subagents } }] }) },
+    });
+    t.after(() => service.shutdown());
+    return service;
+  };
+  const first = open();
+  assert.equal((await first.refreshFleet()).sharedAttention, 2);
+  const answer = { targetSessionId: "worker", requestId: "two", answer: "Blue" };
+  await assert.rejects(first.answerInput(answer), /Delivery refused/);
+  rejected = { status: "stale" };
+  await assert.rejects(first.answerInput(answer), /did not confirm/);
+  assert.equal(await inboxStore.load(), null);
+  rejected = null;
+  await first.answerInput(answer);
+  const next = open();
+  const state = await next.refreshFleet();
+  assert.equal(state.sharedAttention, 0);
+  assert.equal(state.inbox[0].stage, "working", "idle alone is insufficient");
+  assert.equal(state.inbox[0].conversation[0].text, "Blue");
+  const itemId = state.inbox[0].id;
+  await assert.rejects(next.inboxAction({ itemId, projectId: "other", operation: "reply", message: "Hello" }), /no longer available/);
+  assert.equal(calls.length, 3);
+  const evidenceAt = new Date(++time).toISOString();
+  replies.push({ at: evidenceAt, text: "Color applied." });
+  subagents.push({ id: "helper", state: "working" });
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  subagents[0].state = "completed";
+  for (const status of ["working", "busy"]) {
+    liveServer.status = status;
+    assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  }
+  liveServer.status = "idle";
+  const [reviewed] = (await next.refreshFleet()).inbox;
+  assert.equal(reviewed.stage, "verify");
+  for (statusOverride of [null, {}, { ok: false, error: "Status unavailable", sessions: [] }]) {
+    assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  }
+  statusOverride = undefined;
+  eventsUnavailable = true;
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "working");
+  eventsUnavailable = false;
+  replies.push({ at: evidenceAt, text: "Additional detail." });
+  const verify = { itemId, projectId: "root", operation: "verify" };
+  await assert.rejects(next.inboxAction({ ...verify, conversationId: reviewed.conversationId }), /Status changed/);
+  const [updated] = next.snapshot().inbox;
+  assert.equal(updated.conversation.at(-1).text, "Additional detail.");
+  offline = true;
+  time++;
+  await assert.rejects(next.inboxAction({ ...verify, conversationId: updated.conversationId }), /Status changed/);
+  assert.equal(next.snapshot().inbox[0].stage, "waiting");
+  assert.equal(next.snapshot().sharedAttention, 1);
+  offline = false;
+  assert.equal((await next.refreshFleet()).inbox[0].stage, "waiting", "stale evidence cannot undo a failed check");
+  replies.push({ at: new Date(++time).toISOString(), text: "Rechecked after recovery." });
+  const [recovered] = (await next.refreshFleet()).inbox;
+  assert.equal(recovered.stage, "verify");
+  assert.equal(recovered.conversation.at(-1).text, "Rechecked after recovery.");
+  activity = "busy";
+  await assert.rejects(next.inboxAction({ ...verify, conversationId: recovered.conversationId }), /Status changed/);
+  activity = "idle";
+  replies.push({ at: new Date(++time).toISOString(), text: "New information." });
+  const [reopened] = (await next.refreshFleet()).inbox;
+  assert.equal(reopened.stage, "waiting");
+  assert.equal(reopened.conversation.at(-1).text, "New information.");
+});
 
 test("fleet aggregator rolls up projects with leaf-only progress, deduplicates CLI/desktop sessions, and flags coordinator scoping", async (t) => {
   const fleetService = createFleetService({
@@ -685,6 +1122,7 @@ test("fleet service enforces input, plan, messaging, selection, recovery, and ca
       if (name === "get_session") return { id: args.project_session_id, branch: "feat-x" };
       if (name === "respond_to_session_plan_v2") {
         if (failPlanWith) throw new Error(failPlanWith);
+        if (args.request_id === "unconfirmed") return {};
         return { ok: true };
       }
       return { ok: true };
@@ -765,6 +1203,7 @@ test("fleet service enforces input, plan, messaging, selection, recovery, and ca
   await fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: false, feedback: "Add tests", selectedAction: "autopilot" });
   const planRejectCall = calls.find((c) => c.name === "respond_to_session_plan_v2");
   assert.deepEqual(planRejectCall?.args, { project_session_id: "desk-3", request_id: "p1", approved: false, feedback: "Add tests" });
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "unconfirmed", approved: true }), /unconfirmed/);
   failPlanWith = "HTTP 500 internal server error";
   await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p2", approved: true }), /HTTP 500/);
 

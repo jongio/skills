@@ -62,9 +62,13 @@ overrides it. Conflicting choices require clarification. This is invocation-only
 not a saved preference; standing policies and reviewer approvals do not override
 the default.
 
-In approval mode, the final prompt identifies the PR, repository, full head OID,
-and strategy and offers "Merge this head", "Auto merge for this invocation", or
-"Not yet". Declined or unavailable confirmation pauses delivery as awaiting merge
+If CI automatically publishes to production, the triggering action needs separate
+deployment approval for the exact target and revision, even in auto mode.
+Hold queue admission unless a gate enforces approval of the actual revision before deployment.
+
+In approval mode, the final prompt is one plain yes/no question that leads with
+what merging does and what waits on "no"; the repository, full head OID, and
+strategy stay as supporting context. Declined or unavailable confirmation pauses delivery as awaiting merge
 approval, not merged. A changed head or strategy requires fresh confirmation.
 Auto mode skips only this prompt, not publication or other approval boundaries.
 It does not enable GitHub's `--auto` queue.
@@ -129,6 +133,18 @@ Re-read GitHub state and comments to verify writes, including after timeouts.
 Unknown scope, incomplete discovery, permissions, or failed verification are reported
 as **merged with issue reconciliation pending**, independently of branch cleanup.
 See the shared [issue reconciliation contract](references/issue-reconciliation.md).
+
+### New issues in release-aware projects
+
+When Project state tracks releases (`project_releases`), every new issue this
+workflow or a Project worker files is deduped, created once, placed in the
+existing GitHub release tracker (a Project single-select release field, or
+milestones already used as the tracker), and verified by readback. Explicit
+scope wins, unscheduled work goes to `Later`, and only `planned` or
+`in_progress` releases accept new issues. Blocked placement is reported as
+**issue filed, release assignment pending** without creating a duplicate.
+Projects without release records file issues unchanged. See the
+[issue release assignment contract](references/issue-release-assignment.md).
 
 ## Progress and blocked work
 

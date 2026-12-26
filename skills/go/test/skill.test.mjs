@@ -28,10 +28,10 @@ test("portable metadata and section structure stay valid and concise", () => {
 
 test("bias to action drives work to completion and limits questions to real decisions", () => {
   const bias = section("## Bias to action", "## Worktree");
-  assert.match(bias, /do it end to end/);
-  assert.match(bias, /A recommendation, plan, or review verdict is never a stopping point/);
-  assert.match(bias, /Ask first only before actions that can't be undone, delete data, spend money, send messages, or publish or share something, or when the request is truly ambiguous/);
-  assert.match(bias, /Batch those questions and keep working meanwhile/);
+  assert.match(bias, /Act on your recommendation to finish requested work/);
+  assert.match(bias, /Respect holds\. Deploy only within approved scope\. Push or merge verified work under confirmed delivery policies without asking again/);
+  assert.match(bias, /Ask for missing approvals, irreversible actions, deletion, spending, messages, new public sharing, credential setup or real ambiguity/);
+  assert.match(bias, /Batch questions and keep working on independent tasks/);
   assert.match(bias, /try another approach before reporting the block/);
   assert.doesNotMatch(flat, /stop and report|stop for the user's decision|Wait for the choice|stop and say which step/);
   assert.match(flat, /Use `ask_user` only for the decisions in Bias to action/);
@@ -70,6 +70,8 @@ test("workflow keeps its order and treats design and readiness skills as inline 
   assert.match(workflow, /`pr` owns documentation checks, commit, publication, reviews, CI, and merge/);
   assert.match(workflow, /never stop or go idle while a requested reviewer or required CI check on the current head is pending/);
   assert.match(workflow, /disable it \(`gh pr merge <number> -R <owner\/repo> --disable-auto`\) and confirm it is off/);
+  assert.match(workflow, /new issue \(including `issue_tracking=auto`\), file it through `pr`'s Filing issues contract/);
+  assert.match(pr, /## Filing issues/);
 });
 
 test("review and implementation keep quality and simplicity checks", () => {
@@ -118,6 +120,17 @@ test("published usage preserves the install command and documents finishing beha
     assert.match(text, /Only `pr` invokes `doc-doctor`/);
     assert.match(text, /approval/);
     assert.doesNotMatch(text, /only `READY` permits handoff/i);
+  }
+});
+
+test("closeout verifies durable references and respects read-only and failed tracking", () => {
+  const exit = flat.split("## Exit criteria")[1];
+  assert.match(exit, /Read-only or audit-only: report findings without writes/);
+  assert.match(exit, /default off.*visibility.*sanitize evidence.*templates and assignment rules/);
+  assert.match(exit, /receipt alone is insufficient.*Recheck uncertain writes before retry.*retain the session with owner and retry action/);
+  for (const name of ["closeout-route-actionable-work", "closeout-read-only-audit"]) {
+    const scenario = evalSpec.split(`  - name: ${name}\n`)[1].split("\n  - name: ")[0];
+    assert.match(scenario, /type: skill-invocation.*required: \[go\].*type: diff-empty.*type: tool-calls.*disallowed:.*archive_session/s);
   }
 });
 

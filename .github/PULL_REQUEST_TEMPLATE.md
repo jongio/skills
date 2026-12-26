@@ -9,7 +9,7 @@
 - 
 
 ## Verification
-<!-- 1-3 short bullets on checks actually run, any gaps, and Before/After screenshots or recordings for UI changes (use <details> if listing exact commands). -->
+<!-- 1-3 short bullets on checks actually run, any gaps, and Before/After screenshots or recordings for UI changes (use <details> if listing exact commands). For each changed skill, give the local eval command and its pass result. -->
 - 
 
 ## Reviewer Notes

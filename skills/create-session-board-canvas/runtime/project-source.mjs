@@ -31,6 +31,7 @@ const ALLOWED_SCALAR_KEYS = Object.freeze({
 });
 
 const ALLOWED_JSON_KEYS = new Set([
+  "active_release_eta",
   "repos_json",
   "pr_reviewers_json",
   "model_routing_json",
@@ -39,8 +40,13 @@ const ALLOWED_JSON_KEYS = new Set([
 ]);
 
 const KNOWN_QUEUE_STATUSES = new Set([
+  "planned",
+  "deferred",
   "queued",
   "in_progress",
+  "verifying",
+  "integrated",
+  "delivered",
   "ready_to_merge",
   "blocked",
   "done",
@@ -154,6 +160,25 @@ function parseIssueTrackingRepos(raw) {
   return out;
 }
 
+function parseReleaseEta(raw) {
+  const value = parseJsonSafe(raw);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const eta = {};
+  for (const [key, limit] of Object.entries({ scope: MAX_SCALAR_LEN, audience: 80, uncertainty: 80, dependency: 160 })) {
+    const field = value[key];
+    if (typeof field !== "string" || cleanScalar(field, limit) !== field) return null;
+    eta[key] = field;
+  }
+  for (const key of ["earliest", "latest", "as_of", "expires_at"]) {
+    const field = value[key];
+    if (typeof field !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(field)) return null;
+    const ms = Date.parse(field);
+    if (!Number.isFinite(ms) || new Date(ms).toISOString() !== field.replace(/(\d\d:\d\d:\d\d)Z$/, "$1.000Z")) return null;
+    eta[key] = ms;
+  }
+  return eta.as_of <= eta.earliest && eta.earliest < eta.latest && eta.as_of < eta.expires_at ? eta : null;
+}
+
 function parseIssueRef(raw) {
   const text = cleanScalar(raw, 160);
   if (!text) return { issueRef: null, issueUrl: null, issueDeepLink: null };
@@ -256,6 +281,7 @@ export function readProjectConfigFromDb(db) {
   };
 
   let configuredRepos = [];
+  let releaseEta = null;
   let omittedKeyCount = 0;
 
   for (const [key, rawValue] of pairs) {
@@ -273,7 +299,9 @@ export function readProjectConfigFromDb(db) {
       }
       settings[targetKey] = value;
     } else if (ALLOWED_JSON_KEYS.has(key)) {
-      if (key === "repos_json") {
+      if (key === "active_release_eta") {
+        releaseEta = parseReleaseEta(rawValue);
+      } else if (key === "repos_json") {
         const repos = parseConfiguredRepos(rawValue);
         configuredRepos = repos.internal;
         settings.repos = repos.publicView;
@@ -294,6 +322,7 @@ export function readProjectConfigFromDb(db) {
   return {
     hasTable: true,
     settings,
+    releaseEta,
     configuredRepos,
     omittedKeyCount,
     updatedAt,
@@ -322,6 +351,9 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     "kind",
     "priority",
     "target_repo",
+    "target_build",
+    "release_id",
+    "blocker",
     "predicted_surfaces",
     "ratchet",
     "status",
@@ -338,6 +370,12 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     .all(safeLimit + 1);
   const truncated = rawRows.length > safeLimit;
   const bounded = truncated ? rawRows.slice(0, safeLimit) : rawRows;
+  const releaseCols = new Set(cols.has("release_id")
+    ? db.prepare("PRAGMA table_info(project_releases)").all().map((col) => col.name) : []);
+  const releaseTitle = ["id", "title", "target_repo"].every((col) => releaseCols.has(col))
+    ? db.prepare(`SELECT title FROM project_releases WHERE id = ?
+        AND (target_repo = '' OR target_repo = ? COLLATE NOCASE)`)
+    : null;
 
   const items = [];
   const seen = new Set();
@@ -355,6 +393,11 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
     const status = KNOWN_QUEUE_STATUSES.has(rawStatus) ? rawStatus : "unknown";
     const rawRepo = cleanScalar(row.target_repo, 140);
     const targetRepo = rawRepo && isRepoFullName(rawRepo) ? rawRepo : null;
+    let targetBuild = row.target_build === null ? null : cleanScalar(row.target_build) ?? undefined;
+    if (targetBuild === undefined && row.release_id) {
+      // An unresolved assignment must not fall back to incidental build mentions.
+      targetBuild = cleanScalar(releaseTitle?.get(row.release_id, targetRepo)?.title);
+    }
     const rawOwner = cleanScalar(row.owner_session_id, 128);
     const ownerSessionId = rawOwner && isSafeSessionId(rawOwner) ? rawOwner : null;
     const rawCommit = cleanScalar(row.local_commit, 64);
@@ -383,8 +426,10 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       title: cleanScalar(row.title, MAX_TITLE_LEN) || id,
       description: cleanScalar(row.description, MAX_DESC_LEN) || "",
       kind: (cleanScalar(row.kind, 32) || "feature").toLowerCase(),
-      priority: (cleanScalar(row.priority, 16) || "P1").toUpperCase(),
+      priority: (cleanScalar(row.priority, 16) || "P1").toUpperCase().replace(/^(\d+)$/, "P$1"),
       targetRepo,
+      targetBuild,
+      blocker: cleanScalar(row.blocker),
       predictedSurfaces: parseStringList(row.predicted_surfaces, 20, 120),
       ratchet: Boolean(row.ratchet && row.ratchet !== "0" && row.ratchet !== "false"),
       status,

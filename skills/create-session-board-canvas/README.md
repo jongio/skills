@@ -105,8 +105,18 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
 
 - **Project Overview (`scope: "overview"`):** Displays a top-level Mission
   Control view for the verified Project owner (`session.db` `project_config`
-  allowlist + structured `project_queue` across all 6 canonical statuses),
-  including a workstream donut and stacked stage pipeline, active workers and
+  allowlist + structured `project_queue`, including planned and deferred work),
+  with current task stages, a [coordinator estimate](references/reporting.md#release-estimates), owners and blockers.
+  `target_build` takes precedence; a null target leaves a row unassigned. Otherwise the board resolves
+  `release_id` against project-wide or matching repository releases. Unresolved IDs stay unassigned.
+  Legacy rows without assignments still use text matches. Numeric queue priorities display as P0, P1, etc.
+  Deferred items stay outside progress totals. Hide completed hides finished builds, while **View deferred**
+  opens the queue filtered to those tasks and their reasons. Deferred-only builds remain visible.
+  Shipped requires matching published release evidence for every participating repository.
+  A unique `active_release_scope` match takes priority, then in-progress work and the first unfinished queue track.
+  Current work appears first, upcoming builds in ascending order, then history (newest first).
+  Hide completed filters both release views. Tasks done does not imply shipped; pending reviews stay visible.
+  Detailed cards include a workstream donut and stacked stage pipeline, active workers and
   capacity meter, CI and build health bar chart, release gate and latest version
   card, active in-progress releases with mapped child sessions and live task/CI
   status, attached repositories with bounded local git status
@@ -123,7 +133,39 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   handles immediately in `finally` and caching by `mtime` so active sessions and
   Windows workspace archival are never blocked. Server registry files are
   sanitized on read so tokens and ports are never retained or serialized.
-- **Unified operator inbox:** Answer `ask_user` prompts (`choices` and freeform)
+- **Shared Inbox:** The dashboard counts **Waiting on you** and **To verify**
+  across visible managed projects by default. Filter by coordinator, including
+  its workers across repositories. The board reads saved Waiting on you
+  requests from each known managed session even when its panel is closed.
+  Waiting takes precedence over an earlier answer; Sent appears in **With
+  Copilot**, Closed in **To verify**, and cleared requests stay hidden.
+  Blocked or paused work without an operator request appears in **With Copilot**
+  without raising the decision count. The source file stays read-only. Replies
+  go to the owner session and dashboard actions apply to the displayed version.
+  Operator reports can supply [structured decisions](references/reporting.md)
+  with a heading, bullets and one-click replies. Expand Details or History
+  for longer context. If a fleet list is truncated, the board can recheck
+  its own operator report with a targeted host lookup. Other owners still
+  require their own verified identity.
+  **Refresh all** updates the fleet; **Check
+  status** rechecks the item's owner without sending a message. **With Copilot**
+  keeps answered requests and follow-ups. A new owner response and idle status
+  with no known unfinished work move the thread to **To verify**. Inspect the
+  result independently, then use **Verify & clear** to recheck and remove it,
+  or reopen a failed verification and reply with the correction. After a
+  status outage, fresh owner evidence can return a thread to **To verify**
+  without another operator reply. A manual reopen waits for follow-up. Choosing a
+  preset sends it immediately and keeps a different draft for follow-up.
+  Use Send or Ctrl+Enter for custom text. Follow-ups include the original
+  question and a thread tag for the owner to echo. When an owner has multiple
+  threads, only a matching request ID or echoed tag can identify a result.
+  Unattributed messages stay in the originating session.
+  The per-user `session-progress` artifact `inbox.json`
+  keeps open threads across restarts. Owner replies come from bounded local
+  session event tails; open the originating session for older or unavailable
+  history. If shared history is unreadable, live prompts remain visible but
+  require a response in the owner session. Session-only mode does no fleet discovery.
+- **Operator controls:** Answer `ask_user` prompts (`choices` and freeform)
   inline via `answer_session_input`, preview `plan.md` and approve/reject
   coordinated child plans (falling back to confirmation-gated `ghapp://sessions/<id>`
   links for uncoordinated root sessions), jump to permission/MCP prompts, and

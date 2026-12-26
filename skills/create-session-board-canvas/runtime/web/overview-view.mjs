@@ -35,8 +35,10 @@ function priorityTone(priority) {
 }
 
 function queueStatusBadge(status) {
-  if (status === "in_progress") return { label: "Doing", tone: "accent" };
-  if (status === "ready_to_merge") return { label: "Ready", tone: "attention" };
+  if (status === "planned" || status === "deferred") return { label: pretty(status), tone: "muted" };
+  if (["in_progress", "verifying", "integrated"].includes(status)) return { label: pretty(status), tone: "accent" };
+  if (status === "ready_to_merge") return { label: "Ready to merge", tone: "attention" };
+  if (status === "delivered") return { label: "Delivered", tone: "success" };
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
   if (status === "done") return { label: "Done", tone: "success" };
   if (status === "cancelled") return { label: "Cancelled", tone: "muted" };
@@ -72,6 +74,7 @@ function WorkstreamDonutCard({ workstream }) {
     { id: "doing", label: "Doing", count: w.inProgress, color: "var(--ck-accent)" },
     { id: "blocked", label: "Blocked", count: w.blocked, color: "var(--ck-danger)" },
     { id: "queued", label: "Queued", count: w.queued, color: "var(--ck-border)" },
+    { id: "planned", label: "Planned", count: w.planned, color: "var(--ck-muted)" },
   ];
 
   let offset = 0;
@@ -128,6 +131,8 @@ function WorkstreamDonutCard({ workstream }) {
     <div class="ov-kpi-foot">
       <span><strong>${w.done} / ${w.activeTotal}</strong> items</span>
       ${w.queued > 0 && html`<span class="ck-caption">${w.queued} queued</span>`}
+      ${w.planned > 0 && html`<span class="ck-caption">${w.planned} planned</span>`}
+      ${w.deferred > 0 && html`<span class="ck-caption">${w.deferred} deferred</span>`}
     </div>
   </article>`;
 }
@@ -272,14 +277,117 @@ function ReleaseGateCard({ releaseGate }) {
 }
 
 function releaseTrackStatusBadge(status) {
+  if (status === "planned" || status === "deferred") return queueStatusBadge(status);
   if (status === "blocked") return { label: "Blocked", tone: "danger" };
-  if (status === "ready_to_ship") return { label: "Ready to ship", tone: "attention" };
+  if (status === "ready_to_merge") return queueStatusBadge(status);
   if (status === "in_progress") return { label: "In progress", tone: "accent" };
   if (status === "queue_done") return { label: "Tasks done", tone: "accent" };
   if (status === "shipped") return { label: "Shipped", tone: "success" };
   if (status === "draft") return { label: "Draft", tone: "muted" };
   if (status === "cancelled") return { label: "Superseded", tone: "muted" };
   return { label: "Status unknown", tone: "muted" };
+}
+
+function ReleaseItem({ item }) {
+  const status = queueStatusBadge(item.status);
+  const waiting = item.ownerWaiting && item.status === "in_progress";
+  return html`<div class="ov-summary-item">
+    <div>
+      <strong>${item.title}</strong>
+      ${item.blocker && html`<div class=${item.status === "blocked" ? "tone-danger" : "ck-caption"}>${item.blocker}</div>`}
+      <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"} · <code>${item.id}</code>
+        ${item.localCommit && html` · Local commit <code>${item.localCommit.slice(0, 8)}</code>`}
+      </div>
+    </div>
+    <${Badge} tone=${waiting ? "attention" : status.tone}>${waiting ? "Needs input" : status.label}</${Badge}>
+  </div>`;
+}
+
+function ReleaseCount({ progress }) {
+  if (progress?.unit !== "queue_items") return html`<span class="ck-caption">No queue items</span>`;
+  const { done, total, percent, deferred } = progress;
+  if (!total && deferred) return html`<span class="ck-caption">${deferred} deferred</span>`;
+  return html`<span class="ov-summary-count">
+    ${percent != null && html`<span class="progress-track ov-mini-track"><span style=${{ width: `${percent}%` }}></span></span>`}
+    ${done}/${total} done${percent == null ? " (partial)" : ""}${deferred ? ` · ${deferred} deferred` : ""}
+  </span>`;
+}
+
+const etaTime = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+});
+
+function BuildStages({ track }) {
+  const stages = new Map();
+  for (const item of track.queueItems) {
+    if (item.status !== "cancelled") stages.set(item.status, (stages.get(item.status) || 0) + 1);
+  }
+  const { done, total, percent } = track.progress;
+  const eta = track.eta;
+  return html`
+    <div class="ov-stages" aria-label="Task stages">
+      ${[...stages].map(([stage, count]) => {
+        const { label, tone } = queueStatusBadge(stage);
+        return html`<${Badge} key=${stage} tone=${tone}>${count} ${label}</${Badge}>`;
+      })}
+    </div>
+    <div class="ov-estimate">
+      ${eta && eta.as_of <= Date.now() && Date.now() < Math.min(eta.expires_at, eta.latest) ? html`
+        <strong>${eta.audience} ETA · ${etaTime.formatRange(eta.earliest, eta.latest)}</strong>
+        <div>${eta.dependency}</div>
+        <div class="ck-caption">Uncertainty: ${eta.uncertainty} · As of ${etaTime.format(eta.as_of)} · Expires ${etaTime.format(eta.expires_at)}</div>
+      ` : html`<span class="ck-caption">Tester ETA unavailable</span>`}
+    </div>
+    ${total > 0 && html`<div class="ck-caption ov-final-count">${done}/${total} tasks complete · ${total - done} remaining${percent == null ? " (partial)" : ""}</div>`}
+  `;
+}
+
+function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferredCount, showDeferred }) {
+  const tracks = releaseTracks.filter((t) => t.status !== "cancelled");
+  if (!tracks.length && !completedCount) return null;
+  const current = tracks.find((t) => t.current);
+  const currentStatus = releaseTrackStatusBadge(current?.status);
+  const history = tracks.find((t) => t.history);
+  return html`<section class="ck-card ov-summary" aria-label="Release progress">
+    ${current && html`<div class="ov-current" key=${current.id}>
+      <div class="ov-summary-head">
+        <h2>Current · ${current.label}</h2>
+        <${Badge} tone=${currentStatus.tone}>${currentStatus.label}</${Badge}>
+      </div>
+      <${BuildStages} track=${current} />
+      <div class="ov-summary-list">
+        ${current.queueItems.filter((item) => item.status !== "cancelled").map((item) =>
+          html`<${ReleaseItem} key=${item.id} item=${item} />`)}
+      </div>
+    </div>`}
+    <div>
+      <div class="ov-summary-head">
+        <h2>Release progress</h2>
+        ${completedCount > 0 && html`<div class="ov-section-actions">
+          ${hidden && deferredCount > 0 && html`<button class="ck-btn ck-btn-sm" type="button" onClick=${showDeferred}>
+            View deferred (${deferredCount})
+          </button>`}
+          <button class="ck-btn ck-btn-sm" type="button" onClick=${toggle}>
+            ${hidden ? "Show" : "Hide"} completed (${completedCount})
+          </button>
+        </div>`}
+      </div>
+      <div class="ov-summary-list">
+        ${!tracks.length && html`<p class="ck-caption">All completed builds are hidden.</p>`}
+        ${tracks.map((track) => {
+          const status = releaseTrackStatusBadge(track.status);
+          return html`<div key=${track.id}>
+            ${track === history && html`<h3>History</h3>`}
+            <div class="ov-summary-row">
+              <strong>${track.label} <span class="ck-caption">${list(track.repos).join(", ")}</span></strong>
+              <${ReleaseCount} progress=${track.progress} />
+              <${Badge} tone=${status.tone}>${status.label}</${Badge}>
+            </div>
+          </div>`;
+        })}
+      </div>
+    </div>
+  </section>`;
 }
 
 function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
@@ -292,7 +400,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
     <div class="ov-section-head">
       <div class="ov-section-title">
         <${Icon} name="rocket" size=${16} />
-        <h2 id="ov-releases-heading">Active releases & child sessions</h2>
+        <h2 id="ov-releases-heading">Releases & child sessions</h2>
         <span class="ov-count">${active.length}</span>
       </div>
     </div>
@@ -325,7 +433,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
                 )}
               </div>
               <div class="ov-release-track-prog">
-                ${prog.total > 0 ? html`
+                ${prog.deferred ? html`<${ReleaseCount} progress=${prog} />` : prog.total > 0 ? html`
                   <span class="ck-caption"><strong>${prog.done} / ${prog.total}</strong> ${prog.unit === "queue_items" ? "items" : "tasks"}${prog.percent != null ? ` (${prog.percent}%)` : ""}</span>
                   <div class="progress-track ov-mini-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${prog.percent ?? 0}>
                     <span style=${{ width: `${prog.percent ?? 0}%` }}></span>
@@ -373,8 +481,7 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
 
             ${qItems.length > 0 && html`
               <div class="ov-release-queue-summary">
-                <span class="ck-caption">Queue:</span>
-                ${qItems.map((q) => html`<code key=${q.id} class="ov-tag" title=${`${q.title} (${q.status})`}>${q.id}</code>`)}
+                ${qItems.map((item) => html`<${ReleaseItem} key=${item.id} item=${item} />`)}
               </div>
             `}
           </article>`;
@@ -393,28 +500,30 @@ function ActiveReleasesCard({ releaseTracks, onInspectSession }) {
   </section>`;
 }
 
-function QueueWorkstreamCard({ queue, onInspectSession }) {
-  const [filter, setFilter] = useState("all");
+function QueueWorkstreamCard({ queue, onInspectSession, filter, setFilter }) {
   const allItems = list(queue?.items);
   const nonCancelled = allItems.filter((item) => item.status !== "cancelled");
   const cancelled = allItems.filter((item) => item.status === "cancelled");
 
   const counts = {
+    planned: nonCancelled.filter((i) => i.status === "planned").length,
+    deferred: nonCancelled.filter((i) => i.status === "deferred").length,
     queued: nonCancelled.filter((i) => i.status === "queued").length,
-    in_progress: nonCancelled.filter((i) => i.status === "in_progress").length,
+    in_progress: nonCancelled.filter((i) => ["in_progress", "verifying", "integrated"].includes(i.status)).length,
     ready_to_merge: nonCancelled.filter((i) => i.status === "ready_to_merge").length,
     blocked: nonCancelled.filter((i) => i.status === "blocked").length,
-    done: nonCancelled.filter((i) => i.status === "done").length,
+    done: nonCancelled.filter((i) => ["done", "delivered"].includes(i.status)).length,
   };
   const ratchetCount = nonCancelled.filter((i) => i.ratchet).length;
   const totalBar = Math.max(1, nonCancelled.length);
 
   const visibleItems = nonCancelled.filter((item) => {
-    if (filter === "active") return ["in_progress", "ready_to_merge", "blocked", "queued"].includes(item.status);
+    if (filter === "planned" || filter === "deferred") return item.status === filter;
+    if (filter === "active") return ["in_progress", "verifying", "integrated", "ready_to_merge", "blocked", "queued"].includes(item.status);
     if (filter === "ready") return item.status === "ready_to_merge";
     if (filter === "blocked") return item.status === "blocked";
     if (filter === "ratchet") return item.ratchet;
-    if (filter === "done") return item.status === "done";
+    if (filter === "done") return ["done", "delivered"].includes(item.status);
     return true;
   });
 
@@ -423,23 +532,27 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
     { id: "active", label: `Active (${counts.in_progress + counts.ready_to_merge + counts.blocked + counts.queued})`, show: true },
     { id: "ready", label: `Ready (${counts.ready_to_merge})`, show: counts.ready_to_merge > 0 || filter === "ready" },
     { id: "blocked", label: `Blocked (${counts.blocked})`, show: counts.blocked > 0 || filter === "blocked" },
+    { id: "planned", label: `Planned (${counts.planned})`, show: counts.planned > 0 || filter === "planned" },
+    { id: "deferred", label: `Deferred (${counts.deferred})`, show: counts.deferred > 0 || filter === "deferred" },
     { id: "ratchet", label: `Ratchets (${ratchetCount})`, show: ratchetCount > 0 || filter === "ratchet" },
     { id: "done", label: `Done (${counts.done})`, show: true },
   ].filter((f) => f.show);
 
   const stages = [
+    { id: "planned", label: "Planned", count: counts.planned, color: "var(--ck-muted)" },
+    { id: "deferred", label: "Deferred", count: counts.deferred, color: "var(--ck-border)" },
     { id: "queued", label: "Queued", count: counts.queued, color: "var(--ck-muted)" },
     { id: "in_progress", label: "Doing", count: counts.in_progress, color: "var(--ck-accent)" },
     { id: "ready_to_merge", label: "Ready to merge", count: counts.ready_to_merge, color: "var(--ck-attention)" },
     { id: "blocked", label: "Blocked", count: counts.blocked, color: "var(--ck-danger)" },
     { id: "done", label: "Done", count: counts.done, color: "var(--ck-success)" },
-  ];
+  ].filter((s) => s.count > 0);
 
   return html`<section class="ck-card ov-section-card" aria-labelledby="ov-queue-heading">
     <div class="ov-section-head">
       <div class="ov-section-title">
         <${Icon} name="layout-list" size=${16} />
-        <h2 id="ov-queue-heading">Active workstream & queue</h2>
+        <h2 id="ov-queue-heading" tabindex="-1">Active workstream & queue</h2>
         <span class="ov-count">${nonCancelled.length}</span>
         ${queue?.truncated && html`<${Badge} tone="attention">Truncated</${Badge}>`}
       </div>
@@ -459,7 +572,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
     ${nonCancelled.length > 0 && html`
       <div class="ov-pipeline">
         <div class="ov-pipeline-bar" aria-label="Queue stage distribution">
-          ${stages.filter((s) => s.count > 0).map((s) => html`
+          ${stages.map((s) => html`
             <span
               key=${s.id}
               class="ov-pipeline-seg"
@@ -520,6 +633,7 @@ function QueueWorkstreamCard({ queue, onInspectSession }) {
                 </td>
                 <td class="ov-item-cell">
                   <div class="ov-item-title">${item.title}</div>
+                  ${item.status === "deferred" && item.blocker && html`<div class="ck-caption">${item.blocker}</div>`}
                   <div class="ov-item-sub">
                     ${item.targetRepo && html`<span class="ov-repo-tag"><${Icon} name="folder-git-2" size=${12} /> ${item.targetRepo}</span>`}
                     ${item.localCommit && html`<span class="ov-repo-tag"><${Icon} name="git-commit-horizontal" size=${12} /> <code>${item.localCommit.slice(0, 8)}</code></span>`}
@@ -1021,6 +1135,17 @@ export function OverviewWorkspace({
 }) {
   const model = fleet || {};
   const overview = model.overview || null;
+  const [hideCompleted, setHideCompleted] = useState(false);
+  const [queueFilter, setQueueFilter] = useState("all");
+
+  function showDeferred() {
+    setQueueFilter("deferred");
+    requestAnimationFrame(() => {
+      const heading = document.getElementById("ov-queue-heading");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    });
+  }
 
   async function inspectSession(sessionId) {
     await invoke("select_session", { targetSessionId: sessionId });
@@ -1034,6 +1159,9 @@ export function OverviewWorkspace({
 
   const identity = overview.identity || {};
   const signals = overview.signals || {};
+  const attentionCount = model.sharedAttention ?? signals.attentionCount;
+  const tracks = list(overview.releaseTracks);
+  const visibleTracks = hideCompleted ? tracks.filter((t) => !t.completed) : tracks;
 
   return html`<div class="ov-container">
     ${(identity.dbStatus === "locked" || identity.dbStatus === "error") && html`
@@ -1043,6 +1171,9 @@ export function OverviewWorkspace({
       </div>
     `}
 
+    <${ReleaseSummary} releaseTracks=${visibleTracks} hidden=${hideCompleted}
+      deferredCount=${signals.workstream?.deferred} showDeferred=${showDeferred}
+      toggle=${() => setHideCompleted(!hideCompleted)} completedCount=${tracks.filter((t) => t.completed).length} />
     <section class="ov-kpi-grid" aria-label="Project overview telemetry">
       <${WorkstreamDonutCard} workstream=${signals.workstream} />
       <${WorkersCapacityCard} workers=${signals.workers} onInspectSession=${inspectSession} />
@@ -1050,17 +1181,17 @@ export function OverviewWorkspace({
       <${ReleaseGateCard} releaseGate=${signals.releaseGate} />
     </section>
 
-    ${signals.attentionCount > 0 && html`
+    ${attentionCount > 0 ? html`
       <div class="ck-card ov-attention-bar" role="region" aria-label="Operator attention alert">
         <div class="ov-attention-copy">
           <${Icon} name="alert-triangle" size=${16} class="tone-attention" />
-          <strong>${signals.attentionCount} ${signals.attentionCount === 1 ? "item needs" : "items need"} operator attention</strong>
+          <strong>${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} operator attention</strong>
         </div>
         <button type="button" class="ck-btn ck-btn-sm" onClick=${() => onSelectScope("inbox")}>
           Open Inbox <${Icon} name="arrow-up-right" size=${12} />
         </button>
       </div>
-    `}
+    ` : html`<p class="ck-caption" role="status">${model.inboxIncomplete ? "Inbox status unavailable." : "No action needed."}</p>`}
 
     ${model.selectedDetail && DrillDownComponent && html`
       <${DrillDownComponent}
@@ -1074,8 +1205,9 @@ export function OverviewWorkspace({
 
     <div class="ov-main-grid">
       <div class="ov-left-col">
-        <${ActiveReleasesCard} releaseTracks=${overview.releaseTracks} onInspectSession=${inspectSession} />
-        <${QueueWorkstreamCard} queue=${overview.queue} onInspectSession=${inspectSession} />
+        <${ActiveReleasesCard} releaseTracks=${visibleTracks} onInspectSession=${inspectSession} />
+        <${QueueWorkstreamCard} queue=${overview.queue} onInspectSession=${inspectSession}
+          filter=${queueFilter} setFilter=${setQueueFilter} />
         <${ReposBuildsCard}
           repos=${overview.repos}
           fetchingRepo=${fetchingBuilds ? fetchingRepo : null}

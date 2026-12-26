@@ -377,6 +377,7 @@ test("github-builds classifies outcomes, handles partial errors, missing gh bina
       if (repo === "example-org/core-app" && args[0] === "release") {
         return JSON.stringify([
           { tagName: "v2.8.1", name: "Release 2.8.1", isLatest: true, isDraft: false, isPrerelease: false, publishedAt: "2026-12-14T12:00:00Z" },
+          { tagName: "v2.8.0", name: "Build 17", createdAt: "2026-12-10T12:00:00Z" },
         ]);
       }
       if (repo === "example-org/partial-err" && args[0] === "run") {
@@ -400,6 +401,7 @@ test("github-builds classifies outcomes, handles partial errors, missing gh bina
   assert.equal(core.runs[0].outcome, "passed");
   assert.equal(core.runs[1].url, null); // unsafe javascript: URL stripped
   assert.equal(core.releases[0].tagName, "v2.8.1");
+  assert.equal(core.releases[1].publishedAt, null);
 
   const partial = client.snapshot().get("example-org/partial-err");
   assert.equal(partial.status, "fetched"); // runs succeeded even though releases failed
@@ -669,6 +671,195 @@ test("buildProjectOverview computes honest signals, release freeze, cadences, ve
   assert.equal(localOnlyTargets.length, 1);
   assert.equal(localOnlyTargets[0].key, "local:1");
   assert.equal(localOnlyTargets[0].localPath, "/sample/local-only");
+});
+
+test("overview uses explicit build assignments before text and shows only current blockers", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_queue (id TEXT, title TEXT, target_build, status TEXT, blocker TEXT, description TEXT);
+    INSERT INTO project_queue VALUES
+      ('a', 'Fix regression from Build 8', 12, 'blocked', '  Waiting for access  ', ''),
+      ('b', 'Update docs', 'Build 12', 'done', 'Resolved', ''),
+      ('c', 'Retired', 12, 'cancelled', NULL, ''),
+      ('d', 'Prepare package', ' ', 'in_progress', NULL, 'For Build 13'),
+      ('e', 'Build 9 cleanup', 'Spring', 'queued', NULL, '');
+  `);
+  const queue = readProjectQueueDetailsFromDb(db);
+  const { releaseTracks } = buildProjectOverview({
+    ownership: { dbStatus: "ok" }, projectQueue: queue, projectConfig: { settings: { activeReleaseScope: "Build 13" } },
+  });
+  assert.deepEqual(releaseTracks.map((t) => t.label), ["Build 13", "Spring", "Build 12"]);
+  const older = releaseTracks[2];
+  assert.equal(older.history, true);
+  assert.equal(older.completed, false);
+  assert.equal(older.progress.total, 2);
+  assert.equal(older.progress.done, 1);
+  assert.deepEqual(older.queueItems.map((q) => q.blocker), ["Waiting for access", null, null]);
+});
+
+test("canonical assignments exclude historical references without dropping legacy releases", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_queue (id TEXT, title TEXT, description TEXT, target_repo TEXT, owner_session_id TEXT);
+    INSERT INTO project_queue VALUES ('old', 'Diagnostics', 'Previous branch release/build-17', 'example-org/tools', 'w');
+  `);
+  const tracks = (sessions = []) => buildReleaseTracks({ queueItems: readProjectQueueDetailsFromDb(db).items, sessions });
+  const owners = [{ id: "w", title: "Diagnostics", repo: "example-org/tools", branch: "release/build-17" }];
+  assert.equal(tracks()[0].id, "example-org/tools::build:17");
+  db.exec("ALTER TABLE project_queue ADD COLUMN target_build INTEGER");
+  assert.deepEqual(tracks(owners), []);
+  db.exec("INSERT INTO project_queue (id, title, target_repo, target_build) VALUES ('new', 'Package', 'example-org/app', 17)");
+  assert.deepEqual(tracks().map((t) => t.id), ["example-org/app::build:17"]);
+  db.exec("UPDATE project_queue SET target_build = 18 WHERE id = 'old'");
+  assert.deepEqual(tracks(owners).map((t) => t.id), ["example-org/app::build:17", "example-org/tools::build:18"]);
+});
+
+test("Project release assignments override incidental build mentions and respect repository scope", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE project_releases(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT);
+    CREATE TABLE project_queue(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, release_id TEXT);
+    INSERT INTO project_releases VALUES ('summer','Build 12','example-org/app'), ('shared','Build 13','');
+    INSERT INTO project_queue VALUES
+      ('a','Fix sorting','example-org/app','summer'),
+      ('b','Compare Build 9','example-org/app','summer'),
+      ('c','Build 8','example-org/other','summer'),
+      ('d','Build 7','example-org/app','unknown'),
+      ('e','Update docs','example-org/other','shared');
+  `);
+  db.exec("ALTER TABLE project_queue ADD COLUMN priority INTEGER DEFAULT 0");
+  const projectQueue = readProjectQueueDetailsFromDb(db);
+  const tracks = buildReleaseTracks({ queueItems: projectQueue.items });
+  assert.equal(buildProjectOverview({ projectQueue }).signals.releaseGate.activeP0Count, 3);
+  assert.deepEqual(tracks.map((track) => [track.label, track.queueItems.map((item) => item.id)]),
+    [["Build 12", ["a", "b"]], ["Build 13", ["e"]]]);
+});
+
+test("ambiguous build scope falls back to active work without attaching the estimate", () => {
+  const queueItems = [
+    { id: "a", targetRepo: "example-org/one", targetBuild: 12, status: "deferred" },
+    { id: "b", targetRepo: "example-org/two", targetBuild: 12, status: "in_progress" },
+  ];
+  const releaseEta = { scope: "Build 12", as_of: 1, expires_at: 3, latest: 4 };
+  for (const status of ["done", "deferred"]) {
+    queueItems[0].status = status;
+    for (const items of [queueItems, [...queueItems].reverse()]) {
+      const [current] = buildReleaseTracks({ queueItems: items, activeReleaseScope: releaseEta.scope, releaseEta, nowMs: 2 });
+      assert.equal(current.queueItems[0].id, "b");
+      assert.equal(current.eta, undefined);
+    }
+  }
+});
+
+test("deferred work stays visible outside completion totals; only published builds are shipped", () => {
+  const repo = "example-org/app";
+  const queueItems = ["done", "done", "deferred"].map((status, i) => ({
+    id: `q${i}`, targetRepo: repo, targetBuild: 17, status,
+  }));
+  const track = (release) => buildReleaseTracks({ queueItems, repos: [
+    { repo, releases: { items: [{ name: "Build 17", ...release }] } },
+  ] })[0];
+  const done = track({ createdAt: "2026-04-01" });
+  assert.equal(done.status, "queue_done");
+  assert.equal(done.completed, true);
+  assert.deepEqual(done.progress, { done: 2, total: 2, percent: 100, deferred: 1, unit: "queue_items" });
+  const shipped = track({ publishedAt: "2026-04-02", isDraft: false, isPrerelease: false });
+  assert.equal(shipped.status, "shipped");
+  assert.equal(shipped.completed, true);
+  assert.equal(track({ isDraft: true }).completed, false);
+  assert.equal(buildReleaseTracks({ queueItems, ownerQueueVerified: false })[0].completed, false);
+  assert.equal(buildReleaseTracks({ queueItems: [...queueItems, { id: "q3", targetBuild: 17, status: "planned" }] })[0].completed, false);
+  const [deferred] = buildReleaseTracks({ queueItems: queueItems.slice(2) });
+  assert.equal(deferred.status, "deferred");
+  assert.equal(deferred.completed, false);
+  assert.equal(deferred.progress.total, 0);
+  assert.equal(deferred.current, undefined);
+  const planned = { id: "p", targetBuild: 19, status: "planned" };
+  const overview = buildProjectOverview({
+    ownership: { dbStatus: "ok" }, projectQueue: { hasTable: true, items: [...queueItems, planned] },
+  });
+  assert.equal(overview.releaseTracks[0].status, "planned");
+  assert.equal(overview.signals.workstream.activeTotal, 3);
+  assert.equal(overview.signals.workstream.deferred, 1);
+  assert.equal(overview.signals.workstream.unknown, 0);
+});
+
+test("coordinator ETA expires on cached reads and never follows a fallback, ambiguous or stale build", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_config (key TEXT PRIMARY KEY, value TEXT)");
+  const put = db.prepare("INSERT OR REPLACE INTO project_config VALUES (?, ?)");
+  const eta = {
+    scope: "Build 18 (example-org/app)", audience: "Testing stores", dependency: "Review", uncertainty: "Medium",
+    as_of: "2026-12-23T08:00:00Z", expires_at: "2026-12-23T09:00:00Z",
+    earliest: "2026-12-23T10:00:00Z", latest: "2026-12-23T12:00:00Z",
+  };
+  const config = (value) => {
+    put.run("active_release_scope", eta.scope);
+    put.run("active_release_eta", typeof value === "string" ? value : JSON.stringify(value));
+    return readProjectConfigFromDb(db);
+  };
+  const start = Date.parse(eta.as_of);
+  const items = [{ id: "a", targetRepo: "example-org/app", targetBuild: 18, status: "ready_to_merge" }];
+  const read = (projectConfig, time = start, rows = items, dbStatus = "ok") => buildProjectOverview({
+    projectConfig, projectQueue: { hasTable: true, items: rows }, ownership: { dbStatus }, now: () => time,
+  }).releaseTracks.find((track) => track.current)?.eta;
+  assert.equal(read(readProjectConfigFromDb(db)), undefined);
+  const cached = config({ ...eta, ignored: "not for display" });
+  assert.equal(read(cached).audience, eta.audience);
+  assert.equal(read(cached).ignored, undefined);
+  assert.equal(read(cached, start - 1), undefined);
+  assert.equal(read(cached, Date.parse(eta.expires_at)), undefined);
+  assert.equal(read(cached, start, items, "locked"), undefined);
+  assert.equal(read(cached, start, [{ ...items[0], targetBuild: 19 }]), undefined);
+  const other = { ...items[0], id: "b", targetRepo: "example-org/other" };
+  assert.equal(read(cached, start, [other]), undefined);
+  for (const invalid of ["bad JSON", { scope: "Build 19" }, { audience: "" }, { uncertainty: null },
+    { earliest: eta.latest }, { earliest: "2026-02-30T08:00:00Z" }, { dependency: "x".repeat(161) }]) {
+    assert.equal(read(config(typeof invalid === "string" ? invalid : { ...eta, ...invalid })), undefined);
+  }
+  assert.equal(read(config({ ...eta, expires_at: "2026-12-23T13:00:00Z" }), Date.parse(eta.latest)), undefined);
+  put.run("active_release_scope", "Build 18");
+  put.run("active_release_eta", JSON.stringify({ ...eta, scope: "Build 18" }));
+  assert.equal(read(readProjectConfigFromDb(db), start, [other, ...items]), undefined);
+});
+
+test("only explicit queue stages identify verification, integration and delivery", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_queue (id TEXT, title TEXT, target_build INTEGER, status TEXT, local_commit TEXT)");
+  const stages = ["ready_to_merge", "verifying", "queued", "blocked", "integrated", "delivered", "in_progress", "done"];
+  const insert = db.prepare("INSERT INTO project_queue VALUES (?, 'Check build', 18, ?, 'abcdef12')");
+  for (const stage of stages) insert.run(stage, stage);
+  const queue = readProjectQueueDetailsFromDb(db);
+  const [track] = buildReleaseTracks({ queueItems: queue.items });
+  assert.deepEqual(track.queueItems.map((item) => item.status).sort(), stages.sort());
+  assert.equal(track.progress.done, 2);
+  assert.equal(track.completed, false);
+  assert.equal(track.eta, undefined);
+  const [ready] = buildReleaseTracks({ queueItems: queue.items.filter((i) => i.status === "ready_to_merge") });
+  assert.equal(ready.status, "ready_to_merge");
+  assert.equal(ready.progress.done, 0);
+});
+
+test("current work precedes numeric upcoming builds and history keeps pending reviews visible", () => {
+  const queueItems = [100, 20, 18, 19, 17, 16].map((n) => ({
+    id: `Q-${n}`, title: `Package ${n}`, targetBuild: n, ownerSessionId: `worker-${n}`,
+    status: n < 18 ? "done" : n === 18 ? "in_progress" : n === 19 ? "queued" : "blocked",
+  }));
+  const tracks = buildReleaseTracks({ queueItems, sessions: [
+    { id: "worker-17", title: "Review changes", prs: [{ state: "OPEN", ciStatus: "passed" }] },
+  ] });
+  assert.deepEqual(tracks.map((t) => t.sortNum), [18, 19, 20, 100, 17, 16]);
+  assert.equal(tracks[0].current, true);
+  assert.deepEqual(tracks.filter((t) => t.completed).map((t) => t.sortNum), [16]);
+  assert.equal(tracks.at(-1).status, "queue_done");
+  const draft = buildReleaseTracks({ queueItems, repos: [{ releases: { items: [{ name: "Build 16", isDraft: true }] } }] });
+  assert.equal(draft.find((t) => t.sortNum === 16).completed, false);
+  assert.ok(buildReleaseTracks({ queueItems, ownerQueueVerified: false }).every((t) => !t.completed));
 });
 
 test("releaseTracks maps active builds/releases across queue items, upstream deps, child sessions, and GitHub drafts without false positives", () => {
@@ -1115,7 +1306,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(popText, /Freeze: AUTO · Clear/);
   assert.match(popText, /1 item needs operator attention/);
   assert.match(popText, /Q-01/);
-  assert.match(popText, /Active releases & child sessions/);
+  assert.match(popText, /Releases & child sessions/);
   assert.match(popText, /Build 12/);
   assert.match(popText, /release\/build-12/);
   assert.match(popText, /Build overview/);
@@ -1130,7 +1321,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(emptyText, /Core/);
   assert.doesNotMatch(emptyText, /Showing Project Overview owned by coordinator/);
   assert.doesNotMatch(emptyText, /Open coordinator/);
-  assert.doesNotMatch(emptyText, /Active releases & child sessions/);
+  assert.doesNotMatch(emptyText, /Releases & child sessions/);
   assert.match(emptyText, /Project database locked\s*:\s*SQLITE_BUSY/);
   assert.match(emptyText, /Run setup/);
   assert.match(emptyText, /No project_queue table found/);

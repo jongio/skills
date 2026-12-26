@@ -876,6 +876,10 @@ test("queue-source enforces identifier confinement, status normalization, malfor
   assert.equal(normalizeQueueStatus("ready_to_merge"), "ready_to_merge");
   assert.equal(normalizeQueueStatus("blocked"), "blocked");
   assert.equal(normalizeQueueStatus("done"), "done");
+  assert.equal(normalizeQueueStatus("delivered"), "done");
+  assert.equal(normalizeQueueStatus("verifying"), "in_progress");
+  assert.equal(normalizeQueueStatus("integrated"), "in_progress");
+  assert.equal(normalizeQueueStatus("planned"), "pending");
   assert.equal(normalizeQueueStatus("cancelled"), null);
   assert.equal(normalizeQueueStatus("paused"), "unknown");
 

@@ -14,6 +14,18 @@ CREATE TABLE IF NOT EXISTS project_triage (
   reopen_label TEXT
 );
 
+-- Count each unresolved launch even if interrupted between claim and queue insertion.
+CREATE VIEW IF NOT EXISTS queue_worker_slots AS
+SELECT count(*) AS active, coalesce(sum(heavy), 0) AS occupied FROM (
+  SELECT heavy FROM project_queue
+  WHERE status = 'in_progress' OR (status = 'blocked' AND owner_session_id <> '')
+  UNION ALL
+  SELECT coalesce(q.heavy, json_extract(t.effect_scope, '$.heavy'), 1)
+  FROM project_triage AS t LEFT JOIN project_queue AS q ON q.id = t.queue_id
+  WHERE t.state = 'claimed' AND t.action IN ('go','investigate')
+    AND (q.id IS NULL OR (q.status = 'blocked' AND coalesce(q.owner_session_id, '') = ''))
+);
+
 -- reserve
 INSERT INTO project_triage (issue_id, issue_repo, request_token, manual_only)
 VALUES (:issue, :repo, :token, :manual_only)
@@ -48,6 +60,11 @@ WHERE issue_id = :issue AND request_token = :token AND issue_repo = :repo
       AND coalesce(json_extract(repo.value, '$.mode'), 'ask') IN ('ask','auto-go')
       AND (
         (action IN ('go','investigate') AND queue_id IS NOT NULL
+          AND (SELECT active FROM queue_worker_slots) <
+            coalesce((SELECT CAST(value AS INTEGER) FROM project_config WHERE key = 'max_active_workers'), 4)
+          AND (json_extract(effect_scope, '$.heavy') = 0 OR
+            (SELECT occupied FROM queue_worker_slots) <
+              coalesce((SELECT CAST(value AS INTEGER) FROM project_config WHERE key = 'max_heavy_workers'), 2))
           AND json_extract(repo.value, '$.dispatch') = 'on'
           AND (origin = 'user' OR (
             origin = 'policy' AND decision = 'go' AND action = 'go'
@@ -76,13 +93,7 @@ UPDATE project_triage SET state = 'handled'
 WHERE issue_id = :issue AND request_token = :token AND state = 'claimed';
 
 -- heavy_slots
-SELECT count(*) AS occupied FROM project_queue AS queue
-WHERE queue.heavy = 1 AND (
-  queue.status = 'in_progress' OR (queue.status = 'blocked' AND EXISTS (
-    SELECT 1 FROM project_triage AS triage
-    WHERE triage.queue_id = queue.id AND triage.state = 'claimed'
-  ))
-);
+SELECT active, occupied FROM queue_worker_slots;
 
 -- reopen
 UPDATE project_triage

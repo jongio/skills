@@ -7,7 +7,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 import { createCanvasRuntime } from "../../runtime/canvas-kit/server.mjs";
 import { attachCanvasLifecycle, createProgressCanvas } from "../../runtime/canvas.mjs";
-import { readLocalFleetSnapshot } from "../../runtime/fleet-local-reader.mjs";
+import { readLocalFleetSnapshot, readSavedInbox } from "../../runtime/fleet-local-reader.mjs";
 import { createFleetService } from "../../runtime/fleet-service.mjs";
 import { createGithubBuildsClient } from "../../runtime/github-builds.mjs";
 import { createProgressService } from "../../runtime/progress.mjs";
@@ -31,7 +31,7 @@ function makeTempDir(t, prefix = "session-board-browser-") {
   return dir;
 }
 
-function seedProjectDb(dbPath) {
+function seedProjectDb(dbPath, includeBuilds) {
   const db = new DatabaseSync(dbPath);
   try {
     db.exec("PRAGMA journal_mode = WAL;");
@@ -48,6 +48,8 @@ function seedProjectDb(dbPath) {
         kind TEXT DEFAULT 'feature',
         priority TEXT DEFAULT 'P1',
         target_repo TEXT DEFAULT '',
+        target_build TEXT,
+        blocker TEXT,
         predicted_surfaces TEXT DEFAULT '[]',
         ratchet INTEGER DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'queued',
@@ -65,6 +67,13 @@ function seedProjectDb(dbPath) {
       ["merge_policy", "ask"],
       ["local_push_policy", "ask"],
       ["release_freeze", "auto"],
+      ["active_release_scope", "Build 18 (example-org/core-app)"],
+      ["active_release_eta", JSON.stringify({
+        scope: "Build 18 (example-org/core-app)", audience: "Testing stores",
+        as_of: isoHoursAgo(0.25), expires_at: isoHoursAgo(-1),
+        earliest: isoHoursAgo(-2), latest: isoHoursAgo(-4),
+        uncertainty: "Medium", dependency: "Signing access and store review",
+      })],
       ["issue_tracking", "auto"],
       ["pr_copilot_review", "auto"],
       ["worker_mode", "autopilot"],
@@ -87,7 +96,7 @@ function seedProjectDb(dbPath) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const queueRows = [
-      ["Q-01", "Cut Build 14 release candidate", "Coordinate release checks", "release", "P0", "example-org/core-app", "[\"src/release.mjs\"]", 0, "in_progress", "[\"Q-02\"]", "worker-release", "a1b2c3d4", "example-org/core-app#101", isoHoursAgo(2)],
+      ["Q-01", "Package Build 18 candidate", "Coordinate release checks", "release", "P0", "example-org/core-app", "[\"src/release.mjs\"]", 0, "in_progress", "[\"Q-02\"]", "worker-release", "a1b2c3d4", "example-org/core-app#101", isoHoursAgo(2)],
       ["Q-02", "Stabilize auth token refresh", "Fix retry backoff", "bug", "P0", "example-org/core-app", "[\"src/auth.mjs\"]", 1, "done", "[]", "worker-auth", "e5f6a7b8", "example-org/core-app#98", isoHoursAgo(6)],
       ["Q-03", "Add browser layout ratchet", "Verify rendered UI layout", "ratchet", "P1", "example-org/web-ui", "[\"test/layout.mjs\"]", 1, "ready_to_merge", "[]", "worker-ui", "c9d0e1f2", "example-org/web-ui#42", isoHoursAgo(1)],
       ["Q-04", "Audit docs links for release", "Check README and guides", "docs", "P2", "example-org/web-ui", "[\"README.md\"]", 0, "queued", "[\"Q-03\"]", "", "", "", isoHoursAgo(3)],
@@ -95,6 +104,26 @@ function seedProjectDb(dbPath) {
     for (const row of queueRows) {
       insQ.run(...row);
     }
+    if (includeBuilds) db.exec(`
+      UPDATE project_queue SET target_build = '18' WHERE id IN ('Q-01', 'Q-02');
+      UPDATE project_queue SET status = 'ready_to_merge' WHERE id = 'Q-02';
+      UPDATE project_queue SET description = 'Previous branch: release/build-17' WHERE id = 'Q-04';
+      INSERT INTO project_queue (id, title, target_repo, target_build, status, blocker, updated_at) VALUES
+        ('Q-05', 'Verify the installer', 'example-org/core-app', '18', 'blocked', 'Waiting for signing access', datetime('now')),
+        ('Q-06', 'Update release notes', 'example-org/core-app', '19', 'planned', NULL, datetime('now')),
+        ('Q-07', 'Run upgrade tests', 'example-org/core-app', '20', 'blocked', 'Waiting for a test device', datetime('now')),
+        ('Q-08', 'Refresh setup guide', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-09', 'Improve startup time', 'example-org/core-app', '16', 'done', NULL, datetime('now')),
+        ('Q-10', 'Refresh translations', 'example-org/core-app', '17', 'deferred', 'Awaiting final copy', datetime('now')),
+        ('Q-11', 'Record demo', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-12', 'Package release', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-13', 'Verify install', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-14', 'Check links', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-15', 'Publish notes', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
+        ('Q-16', 'Check offline startup', 'example-org/core-app', '18', 'verifying', NULL, datetime('now')),
+        ('Q-17', 'Run accessibility checks', 'example-org/core-app', '18', 'queued', NULL, datetime('now')),
+        ('Q-18', 'Prepare update notes', 'example-org/core-app', '18', 'queued', NULL, datetime('now'));
+    `);
   } finally {
     db.close();
   }
@@ -131,7 +160,7 @@ async function launchBrowser() {
   }
 }
 
-async function startFixtureCanvas(t) {
+async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds = false } = {}) {
   const home = makeTempDir(t);
   const coordDir = join(home, "session-state", "coord-root");
   const workerRelDir = join(home, "session-state", "worker-release");
@@ -140,14 +169,31 @@ async function startFixtureCanvas(t) {
     mkdirSync(dir, { recursive: true });
   }
   writeFileSync(join(coordDir, "workspace.yaml"), "id: coord-root\nrepository: example-org/core-app\nname: Sample Platform Project\n");
-  writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 14 Release Prep\n");
+  writeFileSync(join(workerRelDir, "workspace.yaml"), "id: worker-release\nrepository: example-org/core-app\nname: Build 18 Release Prep\n");
   writeFileSync(join(workerUiDir, "workspace.yaml"), "id: worker-ui\nrepository: example-org/web-ui\nname: Browser Layout Ratchet\n");
-  seedProjectDb(join(coordDir, "session.db"));
+  seedProjectDb(join(coordDir, "session.db"), includeBuilds);
+  const savedDir = join(home, "session-state", "other-root", "extensions", "waiting-on-you");
+  mkdirSync(savedDir, { recursive: true });
+  writeFileSync(join(savedDir, "inbox.json"), JSON.stringify({ items: saved }));
+  if (reports.length) {
+    const boardDir = join(coordDir, "files", "session-progress");
+    mkdirSync(boardDir, { recursive: true });
+    writeFileSync(join(boardDir, "board.json"), JSON.stringify({ reports }));
+    writeFileSync(join(savedDir, "inbox.json"), "{");
+  }
 
+  const messages = [];
+  let answered = false;
   const fleetService = createFleetService({
     hostSessionId: "coord-root",
+    askHostAgent: async (prompt) => { messages.push(prompt); return "sample-message-id"; },
     pollIntervalMs: 60_000,
-    executeHostTool: async (name) => {
+    executeHostTool: async (name, args) => {
+      if (name === "answer_session_input" || name === "send_session_message") {
+        messages.push(args);
+        answered = true;
+        return { ok: true };
+      }
       if (name === "list_repositories") {
         return [
           { id: "repo-core", github_repo: "example-org/core-app", default_branch: "main", in_this_project: true },
@@ -157,21 +203,28 @@ async function startFixtureCanvas(t) {
       if (name === "list_sessions_and_chats") {
         return [
           { id: "coord-root", name: "Sample Platform Project", repo_full_name: "example-org/core-app" },
-          { id: "worker-release", name: "Build 14 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-14", coordinating_creator_session_id: "coord-root" },
+          { id: "worker-release", name: "Build 18 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-18", coordinating_creator_session_id: "coord-root" },
           { id: "worker-ui", name: "Browser Layout Ratchet", repo_full_name: "example-org/web-ui", branch: "feat/layout-ratchet", coordinating_creator_session_id: "coord-root" },
+          { id: "other-root", name: "Sample Docs" },
+          { id: "docs", name: "Docs worker", coordinating_creator_session_id: "other-root" },
         ];
       }
       if (name === "get_sessions_status") {
+        if (reports.length) return { resultType: "success", textResultForLlm: JSON.stringify({ sessions: [
+          { project_session_id: "coord-root", activity: { status: "busy" } },
+        ] }) };
         return [
-          {
+          { id: "docs", activity: "waiting", awaiting_input: { request_id: "req-1", question: "Which guide?" } },
+          answered ? { id: "worker-release", activity: "idle" } : {
             id: "worker-release",
             activity: "waiting",
             mode: "autopilot",
             coordinating_creator_session_id: "coord-root",
             awaiting_input: {
               request_id: "req-1",
-              prompt: "Approve Build 14 cutover window?",
-              questions: [{ id: "q1", prompt: "Approve Build 14 cutover window?", choices: ["Approve now", "Hold for QA"] }],
+              allow_freeform: true,
+              prompt: "Approve Build 18 cutover window?",
+              questions: [{ id: "q1", prompt: "Approve Build 18 cutover window?", choices: ["Approve now", "Hold for QA"] }],
             },
             pull_requests: [{ url: "https://github.com/example-org/core-app/pull/114", number: 114, state: "OPEN", ci_status: "passed" }],
           },
@@ -199,6 +252,7 @@ async function startFixtureCanvas(t) {
       return [];
     },
     workerClient: {
+      readSavedInbox: async (owners) => readSavedInbox(home, owners),
       scan: async (opts) => readLocalFleetSnapshot({ copilotHome: home, ...opts }),
       stop: async () => {},
       isRunning: () => false,
@@ -253,7 +307,7 @@ async function startFixtureCanvas(t) {
         return JSON.stringify([
           {
             tagName: "v2.8.1",
-            name: "v2.8.1",
+            name: "Build 16",
             isLatest: true,
             isDraft: false,
             isPrerelease: false,
@@ -300,8 +354,116 @@ async function startFixtureCanvas(t) {
     input: { scope: "overview" },
     ctx: { sessionId: "coord-root", agentId: null },
   });
-  return { panel, runtime };
+  return { panel, runtime, messages, complete(text) {
+    writeFileSync(join(workerRelDir, "events.jsonl"), JSON.stringify({
+      type: "assistant.message", timestamp: new Date().toISOString(), data: { content: text },
+    }) + "\n");
+  } };
 }
+
+test("compact owner decisions stay actionable despite an unrelated broken saved source", async (t) => {
+  const decisions = ["Guide", "Theme"].map((title) => ({
+    id: title, title, bullets: [`Pick a ${title.toLowerCase()}`], choices: [`Use ${title}`], detail: "Technical context ".repeat(20),
+  }));
+  const { panel, messages } = await startFixtureCanvas(t, [], [
+    { id: "r1", actorId: "primary", goalId: null, at: "2026-01-01T12:00:00Z", requiresOperator: true,
+      message: "Unrelated summary", decisions },
+    { id: "r2", actorId: "helper", goalId: null, at: "2026-01-01T12:00:00Z", requiresOperator: true,
+      message: "Approve the proposal? This is a plain report." },
+  ]);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 660 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  const card = page.locator(".decision-card").filter({ has: page.getByRole("heading", { name: "Guide", exact: true }) });
+  await card.getByText("Pick a guide").waitFor();
+  assert.equal(await page.locator(".decision-card").count(), 3);
+  assert.equal(await page.getByRole("button", { name: /Approve/ }).count(), 0);
+  assert.doesNotMatch(await card.innerText(), /Technical context|Unrelated summary|Unavailable/);
+  await card.getByRole("button", { name: "Check status" }).click();
+  await card.locator(".inbox-feedback").waitFor();
+  assert.equal(await card.locator(".inbox-feedback").innerText(), "Input requested");
+  assert.deepEqual((await auditLayout(page, "compact-decisions")).issues, []);
+  await card.getByRole("button", { name: "Use Guide" }).evaluate((button) => { button.click(); button.click(); });
+  await page.getByRole("button", { name: "With Copilot (1)" }).waitFor();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Pick a guide[\s\S]*Use Guide$/);
+  assert.doesNotMatch(messages[0], /Theme|Unrelated summary/);
+  assert.equal(await page.getByRole("button", { name: "Use Theme" }).count(), 1);
+});
+
+test("saved follow-up is visible without a live prompt and submits the preset to its owner", async (t) => {
+  const { panel, messages } = await startFixtureCanvas(t, [{
+    id: "guide", version: "v-next", title: "Guide format", detail: "Select a format.",
+    status: "Waiting", at: "2026-01-01T12:00:00Z", answer: "Old answer",
+    choices: ["Use compact format"], steps: ["Review the options"],
+    messages: [{ by: "Copilot", body: "New follow-up", at: "2026-01-01T12:05:00Z" }],
+  }]);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  await page.getByLabel("Filter by project").selectOption("other-root");
+  const card = page.locator(".inbox-card").filter({ hasText: "Guide format" });
+  await card.locator(".inbox-prompt span").filter({ hasText: "New follow-up" }).waitFor();
+  assert.doesNotMatch(await card.innerText(), /Old answer/);
+  assert.equal(await card.locator("ul li").first().innerText(), "Review the options");
+  assert.deepEqual((await auditLayout(page, "saved-inbox")).issues, []);
+  await card.getByRole("button", { name: "Use compact format" }).click();
+  await page.getByRole("button", { name: "With Copilot (1)" }).click();
+  await card.locator(".inbox-prompt span").filter({ hasText: "Use compact format" }).waitFor();
+  assert.equal(await card.locator(".inbox-prompt span").innerText(), "Use compact format");
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].session_id, "other-root");
+});
+
+test("Inbox filters by coordinator, keeps replies and verifies the latest result", async (t) => {
+  const { panel, messages, complete } = await startFixtureCanvas(t);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 480, height: 860 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(panel.url, { waitUntil: "domcontentloaded" });
+  const click = (name) => page.getByRole("button", { name }).click();
+  await click(/^Inbox/);
+  const filter = page.getByLabel("Filter by project");
+  await filter.selectOption("other-root");
+  assert.equal(await page.locator(".inbox-prompt").innerText(), "Which guide?");
+  await filter.selectOption("coord-root");
+  await page.getByLabel("Answer", { exact: true }).fill("Check the build.");
+  assert.equal(messages.length, 0);
+  await page.getByRole("button", { name: "Approve now" }).evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await click("With Copilot (1)");
+  assert.deepEqual(messages, [{ project_session_id: "worker-release", request_id: "req-1", answer: "Approve now" }]);
+  const reply = page.getByLabel("Reply to owner");
+  assert.equal(await reply.inputValue(), "Check the build.");
+  await reply.press("Control+Enter");
+  await page.locator(".inbox-prompt span").filter({ hasText: "Check the build." }).waitFor();
+  assert.equal(messages[1].session_id, "worker-release");
+  complete("Build checked.");
+  await click("Refresh all");
+  await click("To verify (1)");
+  await page.locator(".inbox-prompt span").filter({ hasText: "Build checked." }).waitFor();
+  await click("Verification failed");
+  await click("Waiting on you (2)");
+  await reply.fill("Check again.");
+  await click(/^Send$/);
+  await click("With Copilot (1)");
+  complete("Confirmed again.");
+  await click("Check status");
+  await click("To verify (1)");
+  await page.locator(".inbox-prompt span").filter({ hasText: "Confirmed again." }).waitFor();
+  await click("Verify & clear");
+  await page.getByText("No items in To verify.").waitFor();
+  assert.equal(await page.locator(".inbox-card").count(), 0);
+});
 
 async function auditLayout(page, label) {
   return page.evaluate((viewLabel) => {
@@ -369,6 +531,8 @@ async function auditLayout(page, label) {
     // 2. Grid and list sibling containers must not have overlapping cards or controls
     const siblingContainers = [
       [".ov-kpi-grid", ":scope > *", "ov-kpi-grid"],
+      [".ov-summary", ":scope > *", "release-summary"],
+      [".ov-summary-item", ":scope > *", "release-task"],
       [".ov-main-grid", ":scope > *", "ov-main-grid"],
       [".ov-release-tracks", ".ov-release-track", "ov-release-tracks"],
       [".ov-section-head", ":scope > *", "ov-section-head"],
@@ -490,7 +654,7 @@ async function auditLayout(page, label) {
 }
 
 test("Session Board Canvas renders all scopes cleanly across desktop and narrow viewports without overlap, clipping, overflow, or runtime errors", async (t) => {
-  const { panel } = await startFixtureCanvas(t);
+  const { panel } = await startFixtureCanvas(t, [], [], { includeBuilds: true });
   const browser = await launchBrowser();
   t.after(() => browser.close());
 
@@ -545,6 +709,46 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
       if (scope === "overview") {
+        const summary = page.getByRole("region", { name: "Release progress" });
+        const checkOrder = async (builds) => {
+          const labels = builds.map((n) => `Build ${n}`);
+          assert.deepEqual(await summary.locator(".ov-summary-row strong").evaluateAll((nodes) =>
+            nodes.map((node) => node.firstChild.textContent.trim())), labels);
+          assert.deepEqual(await page.locator(".ov-release-track-title h3").allTextContents(), labels);
+        };
+        await checkOrder([18, 19, 20, 17, 16]);
+        const current = await summary.locator(".ov-current").innerText();
+        assert.match(current, /Current · Build 18.*1 Ready to merge.*1 Verifying.*2 Queued.*Testing stores ETA.*0\/6 tasks complete · 6 remaining/s);
+        assert.match(current, /Signing access and store review.*Uncertainty: Medium.*As of.*Expires/s);
+        assert.doesNotMatch(current, /Delivered|Integrated|Shipped/);
+        assert.match(await summary.innerText(), /Build 19.*Planned.*History.*Build 17.*6\/6 done · 1 deferred.*Tasks done.*Build 16.*Shipped/s);
+        assert.doesNotMatch(await summary.innerText(), /Status unknown|6\/7|web-ui/);
+        const items = await summary.locator(".ov-summary-item").allTextContents();
+        assert.equal(items.length, 6);
+        assert.match(items[0].trim(), /^Verify the installer.*Waiting for signing access.*Q-05.*Blocked/s);
+        assert.match(items[1].trim(), /^Stabilize auth token refresh.*Local commit e5f6a7b8.*Ready to merge/s);
+        assert.match(items[2].trim(), /^Package Build 18 candidate.*Owner: Build 18 Release Prep.*Q-01.*Needs input/s);
+        assert.doesNotMatch(items.join(" "), /Q-06/);
+        assert.ok((await summary.locator(".ov-current").boundingBox()).y < (await summary.locator(".ov-summary-row").first().boundingBox()).y);
+        assert.match(await page.locator(".ov-release-track").first().innerText(), /Verify the installer.*Waiting for signing access/s);
+        await page.clock.setFixedTime(new Date(Date.now() + 90 * 60_000));
+        await summary.getByRole("button", { name: "Hide completed (2)" }).click();
+        assert.equal(await summary.locator(".ov-estimate").innerText(), "Tester ETA unavailable");
+        await page.clock.setFixedTime(new Date());
+        await checkOrder([18, 19, 20]);
+        await summary.getByRole("button", { name: "View deferred (1)" }).click();
+        await page.waitForSelector("#ov-queue-heading:focus");
+        assert.deepEqual(await page.locator(".ov-table .ov-item-title").allTextContents(), ["Refresh translations"]);
+        assert.match(await page.locator(".ov-table tbody").innerText(), /Awaiting final copy.*Deferred/s);
+        await checkOrder([18, 19, 20]);
+        await summary.getByRole("button", { name: "Show completed (2)" }).click();
+        await checkOrder([18, 19, 20, 17, 16]);
+        const filters = page.getByRole("group", { name: "Filter queue items" });
+        for (const [label, title] of [["Planned", "Update release notes"], ["Deferred", "Refresh translations"]]) {
+          await filters.getByRole("button", { name: `${label} (1)` }).click();
+          assert.deepEqual(await page.locator(".ov-table .ov-item-title").allTextContents(), [title]);
+        }
+        await filters.getByRole("button", { name: /^All/ }).click();
         const overviewStats = await page.evaluate(() => ({
           kpis: document.querySelectorAll(".ov-kpi-grid > *").length,
           releases: document.querySelectorAll(".ov-release-track").length,

@@ -1,6 +1,6 @@
 # release-doctor
 
-Verify post-merge release readiness, unreleased commits, semver recommendations, cross-manifest version parity, concrete non-secret release command templates, and post-signing artifact verification before cutting a release.
+Check release readiness and follow the repository's documented release commands and policy.
 
 ## Install
 

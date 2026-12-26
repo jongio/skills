@@ -220,7 +220,7 @@ function buildVelocity({ queueItems = [], githubBuildsByRepo = new Map(), scoped
 
   let hasData = false;
   for (const item of queueItems) {
-    if (item.status !== "done") continue;
+    if (item.status !== "done" && item.status !== "delivered") continue;
     const key = parseDayKey(item.updatedAt);
     const bucket = key ? byDate.get(key) : null;
     if (bucket) {
@@ -367,7 +367,7 @@ export function buildProjectOverview({
         return {
           id: depId,
           status,
-          resolved: status === "done" || status === "cancelled",
+          resolved: ["done", "delivered", "cancelled"].includes(status),
         };
       });
       return {
@@ -377,6 +377,7 @@ export function buildProjectOverview({
               id: owner.id,
               title: owner.title,
               activity: owner.activity,
+              awaitingOperator: owner.awaitingOperator,
               surface: owner.surface,
               deepLink: owner.deepLink,
             }
@@ -394,6 +395,8 @@ export function buildProjectOverview({
 
   // Workstream signal counts
   const counts = {
+    planned: 0,
+    deferred: 0,
     queued: 0,
     inProgress: 0,
     readyToMerge: 0,
@@ -404,23 +407,26 @@ export function buildProjectOverview({
   };
   let activeP0Count = 0;
   for (const item of queueItems) {
-    if (item.status === "queued") counts.queued += 1;
-    else if (item.status === "in_progress") counts.inProgress += 1;
+    if (item.status === "planned") counts.planned += 1;
+    else if (item.status === "deferred") counts.deferred += 1;
+    else if (item.status === "queued") counts.queued += 1;
+    else if (["in_progress", "verifying", "integrated"].includes(item.status)) counts.inProgress += 1;
     else if (item.status === "ready_to_merge") counts.readyToMerge += 1;
     else if (item.status === "blocked") counts.blocked += 1;
-    else if (item.status === "done") counts.done += 1;
+    else if (item.status === "done" || item.status === "delivered") counts.done += 1;
     else if (item.status === "cancelled") counts.cancelled += 1;
     else counts.unknown += 1;
 
     if (
       item.priority === "P0" &&
-      !["done", "cancelled"].includes(item.status) &&
-      (item.kind === "release" || Boolean(extractReleaseIdentity(item.title, { allowBareSemver: false })))
+      !["done", "delivered", "cancelled", "deferred", "planned"].includes(item.status) &&
+      (item.targetBuild !== undefined ? Boolean(item.targetBuild) :
+        item.kind === "release" || Boolean(extractReleaseIdentity(item.title, { allowBareSemver: false })))
     ) {
       activeP0Count += 1;
     }
   }
-  const activeTotal = queueItems.length - counts.cancelled;
+  const activeTotal = queueItems.length - counts.cancelled - counts.deferred;
   const ownerQueueVerified = Boolean(
     ownership?.dbStatus === "ok" && projectQueue?.hasTable && !projectQueue?.truncated,
   );
@@ -748,7 +754,10 @@ export function buildProjectOverview({
     ...s,
     prs: (s.prs || []).map((pr) => (pr?.url && reconciledPrByUrl.has(pr.url) ? reconciledPrByUrl.get(pr.url) : pr)),
   }));
-  const releaseTracks = buildReleaseTracks({ queueItems, sessions: sessionsWithReconciledPrs, repos, ownerQueueVerified });
+  const releaseTracks = buildReleaseTracks({
+    queueItems, sessions: sessionsWithReconciledPrs, repos, ownerQueueVerified, activeReleaseScope: settings?.activeReleaseScope,
+    releaseEta: projectConfig?.releaseEta, nowMs,
+  });
 
   // 7. Velocity (30d daily buckets from real done timestamps & scoped fetched runs)
   const scopedRepoSlugs = new Set(repos.map((r) => r.repo).filter(Boolean));
@@ -777,6 +786,8 @@ export function buildProjectOverview({
         inProgress: counts.inProgress,
         blocked: counts.blocked,
         queued: counts.queued,
+        planned: counts.planned,
+        deferred: counts.deferred,
         cancelled: counts.cancelled,
         unknown: counts.unknown,
         percent: workstreamPercent,

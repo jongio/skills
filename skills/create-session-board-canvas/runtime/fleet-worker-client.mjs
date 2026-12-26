@@ -43,13 +43,8 @@ export function createFleetWorkerClient({
     return instance;
   }
 
-  function scan(options = {}) {
-    if (inFlight && !options?.force) return inFlight;
-    const prioritySessionIds = Array.isArray(options?.prioritySessionIds) ? options.prioritySessionIds : [];
-    const ownerSessionId = typeof options?.ownerSessionId === "string" && options.ownerSessionId
-      ? options.ownerSessionId
-      : null;
-    const request = new Promise((resolve, reject) => {
+  function request(input) {
+    return new Promise((resolve, reject) => {
       const id = nextId++;
       const instance = ensureWorker();
       pending.set(id, { resolve, reject, instance });
@@ -58,14 +53,21 @@ export function createFleetWorkerClient({
         copilotHome,
         maxSessions,
         sqliteTimeoutMs,
-        prioritySessionIds,
-        ownerSessionId,
+        ...input,
       });
-    }).finally(() => {
-      if (inFlight === request) inFlight = null;
     });
-    inFlight = request;
-    return request;
+  }
+
+  function scan(options = {}) {
+    if (inFlight && !options?.force) return inFlight;
+    const scanRequest = request({
+      prioritySessionIds: Array.isArray(options?.prioritySessionIds) ? options.prioritySessionIds : [],
+      ownerSessionId: typeof options?.ownerSessionId === "string" ? options.ownerSessionId : null,
+    }).finally(() => {
+      if (inFlight === scanRequest) inFlight = null;
+    });
+    inFlight = scanRequest;
+    return scanRequest;
   }
 
   async function stop() {
@@ -78,6 +80,7 @@ export function createFleetWorkerClient({
 
   return {
     scan,
+    readSavedInbox: (managedOwners) => request({ managedOwners }),
     stop,
     isRunning: () => worker !== null,
   };

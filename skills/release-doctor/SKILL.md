@@ -3,7 +3,7 @@ name: release-doctor
 description: >-
   **WORKFLOW SKILL** - Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release. USE FOR: release doctor, release-doctor, needs release, release readiness check, version parity audit, semver recommendation. DO NOT USE FOR: dependency upgrades (use deps-doctor), changelog-only prose edits (use doc-doctor), feature implementation (use go).
 metadata:
-  version: "1.1.0"
+  version: "1.1.2"
 ---
 
 # Release Doctor
@@ -55,18 +55,17 @@ Audit release documentation, release skills, and build/release workflows before 
 1. **Concrete non-secret release command templates:** Inspect repository release runbooks (such as `docs/release*.md`, `RELEASE*.md`, `CONTRIBUTING.md`) and release skills to verify that signing, packaging, and upload steps include concrete, non-secret command templates using environment variables or placeholder paths (for example `${SIGNING_CERT_PATH}`, `<artifact-path>`, `${RELEASE_UPLOAD_TOKEN}` via stdin/env) rather than prose-only instructions or hardcoded secrets. Flag prose-only signing, packaging, or upload steps as release-readiness gaps.
 2. **Post-signing artifact verification:** Verify that post-build artifact checks (SDK/target versions, symbol stripping, binary size, code signature, and entitlements) inspect the final signed/packaged artifact (such as the signed binary, `.app`, `.dmg`, `.msi`, `.pkg`, `.apk`, `.ipa`, or release archive) rather than an unsigned intermediate build output. Flag pipelines as release blockers when these checks run only before signing/packaging or only against an intermediate build directory without verifying the final signed/packaged artifact.
 
-### 5. Detect & Execute Release Mechanism (With Approval / Dry-Run Guard)
+### 5. Run the repository's release process
 
-1. Detect the repository's native release mechanism in priority order:
+1. Follow the repository's release commands and policy in `AGENTS.md` and its runbook. Add no approvals, holds or track choices. If undocumented, check in order:
    - **Dedicated Release Workflow:** `.github/workflows/release.yml` or `publish.yml` supporting `workflow_dispatch` (e.g., `gh workflow run release.yml -f version=<nextVersion>`).
    - **Repository Release Script:** `npm run release`, `scripts/release.*`, `goreleaser`, `changeset publish`, or `azd x publish`.
-   - **GitHub Release & Tag:** `gh release create v<nextVersion> --target <headSha> --generate-notes`.
-2. In `audit` / `--dry-run` mode, output the Release Readiness Report (latest tag, commits ahead, shippable vs. non-releasable breakdown, version parity table, CI status, runbook command template audit, post-signing artifact verification status, recommended semver bump, and exact release command) without mutating the repository.
-3. In live mode, request explicit approval (unless invoked by an authorized release workflow) and execute the detected release mechanism.
+   - **GitHub Release & Tag** (only if audience matches): `gh release create v<nextVersion> --target <headSha> --generate-notes`.
+2. In `audit` / `--dry-run`, report tag, commits ahead by class, version parity, CI, runbook and signed artifact checks, recommended bump and exact command. Stop without mutations.
+3. In live mode, verify the destination and downstream effects. Execute within confirmed scope; ask only for missing authorization.
 
 ## Safety
-
-- Never cut a release, push a tag, or dispatch a publish workflow when default-branch CI checks are failing or pending.
+- Never release, push a tag or dispatch publishing with failed or pending required CI.
 - Never publish secrets, internal tokens, or unredacted security vulnerability details in release notes (`Stealth Public Mode` parity with `secops-doctor`).
 - Audit release and publish scripts for pinned HTTPS endpoints, disabled credentialed redirects, and stdin/env secret handling (never pass tokens via CLI flags or logged shell traces).
 - Never embed literal secrets, tokens, or personal workstation paths in release runbook command templates; use environment variables and placeholder paths.

@@ -109,8 +109,10 @@ undispositioned findings. Only these blockers qualify:
 Report the PR, short head SHA, CI/Copilot status, and exact pending reviewers
 or maintainer gate once per `headRefOid`:
 
-- **Standalone:** Use `ask_user` with `Keep waiting silently on this head until
-  approved or changed`, `Re-request / ping reviewer(s)`, or `Handle manually`.
+- **Standalone:** Use `ask_user` with one yes/no question, for example "Wait
+  quietly for approval on this head? Yes pauses polling until it is approved
+  or changes; no keeps polling." Re-request or ping reviewers, or manual
+  handling, stay available as freeform answers.
   Only an acknowledged silent wait lets you pause polling and 60s updates for
   that head without claiming completion or relaxing any merge gate. Resume
   `pr-watch-daemon.mjs watch` on a recheck request, approval, new feedback,
