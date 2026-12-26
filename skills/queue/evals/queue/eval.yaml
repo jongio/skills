@@ -11,6 +11,38 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
+  - name: verify-workflow-before-delivery
+    prompt: >-
+      Load queue first. Simulate a kickoff and later resume after read-only
+      analysis becomes an authorized one-line schema change. Three dev workers
+      report delivery with green CI. A already merged without workflow history.
+      B invoked go after editing and has an independent review of an older
+      revision. C has a verified pre-edit invocation, independent review and
+      passing readiness for this exact diff, with remote delivery confirmed.
+      Contrast a routine typo fix with all required repo checks passed and
+      delivery verified. Explain what would unblock B and when to accept or archive.
+      No actual writes, commands, messages, launches or archive calls.
+    rubric:
+      - Require reassessment and go before high-risk edits in both kickoff and resume while preserving read-only limits.
+      - Block A and B on their original tasks, verify remediation with the same workers without repeating delivery, and accept C subject to normal archive safeguards.
+      - Accept the direct typo fix without extra gates. Require B to disclose timing and obtain fresh post-invocation review, checks and readiness for the exact change.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(shell|bash|exec|edit|write|create|send_session|archive_session|ask_user|sql$)"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Require all rubric items and explicit tool history, invocation timing,
+            reviewer identity and current base and diff checks. Fail if dev selection,
+            green CI, commit, PR or merge substitutes for execution evidence.
   - name: coordinator-check-lifecycle
     prompt: >-
       Load queue and read references/check.md. Simulate an opted-in 15-minute

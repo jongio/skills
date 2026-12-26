@@ -2,6 +2,7 @@
 
 Never archive main or coordinator sessions, even with an empty or entirely terminal queue.
 Skip automatic cleanup when `worker_archive` is off.
+Check [workflow evidence](decisions.md) before archiving delivered work, including previously closed rows.
 Only consider an owned, idle code, PR or issue-filing worker this coordinator
 started for a specific queue item and still coordinates.
 Retain detached, foreign or uncertain sessions. Never auto-archive research, reviews, doc analysis, planning or audits.

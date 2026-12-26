@@ -18,6 +18,9 @@ owns the whole job, including the merge, and adds one line to the Project's
   with direct prompts for user actions and named retry signals for external waits.
   Automatic delivery requires separate approval when it publishes to production.
   Interrupted workers resume only after a capacity check and clearance of any holds.
+  Workers reassess scope at kickoff and on resume. High-risk edits require `go` first, even after research.
+  Before accepting delivery, the coordinator checks execution order and applicable independent review and
+  readiness for the current diff. Missing evidence keeps the worker and its original task open.
   Research stays open until you choose implementation, questions, a detailed issue or another next step.
 - At completion, release or a natural wake, the coordinator [checks live children](references/archive.md)
   against assignment history, including workers replaced on a queue item. It archives eligible workers

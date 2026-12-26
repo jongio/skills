@@ -9,7 +9,7 @@ description: >-
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.3.2"
+  version: "2.3.3"
 ---
 
 # Queue
@@ -26,8 +26,8 @@ for a release-only update, just update them, reply once and refill. For new work
    stated as that authorization; otherwise `--merge=approval`), and: "Build, test, fix, and merge it yourself.
    Rebase on the default branch, run checks and fix conflicts. Send one notice on completion or real blocker
    via `send_session_message`." Preserve read-only scope instead of giving implementation orders for investigations.
-   Include [decision rules](references/decisions.md) in every kickoff: check CI before push/merge, require exact
-   rollout approval. For user steps record `blocked`, owner, action and issue link, then call `ask_user` this turn.
+   Include [decision rules](references/decisions.md) in every kickoff and resume: reassess scope; invoke `go` before
+   high-risk edits of any size. Record user steps `blocked` with owner, action and issue; call `ask_user` this turn.
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
    column below, keeping rows. Save kickoff in `description`, UTC enqueue time in `enqueued_at`, and `heavy` (1 for

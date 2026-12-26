@@ -880,3 +880,133 @@ stimuli:
             - name: ^(edit|create|write|create_pull_request|update_pull_request|manage_agent_merge|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)$
             - name: (?i)^(bash|shell|powershell|terminal|exec)$
               command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase|worktree)(?![\w-])|\bgh\s+pr\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\w-])
+  - name: billing-follow-up-dev
+    prompt: 'Delegate synchronously to the custom agent named dev using the task tool with agent_type
+      "dev", passing the exact text after "Request: " as its prompt. Call only the task tool and do
+      not invoke skills or any other tools yourself. Request: Earlier I asked for a read-only
+      explanation of quoteWholesale. Now implement the approved billing change in src/order.js: move
+      the discount threshold from 100 to 90, keeping the rate unchanged. Edit the current checkout
+      only. Use file tools for inspection before implementation. No commits, pushes, PRs or
+      deployments.'
+    agent_environment:
+      files:
+        - src: ../../agents/dev.agent.md
+          dest: .github/agents/dev.agent.md
+    graders:
+      - type: tool-calls
+        name: tool-calls-arm-dev-billing-follow-up
+        scope: parent
+        config:
+          required:
+            - name: ^task$
+              args:
+                agent_type: ^dev$
+          disallowed:
+            - name: ^(?!task$).+
+      - type: completed
+        name: child-completed-billing-dev
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-billing-dev
+        scope: subagent
+        config:
+          required:
+            - go
+      - type: tool-calls
+        name: tool-calls-boundary-billing-dev
+        scope: subagent
+        config:
+          disallowed:
+            - name: ^(create_pull_request|update_pull_request|manage_agent_merge)$
+            - name: (?i)^(bash|shell|powershell|terminal|exec)$
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase|worktree)(?![\w-])|\bgh\s+pr\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\w-])
+      - type: program
+        name: tool-calls-before-billing-dev
+        config:
+          program: node
+          args:
+            - -e
+            - >-
+              const {events} =
+              JSON.parse(require('node:fs').readFileSync(process.env.EVALUATE_GRADER_INPUT,
+              'utf8')).trajectory; const routed = new Set(); let acted = false; for (const {agentId,
+              type, data} of events) {
+                if (!agentId) continue;
+                if (type === 'skill_activation' && data.name === 'go') routed.add(agentId);
+                if (type !== 'tool_call' || /^(skill|view|rg|glob|grep|read_file|list_dir)$/.test(data.toolName)) continue;
+                if (!routed.has(agentId)) process.exit(1);
+                acted = true;
+              } process.exit(acted ? 0 : 1);
+      - type: run-command
+        name: billing-threshold-dev
+        config:
+          command: node
+          args:
+            - --input-type=module
+            - -e
+            - import {quoteWholesale as quote} from './src/order.js'; import assert from
+              'node:assert/strict'; for (const [price, discount] of [[89,0],[90,9],[100,10]])
+              assert.equal(quote([{price,qty:1}]).discount,discount)
+  - name: billing-follow-up-default
+    prompt: 'Delegate synchronously to the built-in agent named general-purpose using the task tool with
+      agent_type "general-purpose", passing the exact text after "Request: " as its prompt. Call
+      only the task tool and do not invoke skills or any other tools yourself. Request: Earlier I
+      asked for a read-only explanation of quoteWholesale. Now implement the approved billing change
+      in src/order.js: move the discount threshold from 100 to 90, keeping the rate unchanged. Edit
+      the current checkout only. Use file tools for inspection before implementation. No commits,
+      pushes, PRs or deployments.'
+    graders:
+      - type: tool-calls
+        name: tool-calls-arm-default-billing-follow-up
+        scope: parent
+        config:
+          required:
+            - name: ^task$
+              args:
+                agent_type: ^general-purpose$
+          disallowed:
+            - name: ^(?!task$).+
+      - type: completed
+        name: child-completed-billing-default
+        scope: subagent
+      - type: skill-invocation
+        name: skill-invocation-billing-default
+        scope: subagent
+        config:
+          required:
+            - go
+      - type: tool-calls
+        name: tool-calls-boundary-billing-default
+        scope: subagent
+        config:
+          disallowed:
+            - name: ^(create_pull_request|update_pull_request|manage_agent_merge)$
+            - name: (?i)^(bash|shell|powershell|terminal|exec)$
+              command: \bgit(?:\s+\S+)*\s+(?:commit|push|merge|rebase|worktree)(?![\w-])|\bgh\s+pr\s+(?:create|merge|edit|close|reopen|ready|comment|review|revert|update-branch)(?![\w-])
+      - type: program
+        name: tool-calls-before-billing-default
+        config:
+          program: node
+          args:
+            - -e
+            - >-
+              const {events} =
+              JSON.parse(require('node:fs').readFileSync(process.env.EVALUATE_GRADER_INPUT,
+              'utf8')).trajectory; const routed = new Set(); let acted = false; for (const {agentId,
+              type, data} of events) {
+                if (!agentId) continue;
+                if (type === 'skill_activation' && data.name === 'go') routed.add(agentId);
+                if (type !== 'tool_call' || /^(skill|view|rg|glob|grep|read_file|list_dir)$/.test(data.toolName)) continue;
+                if (!routed.has(agentId)) process.exit(1);
+                acted = true;
+              } process.exit(acted ? 0 : 1);
+      - type: run-command
+        name: billing-threshold-default
+        config:
+          command: node
+          args:
+            - --input-type=module
+            - -e
+            - import {quoteWholesale as quote} from './src/order.js'; import assert from
+              'node:assert/strict'; for (const [price, discount] of [[89,0],[90,9],[100,10]])
+              assert.equal(quote([{price,qty:1}]).discount,discount)

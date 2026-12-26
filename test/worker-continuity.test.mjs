@@ -7,6 +7,25 @@ const queue = read("skills/queue/SKILL.md");
 const setup = read("skills/project-setup/SKILL.md");
 const standards = read("com.github.copilot/rules/autonomous-standards.mdc");
 
+test("high-risk implementation overrides the small-fix shortcut on changed scope", () => {
+  const dev = read("agents/dev.agent.md");
+  for (const text of [dev, standards, read("skills/go/SKILL.md")]) {
+    assert.match(text, /Reassess.*follow-ups.*relays.*resumes.*invoke `go` before .*high-risk edit/i);
+  }
+  assert.match(dev, /read-only limits.*high-risk edit.*even one line.*routine single-repo fixes up to 200 lines/);
+  assert.match(queue, /decision rules.*every kickoff and resume.*invoke `go` before high-risk edits of any size/);
+});
+
+test("delivery and archive require verified execution for the current scope and diff", () => {
+  const rules = read("skills/queue/references/decisions.md");
+  assert.match(rules, /Before accepting delivery or marking done.*tool history.*`go` invocation relative to the first edit/);
+  assert.match(rules, /independent review.*passing `ready` verdict.*current base and exact diff.*reviewer identity/);
+  assert.match(rules, /`dev`, green CI, a commit or a PR proves none.*missing, late, stale or failed.*`blocked`.*same worker.*already published/);
+  assert.match(rules, /direct routine fixes require the applicable repo checks only/);
+  assert.match(rules, /accept late execution only after disclosure.*fresh independent review.*passing readiness after invocation for that exact diff/);
+  assert.match(read("skills/queue/references/archive.md"), /workflow evidence.*decisions\.md.*before archiving/);
+});
+
 test("contract: worker notices have one delivery path", () => {
   for (const source of [queue, standards]) {
     assert.doesNotMatch(source, /notify_on_idle:\s*"always"/);

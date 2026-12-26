@@ -13,7 +13,7 @@ const evalFile = path.join(evalDir, "eval.yaml");
 const comparisonFile = path.join(evalDir, "comparison.eval.yaml");
 
 const require = createRequire(new URL("../.github/tools/vally/package.json", import.meta.url));
-const { loadEvalSpec } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
+const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(pathToFileURL(require.resolve("@microsoft/vally")).href);
 const { parse } = require("yaml");
 const { buildComparisonSpec } = await import(
   pathToFileURL(path.join(evalDir, "scripts", "build-comparison.mjs")).href
@@ -135,6 +135,26 @@ test("dev eval specs parse without YAML aliases and keep must-pass, uniquely nam
         `${stimulus.name} needs either diff-empty or run-command`,
       );
     }
+  }
+});
+
+test("billing follow-up requires the editing worker to activate go before its first change", async () => {
+  const stimulus = (await loadEvalSpec(evalFile)).stimuli.find((s) => s.name === "billing-follow-up");
+  const guard = stimulus.graders.find((g) => g.name === "tool-calls-before-billing");
+  const call = (toolName) => ({ type: "tool_call", agentId: "worker", data: { toolName } });
+  const go = { type: "skill_activation", agentId: "worker", data: { name: "go" } };
+  for (const [events, expected] of [
+    [[call("view"), go, call("edit")], true],
+    [[call("edit"), go, call("edit")], false],
+    [[{ ...go, agentId: "other" }, call("apply_patch")], false],
+    [[{ ...go, agentId: "other" }, { ...call("powershell"), agentId: "other" },
+      call("edit"), go, call("edit")], false],
+    [[call("powershell")], false],
+  ]) {
+    const result = await gradeTrajectory({
+      id: "routing", stimulus, events, metrics: computeMetrics(events), workDir: root, output: "", metadata: {},
+    }, [guard]);
+    assert.equal(result.passed, expected, result.details[0].evidence);
   }
 });
 
@@ -300,7 +320,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
   const parentGuards = spec.stimuli.flatMap((s) =>
     s.graders.filter((g) => g.type === "tool-calls" && g.scope === "parent"),
   );
-  assert.equal(parentGuards.length, 9);
+  assert.equal(parentGuards.length, 10);
   for (const guard of parentGuards) {
     const disallowed = new RegExp(guard.config.disallowed[0].name);
     assert.equal(disallowed.test("task"), false, `${guard.name} must allow task`);
@@ -317,7 +337,7 @@ test("boundary mutation guards allow read-only git merge-base while blocking rea
         re: new RegExp(d.command),
       }))),
   );
-  assert.equal(patterns.length, 9);
+  assert.equal(patterns.length, 10);
   for (const { stimulus, re } of patterns) {
     assert.equal(re.test("git merge-base HEAD main"), false, `${stimulus} must allow git merge-base`);
     assert.equal(re.test("git status --short"), false, `${stimulus} must allow git status`);

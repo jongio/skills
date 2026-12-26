@@ -9,6 +9,21 @@ Recount both limits before launch, retry or resume, including Triage.
 Accept clear in-scope coordinator instructions without demanding a duplicate relay. Keep host provenance: use the host
 relay for user quotes. Coordination grants no new permission, exact approval or authority over detached sessions.
 
+**Every kickoff, follow-up, relay and resume:** reassess scope and risk before mutation. Preserve read-only
+limits. For authorized high-risk implementation (including auth, billing, schema or release), invoke `go`
+before the first edit regardless of size, even after research. Routine small fixes keep the direct route.
+Carry CI trigger checks and exact rollout approval into every handoff.
+
+**Before accepting delivery or marking done**, verify the worker's tool history for this scope. For direct
+routine fixes require the applicable repo checks only. When `go` applies, verify `go` invocation relative to
+the first edit, independent review, checks and passing `ready` verdict against the current base and exact diff.
+Check reviewer identity, results and revision, including edits after review.
+Selecting `dev`, green CI, a commit or a PR proves none of these. For missing, late, stale or failed evidence,
+keep the original row `blocked` and retain the worker. Record the gap and have the same worker invoke `go`
+if missed, run missing steps and revalidate the current change before further delivery, even if already published;
+accept late execution only after disclosure and fresh independent review, checks and passing readiness after
+invocation for that exact diff. Preserve holds and never repeat a completed external action.
+
 Before assigning manual steps, include this in worker kickoffs: own provider setup through verification. Honor
 required native tools and user choices; prefer authenticated MCP/API/CLI. Set up relevant missing tools only when
 supported, authorized and allowed by machine policy. Inspect existing resources, provision authorized buckets, create

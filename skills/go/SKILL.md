@@ -3,12 +3,14 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.6.1"
+  version: "1.6.2"
 ---
 
 # Go
 
-Preserve the user's goal, scope and existing changes.
+Reassess direct follow-ups, coordinator relays and resumes. Preserve read-only scope.
+Invoke `go` before the first authorized high-risk edit regardless of size. If missed, stop,
+record late invocation and revalidate existing work. Never backdate evidence.
 
 ## Bias to action
 
@@ -98,6 +100,7 @@ recommends and continue; ask only for the decisions listed in Bias to action.
    files, new public exports, or over 200 net production lines, ask for a whole-diff design pass. Fix confirmed
    findings, recheck them, and continue.
 5. **Check readiness.** Run `ready`. After edits or rebase rerun affected checks; reuse only unaffected evidence.
+   Report invocation timing, independent reviewer and readiness verdict for the exact base and diff.
    Any failed required test, lint, or build check blocks handoff until fixed. If this change
    edits `ready` itself, use focused contract tests instead.
 6. **Hand off to `pr`.** Invoke `pr` with the goal, scope, base/head identity, evidence, publication limits, merge
