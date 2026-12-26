@@ -804,10 +804,10 @@ test("release records include taskless plans and shipped history without adoptin
     CREATE TABLE project_releases(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, status TEXT, summary TEXT);
     INSERT INTO project_releases VALUES
       ('next','Build 10','example-org/app','planned','Offline support'),
-      ('now','Build 9','example-org/app','testing','Checking upgrades'),
+      ('build-9','Upgrade from Build 7','example-org/app','testing','Checking upgrades'),
       ('past','Build 8','example-org/app','released','Account fixes');
     CREATE TABLE project_queue(id TEXT PRIMARY KEY, title TEXT, target_repo TEXT, release_id TEXT, status TEXT);
-    INSERT INTO project_queue VALUES ('a','Compare Build 4','example-org/app','now','done'),
+    INSERT INTO project_queue VALUES ('a','Compare Build 4','example-org/app','build-9','done'),
       ('b','Compare Build 2','example-org/app','','in_progress');
   `);
   const { releaseTracks } = buildProjectOverview({ projectQueue: readProjectQueueDetailsFromDb(db), ownership: { dbStatus: "ok" } });

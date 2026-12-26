@@ -1724,6 +1724,7 @@ export function createFleetService({
       if (typeof feedback === "string" && feedback.trim()) payload.feedback = feedback.trim();
       if (approved && typeof selectedAction === "string" && selectedAction) payload.selected_action = selectedAction;
       const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "pending_plan" && i.requestId === reqId);
+      if (!item?.canRespondInline || item.tracked) throw new Error("Plan changed or already answered. Check status.");
       const text = [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" ");
       await threads.deliver(item, text, async () => accepted(await executeHostTool("respond_to_session_plan_v2", payload), true));
       await refreshFleet();
@@ -1790,9 +1791,12 @@ export function createFleetService({
     const session = state.sessions.find((s) => s.id === targetSessionId);
     if (!session) throw new Error("Unknown session");
     const item = state.sharedInbox?.find((i) => i.sessionId === targetSessionId && i.canWakeInline);
-    const sentAt = now();
-    const result = await activeWatchdog.triggerManual(session);
-    if (item && result?.ok !== false) await threads.reply(item, "Recovery requested.", sentAt);
+    if (!item) throw new Error("Recovery request changed. Check status.");
+    let result;
+    await threads.deliver(item, "Recovery requested.", async () => {
+      result = await activeWatchdog.triggerManual(session);
+      accepted(result, true);
+    });
     await refreshFleet();
     return result;
   }

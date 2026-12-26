@@ -91,7 +91,8 @@ export function buildReleaseTracks({
   const trackByQueueItemId = new Map();
   const releaseTracks = new Map();
   for (const record of releases) {
-    const ident = extractReleaseIdentity(record.title) || extractReleaseIdentity(record.id) || targetIdentity(record.title);
+    const ident = (/^build[-_# ]*\d+(?:\.\d+)*$/i.test(record.id) && extractReleaseIdentity(record.id)) ||
+      targetIdentity(record.title);
     if (!ident) continue;
     const key = `${record.targetRepo || "workspace"}::${ident.key}`;
     const track = ensureTrack(`release:${record.id}`, ident.label, ident.sortNum, { coordinated: true });

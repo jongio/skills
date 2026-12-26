@@ -1232,6 +1232,7 @@ test("watchdog classifies lifecycle edge cases and releases in-flight reservatio
 test("fleet service enforces input, plan, messaging, selection, recovery, and cached PR rollup contracts", async (t) => {
   const calls = [];
   let failPlanWith = null;
+  let planId = "p1";
 
   const fleet = createFleetService({
     hostSessionId: "host-1",
@@ -1258,7 +1259,7 @@ test("fleet service enforces input, plan, messaging, selection, recovery, and ca
             awaiting_user_input: true,
             awaiting_input: { request_id: "req-elicit", prompt: "Sign in", is_elicitation: true },
           },
-          { id: "desk-3", activity: { status: "idle" } },
+          { id: "desk-3", activity: { status: "idle" }, pending_plan: { request_id: planId, summary: "Review change" } },
         ];
       }
       if (name === "get_session") return { id: args.project_session_id, branch: "feat-x" };
@@ -1342,10 +1343,16 @@ test("fleet service enforces input, plan, messaging, selection, recovery, and ca
 
   // respondPlan negative boundaries + rejection payload without selected_action + unexpected error rethrow.
   await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: "yes" }), /boolean approved/);
+  await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "expired", approved: true }), /Plan changed/);
+  assert.equal(calls.some((call) => call.name === "respond_to_session_plan_v2"), false);
   await fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p1", approved: false, feedback: "Add tests", selectedAction: "autopilot" });
   const planRejectCall = calls.find((c) => c.name === "respond_to_session_plan_v2");
   assert.deepEqual(planRejectCall?.args, { project_session_id: "desk-3", request_id: "p1", approved: false, feedback: "Add tests" });
+  planId = "unconfirmed";
+  await fleet.refreshFleet();
   await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "unconfirmed", approved: true }), /unconfirmed/);
+  planId = "p2";
+  await fleet.refreshFleet();
   failPlanWith = "HTTP 500 internal server error";
   await assert.rejects(fleet.respondPlan({ targetSessionId: "desk-3", requestId: "p2", approved: true }), /HTTP 500/);
 
