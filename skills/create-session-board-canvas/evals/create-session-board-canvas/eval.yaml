@@ -147,7 +147,8 @@ stimuli:
       owner with an app link but no activity and another has no owner. Explain
       how to open each owner and what happens if a queue read times out.
       The coordinator records Build 9 as testing with all tasks done, Build 10
-      as planned without tasks and Build 8 as released. Explain the build order.
+      as planned without tasks and Build 8 as released. Explain the build order
+      and how Build 10 appears after a blocked task and a queued task are added.
       Explanation only: no commands, canvas/tool
       calls beyond skill loading, or writes.
     rubric:
@@ -156,6 +157,7 @@ stimuli:
       - Preserves current-session caller attribution on session_progress and never grants cross-session actions to subagents.
       - Opens the verified owner even without activity, never guesses an unassigned session, and retains a stale snapshot on timeout.
       - Shows Build 9 testing, Build 10 upcoming and Build 8 shipped in history. Completed tasks alone never prove shipment.
+      - Keeps Build 10 planned and shows the blocker on the individual task in details.
     graders: *checks
 
   - name: operator-inbox-and-watchdog-boundaries

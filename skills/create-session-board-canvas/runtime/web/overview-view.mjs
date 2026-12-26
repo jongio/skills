@@ -374,7 +374,7 @@ function ReleaseSummary({ releaseTracks, hidden, toggle, completedCount, deferre
       ${blocker && html`<p class="ov-now tone-danger"><b>Blocked</b> ${blocker.blocker || blocker.title}</p>`}
       ${next && html`<p class="ov-now"><b>Next</b> ${next}</p>`}
       <details class="ov-task-details" key=${current.id}>
-        <summary>Build details${tasks.length ? ` (${tasks.length} tasks)` : ""}</summary>
+        <summary>Build details${tasks.length ? ` (${tasks.length} ${tasks.length === 1 ? "task" : "tasks"})` : ""}</summary>
         <${BuildStages} track=${current} />
         <div class="ov-summary-list">
           ${tasks.map((item) => html`<${ReleaseItem} key=${item.id} item=${item} />`)}

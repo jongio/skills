@@ -1328,8 +1328,8 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
             ],
           },
           releaseTracks: [{
-            id: "build:12", label: "Build 12", status: "in_progress", repos: ["example-org/core-app"],
-            progress: { done: 1, total: 2, percent: 50, unit: "queue_items" },
+            id: "build:12", label: "Build 12", current: true, status: "in_progress", repos: ["example-org/core-app"],
+            progress: { done: 0, total: 1, percent: 0, unit: "queue_items" },
             queueItems: [{ id: "Q-01", title: "Build overview", status: "in_progress" }],
             sessions: [{ id: "w1", title: "Worker 1", branch: "release/build-12", activity: "busy", awaitingOperator: false, taskProgress: { done: 2, total: 4, percent: 50 }, prs: [{ url: "https://github.com/example-org/core-app/pull/412", reference: "example-org/core-app#412", ciStatus: "passed" }], deepLink: "ghapp://sessions/w1" }],
           }],
@@ -1389,6 +1389,7 @@ test("OverviewWorkspace compiles and renders populated, empty, and error states 
   assert.match(popText, /Q-01/);
   assert.match(popText, /Releases & child sessions/);
   assert.match(popText, /Build 12/);
+  assert.match(popText, /Build details\s*\(1 task\)/);
   assert.match(popText, /release\/build-12/);
   assert.match(popText, /Build overview/);
   assert.match(popText, /example-org\/core-app/);

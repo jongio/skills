@@ -120,6 +120,7 @@ function seedProjectDb(dbPath, includeBuilds) {
         ('Q-05', 'Verify the installer', 'example-org/core-app', '18', 'blocked', 'Waiting for signing access', datetime('now')),
         ('Q-06', 'Update release notes', 'example-org/core-app', '19', 'planned', NULL, datetime('now')),
         ('Q-07', 'Run upgrade tests', 'example-org/core-app', '20', 'blocked', 'Waiting for a test device', datetime('now')),
+        ('Q-19', 'Prepare upgrade notes', 'example-org/core-app', '20', 'queued', NULL, datetime('now')),
         ('Q-08', 'Refresh setup guide', 'example-org/core-app', '17', 'done', NULL, datetime('now')),
         ('Q-09', 'Improve startup time', 'example-org/core-app', '16', 'done', NULL, datetime('now')),
         ('Q-10', 'Refresh translations', 'example-org/core-app', '17', 'deferred', 'Awaiting final copy', datetime('now')),
@@ -728,6 +729,12 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
         assert.doesNotMatch(await summary.innerText(), /Unscoped idea|Testing stores ETA/);
         const third = await summary.getByText("Build 21", { exact: true }).boundingBox();
         assert.ok(third.y + third.height <= vp.height, "third upcoming build above fold");
+        const planned = summary.locator(".ov-order-entry").filter({ hasText: "Build 20" });
+        assert.match(await planned.locator("summary").innerText(), /Planned/);
+        await planned.locator("summary").click();
+        assert.match(await planned.innerText(), /Waiting for a test device.*Blocked.*Prepare upgrade notes.*Queued/s);
+        await planned.locator("summary").click();
+        assert.equal(await summary.locator(".ov-task-details > summary").innerText(), "Build details (6 tasks)");
         await summary.locator(".ov-task-details > summary").click();
         await page.locator(".ov-release-queue-summary > summary").first().click();
         for (const section of [".ov-current", ".ov-release-queue-summary", ".ov-table"]) {

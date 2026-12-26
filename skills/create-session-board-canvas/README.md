@@ -109,6 +109,7 @@ Each open panel keeps its own selected tab. Panels share the same refresh work.
 - **Project Overview (`scope: "overview"`):** Start with the current build's status,
   summary, active work, blocker and next step when recorded. **Build order** shows
   upcoming builds for the same repository, including plans with no tasks, then history.
+  Planned builds stay **Planned**; expand a build to see which tasks are blocked.
   Expand a row or **Build details** for tasks, stages and the
   [coordinator estimate](references/reporting.md#release-estimates).
   Use **Open session** on an assigned task in the current release, release details,

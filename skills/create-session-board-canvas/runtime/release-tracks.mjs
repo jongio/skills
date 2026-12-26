@@ -362,7 +362,8 @@ export function buildReleaseTracks({
       if (record) {
         if (record.status === "released") status = "shipped";
         else if (record.status === "cancelled") status = "cancelled";
-        else if (["planned", "in_progress", "testing", "shipping"].includes(record.status)) {
+        else if (record.status === "planned") status = "planned";
+        else if (["in_progress", "testing", "shipping"].includes(record.status)) {
           status = anyBlockedQueue ? "blocked" : record.status;
         }
       }
