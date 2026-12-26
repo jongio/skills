@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, rename, rmdir, unlink, writeFile } from "node:
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export function threadTag(item) {
   const key = JSON.stringify([item.projectId, item.sessionId, item.id, ...(item.generation ? [item.generation] : [])]);
@@ -166,9 +166,20 @@ export function createInbox(store, now) {
     return run;
   }
 
-  async function reply(item, text, sentAt = now(), reopen = null) {
+  async function reply(item, text, sentAt = now(), reopen = null, operation = "reply") {
     await update((rows) => {
       let row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
+      if (row?.pending && row.pending.generation !== item.deliveryId) throw new Error("Reply already in progress.");
+      if (operation === "cancel") {
+        if (!row?.pending) return false;
+        delete row.pending;
+        if (!row.conversation.length) rows.splice(rows.indexOf(row), 1);
+        return true;
+      }
+      if (item.deliveryId && row?.deliveryId === item.deliveryId) return false;
+      if (operation === "reserve" && row && !isDeepStrictEqual(row.conversation, item.conversation)) {
+        throw new Error("Conversation changed. Check status again.");
+      }
       if (reopen && (!row || !isDeepStrictEqual(row.conversation, item.conversation))) {
         throw new Error("Conversation changed. Check status again.");
       }
@@ -180,6 +191,16 @@ export function createInbox(store, now) {
           conversation: [],
         };
         rows.push(row);
+      }
+      if (operation === "reserve") {
+        row.pending = { generation: item.deliveryId, pid: process.pid };
+        return true;
+      }
+      if (item.deliveryId) {
+        delete row.pending;
+        row.deliveryId = item.deliveryId;
+      }
+      if (!row.conversation.length) {
         const siblings = rows.filter((r) => r.sessionId === item.sessionId);
         if (siblings.length > 1) {
           for (const sibling of siblings) sibling.requiresTag = true;
@@ -206,6 +227,11 @@ export function createInbox(store, now) {
           (!["reply", "cancel"].includes(operation) && !isDeepStrictEqual(row.replies, item.localReplies))) {
         throw new Error("Saved request changed. Refresh the Inbox.");
       }
+      if (item.kind === "operator_attention" && operation !== "verify" && operation !== "cancel") {
+        row.decision = { id: item.id, savedId: item.savedId, projectId: item.projectId, sessionId: item.sessionId,
+          sourceId: item.sourceId, kind: item.kind, version: item.version, title: item.title, message: item.message,
+          steps: item.steps, choices: item.choices, tracked: true, conversation: [] };
+      }
       if (operation === "reserve") {
         row.pending = { generation: item.generation, pid: process.pid };
         return true;
@@ -217,11 +243,6 @@ export function createInbox(store, now) {
         row.replies = [];
         delete row.decision;
       } else {
-        if (item.kind === "operator_attention") {
-          row.decision = { id: item.id, savedId: item.savedId, projectId: item.projectId, sessionId: item.sessionId,
-            sourceId: item.sourceId, kind: item.kind, version: item.version, title: item.title, message: item.message,
-            steps: item.steps, choices: item.choices, tracked: true, conversation: [] };
-        }
         if (!row.sentAt || sentAt >= row.sentAt) {
           row.stage = operation === "reply" ? "working" : "waiting";
           row.recheck = operation === "recheck";
@@ -234,12 +255,28 @@ export function createInbox(store, now) {
     });
   }
 
+  async function deliver(item, text, send) {
+    if (!item) return send();
+    item = { ...item, deliveryId: item.generation || randomUUID() };
+    const change = (operation) => item.sourceId ? savedAction(item, operation) : reply(item, null, now(), null, operation);
+    await change("reserve");
+    const sentAt = now();
+    try {
+      await send();
+    } catch (error) {
+      await change("cancel");
+      throw error;
+    }
+    await confirmReply(item, text, sentAt);
+  }
+
   async function confirmReply(item, text, sentAt) {
     // The host already accepted this generation. Retry only its local write.
-    confirmed.set(item.generation, { item, text, sentAt });
+    confirmed.set(item.deliveryId, { item, text, sentAt });
     try {
-      await savedAction(item, "reply", text, sentAt);
-      confirmed.delete(item.generation);
+      if (item.sourceId) await savedAction(item, "reply", text, sentAt);
+      else await reply(item, text, sentAt);
+      confirmed.delete(item.deliveryId);
     } catch (error) {
       throw new Error("Delivery confirmed. Refresh to save the reply without resending.", { cause: error });
     }
@@ -253,14 +290,15 @@ export function createInbox(store, now) {
     await update((rows) => {
       let changed = false;
       for (const row of rows) {
-        if (row.kind !== "saved" || !row.pending) continue;
+        if (!row.pending) continue;
         try {
           process.kill(row.pending.pid, 0);
         } catch (error) {
           if (error.code !== "ESRCH") throw error;
           delete row.pending;
-          row.stage = "waiting";
-          row.replies.push({ author: "Verification", text: "Delivery interrupted. Check the owner session.", at: new Date(now()).toISOString() });
+          if (row.kind === "saved") row.stage = "waiting";
+          else row.reopened = "manual";
+          (row.replies || row.conversation).push({ author: "Verification", text: "Delivery interrupted. Check the owner session.", at: new Date(now()).toISOString() });
           changed = true;
         }
       }
@@ -289,7 +327,7 @@ export function createInbox(store, now) {
       const bySession = Map.groupBy([...live, ...rows.filter((r) => r.kind !== "saved" || (!r.cleared && (r.decision || saved.has(r.id))))], (item) => item.sessionId);
       for (const row of rows) {
         const owner = owners.get(row.sessionId);
-        if (!owner || owner.projectId !== row.projectId) continue;
+        if (!owner || owner.projectId !== row.projectId || row.pending) continue;
         if (row.kind === "saved") {
           if (row.cleared || !row.sentAt || (!row.decision && !saved.has(row.id))) continue;
           for (const msg of owner.replies) {
@@ -349,7 +387,7 @@ export function createInbox(store, now) {
       }
       const current = items.find((i) => i.id === row.id);
       const last = row.conversation.at(-1);
-      const ready = !current && owner.complete && last?.author === "Copilot" &&
+      const ready = !current && !row.pending && owner.complete && last?.author === "Copilot" &&
         (!row.generation || last.generation === row.generation) &&
         (!row.requiresTag || last.scoped) && Date.parse(last.at) > Date.parse(row.sentAt);
       const item = current || {
@@ -377,7 +415,7 @@ export function createInbox(store, now) {
   async function clear(item) {
     await update((rows) => {
       const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
-      if (index < 0 || !isDeepStrictEqual(rows[index].conversation, item.conversation)) {
+      if (index < 0 || rows[index].pending || !isDeepStrictEqual(rows[index].conversation, item.conversation)) {
         throw new Error("Conversation changed. Check status again.");
       }
       rows.splice(index, 1);
@@ -385,5 +423,5 @@ export function createInbox(store, now) {
     });
   }
 
-  return { project, reply, clear, savedAction, confirmReply };
+  return { project, reply, clear, savedAction, deliver };
 }

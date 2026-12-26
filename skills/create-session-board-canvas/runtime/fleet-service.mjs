@@ -1688,14 +1688,11 @@ export function createFleetService({
     }
     answering.add(item.id);
     try {
-      const sentAt = now();
-      const raw = await executeHostTool("answer_session_input", {
+      await threads.deliver(item, text, async () => accepted(await executeHostTool("answer_session_input", {
         project_session_id: id,
         request_id: reqId,
         answer: text,
-      });
-      accepted(raw, true);
-      await threads.reply(item, text, sentAt);
+      }), true));
       if (inFlightRefresh) await inFlightRefresh;
       await refreshFleet();
       return { ok: true, targetSessionId: id };
@@ -1724,10 +1721,8 @@ export function createFleetService({
       if (typeof feedback === "string" && feedback.trim()) payload.feedback = feedback.trim();
       if (approved && typeof selectedAction === "string" && selectedAction) payload.selected_action = selectedAction;
       const item = state.sharedInbox?.find((i) => i.sessionId === id && i.kind === "pending_plan" && i.requestId === reqId);
-      const sentAt = now();
-      const raw = await executeHostTool("respond_to_session_plan_v2", payload);
-      accepted(raw, true);
-      if (item) await threads.reply(item, [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" "), sentAt);
+      const text = [approved ? "Plan approved." : "Changes requested.", payload.feedback].filter(Boolean).join(" ");
+      await threads.deliver(item, text, async () => accepted(await executeHostTool("respond_to_session_plan_v2", payload), true));
       await refreshFleet();
       return { ok: true, targetSessionId: id };
     } catch (error) {
@@ -1776,20 +1771,13 @@ export function createFleetService({
       delivery_mode: deliveryMode,
     };
     if (mode) args.mode = mode;
-    if (saved) await threads.savedAction(item, "reserve");
-    const sentAt = now();
-    try {
+    await threads.deliver(item, text, async () => {
       const raw = self ? await askHostAgent(routed) : await executeHostTool("send_session_message", args);
       if (!self || (item && !(typeof raw === "string" && /^[\w-]+$/.test(raw) && !/^(error|fail|denied|reject)/i.test(raw)))) {
         accepted(raw, Boolean(item));
       }
-    } catch (error) {
-      if (saved) await threads.savedAction(item, "cancel");
-      throw error;
-    }
-    if (saved) await threads.confirmReply(item, text, sentAt);
-    else if (item) await threads.reply(item, text, sentAt);
-    else if (!self) await refreshFleet();
+    });
+    if (!item && !self) await refreshFleet();
     return { ok: true, targetSessionId: id, ...(self ? { selfRouted: true } : {}) };
   }
 

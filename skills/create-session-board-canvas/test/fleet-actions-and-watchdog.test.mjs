@@ -306,14 +306,54 @@ test("an accepted reply survives a failed save and concurrent refresh without a 
   assert.deepEqual(saved.replies.map((r) => r.text), ["Blue"]);
 });
 
+test("native questions, plans and follow-ups retry only persistence after host acceptance", async () => {
+  for (const kind of ["ask_user", "pending_plan", "follow-up"]) {
+    const store = memoryStore();
+    const owner = { projectId: "project", complete: true, replies: [] };
+    const owners = new Map([["owner", owner]]);
+    const item = { id: kind, kind, sessionId: "owner", projectId: "project", conversation: [] };
+    let sends = 0;
+    let fail = false;
+    const inbox = createInbox({ ...store, save: async (rows) => {
+      if (fail) throw new Error("Save interrupted");
+      await store.save(rows);
+    } }, () => 2000);
+    if (kind === "follow-up") {
+      await inbox.reply(item, "First", 1000);
+      owner.replies.push({ at: new Date(1500).toISOString(), text: "First result" });
+      Object.assign(item, (await inbox.project([], owners))[0], { generation: "new" });
+    }
+    await assert.rejects(inbox.deliver(item, "Confirmed", async () => {
+      sends++;
+      fail = true;
+    }), /Delivery confirmed/);
+    const other = createInbox(store, Date.now);
+    const [pending] = await other.project([], owners);
+    assert.notEqual(pending.stage, "verify");
+    await assert.rejects(other.clear(pending), /changed/);
+    fail = false;
+    const [restored] = await inbox.project([], owners);
+    assert.equal(restored.conversation.at(-1).text, "Confirmed");
+    assert.equal(restored.stage, "working");
+    assert.equal(sends, 1);
+  }
+});
+
 test("an interrupted reservation recovers after the operator report has disappeared", async () => {
   const exited = spawnSync(process.execPath, ["-e", ""]);
   assert.equal(exited.status, 0);
-  const decision = { id: "choice", sessionId: "owner", projectId: "project", sourceId: "one", conversation: [] };
-  const store = memoryStore([{ ...decision, kind: "saved", decision, replies: [], sentAt: 1000,
-    stage: "working", pending: { generation: "attempt", pid: exited.pid } }]);
+  const store = memoryStore();
   const inbox = createInbox(store, Date.now);
-  const [item] = await inbox.project([], new Map([["owner", { projectId: "project", replies: [] }]]));
+  const owners = new Map([["owner", { projectId: "project", replies: [] }]]);
+  const [decision] = await inbox.project([], owners, [{ sessionId: "owner", operator: true, items: [
+    { id: "choice", title: "Pick a guide", status: "Waiting", at: new Date(1000).toISOString(), version: "one" },
+  ] }]);
+  await inbox.savedAction({ ...decision, generation: "attempt" }, "reserve");
+  const rows = await store.load();
+  rows[0].pending.pid = exited.pid;
+  await store.save(rows);
+  const [item] = await inbox.project([], owners);
+  assert.equal(item.title, "Pick a guide");
   assert.equal(item.stage, "waiting");
   assert.match(item.conversation.at(-1).text, /interrupted/);
   assert.equal((await store.load())[0].pending, undefined);
@@ -466,7 +506,7 @@ test("Inbox persists confirmed replies, refuses stale owners and reopens when co
   await assert.rejects(first.answerInput(answer), /Delivery refused/);
   rejected = { status: "stale" };
   await assert.rejects(first.answerInput(answer), /did not confirm/);
-  assert.equal(await inboxStore.load(), null);
+  assert.deepEqual(await inboxStore.load(), []);
   rejected = null;
   await first.answerInput(answer);
   const next = open();
