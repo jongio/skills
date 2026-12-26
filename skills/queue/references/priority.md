@@ -44,7 +44,8 @@ Compute it when choosing work; store only what the coordinator or user set.
   same order to same-file conflicts.
 - Recount `max_active_workers` (default 4) and `max_heavy_workers` (default 2) before each launch or resume
   using [Triage capacity](triage.md#heavy-capacity). Count reservations, unresolved launches and owned `blocked`
-  rows. An unblocked owner already counted against the limits reuses its slot. Only a verified release of a slot
+  rows. `verifying`, `integrated` and `ready_to_merge` retain their slots like `in_progress`.
+  An unblocked owner already counted against the limits reuses its slot. Only a verified release of a slot
   frees it. For Triage dispatch, use only the [claim gate](triage.md) after selection, never ordinary reservation.
 - Change the selected ordinary `queued` row to `in_progress` once before launching; include its queue ID in the kickoff.
   Keep an empty owner on an uncertain launch until verified by ID, and requeue only with proof it did not occur. For an eligible

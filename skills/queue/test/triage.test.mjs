@@ -32,6 +32,10 @@ function open(t, path = ":memory:") {
       db.exec(sql.schema);
       db.prepare("INSERT INTO project_config VALUES ('triage_policy_json', ?, '2026-01-01')").run(policy);
     },
+    upgradeSlots() {
+      db.exec("DROP VIEW queue_worker_slots; CREATE VIEW queue_worker_slots AS SELECT 0 AS active, 0 AS occupied");
+      db.exec(sql.schema);
+    },
     setPolicy(policy) {
       db.prepare("UPDATE project_config SET value = ? WHERE key = 'triage_policy_json'").run(policy);
     },
@@ -216,14 +220,15 @@ for (const [name, active, heavy, limit] of [
   });
 }
 
-test("a blocked worker retains capacity through refill and resume", (t) => {
+test("unfinished workers retain capacity through stage changes and schema upgrades", (t) => {
   const store = open(t);
   store.init();
   store.limit("max_active_workers", "1");
   store.addQueueRow("Q-1", 1, "in_progress", "sample-worker");
   store.reserve();
   store.decide("investigate", "investigate", { effect_scope: JSON.stringify({ ...eligible, heavy: false }) });
-  for (const status of ["blocked", "in_progress"]) {
+  store.upgradeSlots();
+  for (const status of ["blocked", "in_progress", "verifying", "integrated", "ready_to_merge"]) {
     store.setQueueStatus("Q-1", status);
     assert.equal(store.claim(), 0);
     assert.equal(store.heavySlots(), 1);

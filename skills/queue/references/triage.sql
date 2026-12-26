@@ -15,16 +15,20 @@ CREATE TABLE IF NOT EXISTS project_triage (
 );
 
 -- Count each unresolved launch even if interrupted between claim and queue insertion.
-CREATE VIEW IF NOT EXISTS queue_worker_slots AS
+SAVEPOINT refresh_queue_slots;
+DROP VIEW IF EXISTS queue_worker_slots;
+CREATE VIEW queue_worker_slots AS
 SELECT count(*) AS active, coalesce(sum(heavy), 0) AS occupied FROM (
   SELECT heavy FROM project_queue
-  WHERE status = 'in_progress' OR (status = 'blocked' AND owner_session_id <> '')
+  WHERE status IN ('in_progress','verifying','integrated','ready_to_merge')
+     OR (status = 'blocked' AND owner_session_id <> '')
   UNION ALL
   SELECT coalesce(q.heavy, json_extract(t.effect_scope, '$.heavy'), 1)
   FROM project_triage AS t LEFT JOIN project_queue AS q ON q.id = t.queue_id
   WHERE t.state = 'claimed' AND t.action IN ('go','investigate')
     AND (q.id IS NULL OR (q.status = 'blocked' AND coalesce(q.owner_session_id, '') = ''))
 );
+RELEASE refresh_queue_slots;
 
 -- reserve
 INSERT INTO project_triage (issue_id, issue_repo, request_token, manual_only)
