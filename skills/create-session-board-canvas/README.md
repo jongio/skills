@@ -154,6 +154,8 @@ Each open panel keeps its own selected tab. Panels share the same refresh work.
   without raising the decision count. The source file stays read-only. Replies
   go to the owner session and dashboard actions apply to the displayed version.
   While delivery is pending, other panels cannot clear the saved request.
+  A missing receipt leaves the message unconfirmed. Check the owner session;
+  the board waits for matching evidence and never automatically resends it.
   Operator reports can supply [structured decisions](references/reporting.md)
   with a heading, bullets and one-click replies. Expand Details or History
   for longer context. If a fleet list is truncated, the board can recheck

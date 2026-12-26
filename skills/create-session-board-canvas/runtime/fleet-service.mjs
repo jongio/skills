@@ -1585,7 +1585,10 @@ export function createFleetService({
     const result = extractJsonPayload(raw);
     if (!result || result.ok === false || result.success === false || result.accepted === false || result.error || result.isError ||
         ["rejected", "failed", "error", "denied", "cancelled", "stale"].includes(result.status)) {
-      throw new Error(result?.message || result?.error || "Owner did not confirm delivery.");
+      const error = new Error(result?.message || result?.error || "Owner did not confirm delivery.");
+      error.rejected = result?.accepted === false || ["rejected", "denied", "stale"].includes(result?.status) ||
+        (result?.ok === false && /refused|rejected|denied/i.test(result.message || ""));
+      throw error;
     }
     if (requireReceipt && result.ok !== true && result.success !== true && result.accepted !== true &&
         !(typeof result.messageId === "string" && result.messageId.trim()) &&

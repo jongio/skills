@@ -193,7 +193,7 @@ export function createInbox(store, now) {
         rows.push(row);
       }
       if (operation === "reserve") {
-        row.pending = { generation: item.deliveryId, pid: process.pid };
+        row.pending = { generation: item.deliveryId, tagged: Boolean(item.generation), pid: process.pid, text, sentAt };
         return true;
       }
       if (item.deliveryId) {
@@ -233,7 +233,7 @@ export function createInbox(store, now) {
           steps: item.steps, choices: item.choices, tracked: true, conversation: [] };
       }
       if (operation === "reserve") {
-        row.pending = { generation: item.generation, pid: process.pid };
+        row.pending = { generation: item.generation, tagged: true, pid: process.pid, text, sentAt };
         return true;
       }
       delete row.pending;
@@ -258,14 +258,23 @@ export function createInbox(store, now) {
   async function deliver(item, text, send) {
     if (!item) return send();
     item = { ...item, deliveryId: item.generation || randomUUID() };
-    const change = (operation) => item.sourceId ? savedAction(item, operation) : reply(item, null, now(), null, operation);
-    await change("reserve");
     const sentAt = now();
+    const change = (operation) => item.sourceId ? savedAction(item, operation, text, sentAt) : reply(item, text, sentAt, null, operation);
+    await change("reserve");
     try {
       await send();
     } catch (error) {
-      await change("cancel");
-      throw error;
+      if (error.rejected === true) {
+        await change("cancel");
+        throw error;
+      }
+      await update((rows) => {
+        const row = rows.find((r) => r.pending?.generation === item.deliveryId);
+        if (!row) return false;
+        row.pending.uncertain = true;
+        return true;
+      });
+      throw new Error(`Delivery unconfirmed. Check the owner session before retrying. ${error.message}`, { cause: error });
     }
     await confirmReply(item, text, sentAt);
   }
@@ -291,16 +300,30 @@ export function createInbox(store, now) {
       let changed = false;
       for (const row of rows) {
         if (!row.pending) continue;
-        try {
-          process.kill(row.pending.pid, 0);
-        } catch (error) {
-          if (error.code !== "ESRCH") throw error;
-          delete row.pending;
-          if (row.kind === "saved") row.stage = "waiting";
-          else row.reopened = "manual";
-          (row.replies || row.conversation).push({ author: "Verification", text: "Delivery interrupted. Check the owner session.", at: new Date(now()).toISOString() });
-          changed = true;
+        const attempt = row.pending;
+        if (!attempt.uncertain) {
+          try {
+            process.kill(attempt.pid, 0);
+            continue;
+          } catch (error) {
+            if (error.code !== "ESRCH") throw error;
+            attempt.uncertain = true;
+            changed = true;
+          }
         }
+        const owner = owners.get(row.sessionId);
+        if (!owner || owner.projectId !== row.projectId || !attempt.text) continue;
+        const generation = attempt.tagged ? attempt.generation : undefined;
+        const match = owner.replies.some((msg) => Date.parse(msg.at) > attempt.sentAt &&
+          (generation ? attributedReply({ ...row, generation }, msg, []) : row.requestId && msg.requestId === row.requestId));
+        if (!match) continue;
+        delete row.pending;
+        row.generation = generation;
+        row.sentAt = row.kind === "saved" ? attempt.sentAt : new Date(attempt.sentAt).toISOString();
+        row.stage = "working";
+        row.reopened = null;
+        (row.replies || row.conversation).push({ author: "You", text: attempt.text, at: new Date(attempt.sentAt).toISOString() });
+        changed = true;
       }
       for (const item of saved.values()) {
         const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
@@ -374,13 +397,13 @@ export function createInbox(store, now) {
       const owner = owners.get(row.sessionId);
       if (!owner || owner.projectId !== row.projectId) continue;
       if (row.kind === "saved") {
-        const item = saved.get(row.id) || row.decision;
+        const item = (row.pending && row.decision) || saved.get(row.id) || row.decision;
         if (!item || row.cleared || item.cleared || item.sourceId !== row.sourceId) continue;
         const conversation = [...item.conversation, ...row.replies].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
         const latest = conversation.at(-1);
         const answered = (row.stage === "working" || row.recheck) && owner.complete && ["Copilot", "Resolved", "Verified"].includes(latest?.author) &&
           (!row.generation || latest.generation === row.generation) && Date.parse(latest.at) > row.sentAt;
-        items.push({ ...item, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
+        items.push({ ...item, pendingDelivery: row.pending, sessionTitle: owner.title, deepLink: owner.deepLink, surface: owner.surface,
           stage: answered ? "verify" : row.stage || item.stage, conversation, localReplies: structuredClone(row.replies),
           canVerify: !row.pending && owner.complete && (!row.stage || answered), conversationId: digest([item.sourceId, row.replies]) });
         continue;
@@ -395,6 +418,7 @@ export function createInbox(store, now) {
         sessionTitle: owner.title, surface: owner.surface, deepLink: owner.deepLink,
       };
       item.conversation = structuredClone(row.conversation);
+      item.pendingDelivery = row.pending;
       item.conversationId = createHash("sha256").update(JSON.stringify(row.conversation)).digest("hex");
       item.stage = current || row.reopened || owner.failed ? "waiting" : ready ? "verify" : "working";
       item.reopened = row.reopened;
@@ -403,11 +427,17 @@ export function createInbox(store, now) {
     }
     return items.map((item) => {
       const owner = owners.get(item.sessionId);
+      const { pendingDelivery, ...card } = item;
+      if (pendingDelivery?.uncertain) {
+        card.stage = "waiting";
+        card.conversation = [...card.conversation, { author: "Verification", at: new Date(pendingDelivery.sentAt || now()).toISOString(),
+          text: `Delivery interrupted. Check the owner session before resending: ${pendingDelivery.text || ""}` }];
+      }
       return {
-        ...item, projectId: owner.projectId, projectName: owner.projectName,
+        ...card, projectId: owner.projectId, projectName: owner.projectName,
         verifiedAt: item.checkedAt || owner.verifiedAt, statusReason: owner.statusReason,
         status: owner.status, unavailable: owner.unavailable,
-        canReply: owner.canReply, external: owner.external,
+        canReply: !pendingDelivery && owner.canReply, external: owner.external,
       };
     });
   }

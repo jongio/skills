@@ -339,6 +339,29 @@ test("native questions, plans and follow-ups retry only persistence after host a
   }
 });
 
+test("a lost transport receipt waits for matching owner evidence without a resend", async () => {
+  const store = memoryStore();
+  const item = { id: "ask:owner:first", requestId: "first", sessionId: "owner", projectId: "project", kind: "ask_user" };
+  const owner = { projectId: "project", complete: true, canReply: true, replies: [] };
+  const owners = new Map([["owner", owner]]);
+  const inbox = createInbox(store, () => 1000);
+  let sends = 0;
+  const send = () => inbox.deliver(item, "Blue", async () => { sends++; throw new Error("Connection lost"); });
+  await assert.rejects(send(), /Delivery unconfirmed/);
+  await assert.rejects(send(), /in progress/);
+  assert.equal(sends, 1);
+  const reopened = createInbox(store, Date.now);
+  owner.replies.push({ at: new Date(2000).toISOString(), text: "Unrelated" });
+  const [waiting] = await reopened.project([], owners);
+  assert.equal(waiting.stage, "waiting");
+  assert.equal(waiting.canReply, false);
+  assert.match(waiting.conversation.at(-1).text, /Blue/);
+  owner.replies.push({ at: new Date(3000).toISOString(), text: "Applied", requestId: "first" });
+  const [ready] = await reopened.project([], owners);
+  assert.equal(ready.stage, "verify");
+  assert.equal(ready.conversation[0].text, "Blue");
+});
+
 test("an interrupted reservation recovers after the operator report has disappeared", async () => {
   const exited = spawnSync(process.execPath, ["-e", ""]);
   assert.equal(exited.status, 0);
@@ -348,7 +371,7 @@ test("an interrupted reservation recovers after the operator report has disappea
   const [decision] = await inbox.project([], owners, [{ sessionId: "owner", operator: true, items: [
     { id: "choice", title: "Pick a guide", status: "Waiting", at: new Date(1000).toISOString(), version: "one" },
   ] }]);
-  await inbox.savedAction({ ...decision, generation: "attempt" }, "reserve");
+  await inbox.savedAction({ ...decision, generation: "attempt" }, "reserve", "Short", 1000);
   const rows = await store.load();
   rows[0].pending.pid = exited.pid;
   await store.save(rows);
@@ -356,6 +379,10 @@ test("an interrupted reservation recovers after the operator report has disappea
   assert.equal(item.title, "Pick a guide");
   assert.equal(item.stage, "waiting");
   assert.match(item.conversation.at(-1).text, /interrupted/);
+  assert.equal(item.canReply, false);
+  assert.equal((await store.load())[0].pending.uncertain, true);
+  owners.get("owner").replies.push({ at: new Date(2000).toISOString(), text: `${threadTag({ ...decision, generation: "attempt" })}\nDone` });
+  assert.equal((await inbox.project([], owners))[0].conversation.at(-1).text, "Done");
   assert.equal((await store.load())[0].pending, undefined);
 });
 
