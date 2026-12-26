@@ -272,6 +272,53 @@ test("a repeated saved answer counts once per distinct response time", async () 
   assert.deepEqual(await read(), [2000, 3000]);
 });
 
+test("an accepted reply survives a failed save and concurrent refresh without a second delivery", async (t) => {
+  const store = memoryStore();
+  let sends = 0;
+  let fail = true;
+  const service = createFleetService({
+    hostSessionId: "root",
+    inboxStore: { ...store, save: async (rows) => {
+      if (fail && rows[0]?.replies.length) throw new Error("Disk busy");
+      await store.save(rows);
+    } },
+    executeHostTool: async (name) => name === "list_sessions_and_chats" || name === "get_sessions_status"
+      ? [{ id: "root", session_type: "agent", activity: "idle" }] : [],
+    askHostAgent: async () => { sends++; return "confirmed-id"; },
+    workerClient: { scan: async () => ({ sessions: [] }), readSavedInbox: async () => ({
+      sources: [{ sessionId: "root", items: [
+        { id: "choice", version: "one", title: "Choose", at: new Date(1000).toISOString(), status: "Waiting" },
+      ] }],
+    }) },
+  });
+  t.after(() => service.shutdown());
+  const [item] = (await service.refreshFleet()).sharedInbox;
+  const send = () => service.inboxAction({ itemId: item.id, projectId: item.projectId,
+    conversationId: item.conversationId, operation: "reply", message: "Blue" });
+  await assert.rejects(send(), /Delivery confirmed/);
+  const generation = (await store.load())[0].pending.generation;
+  fail = false;
+  await assert.rejects(send(), /changed/);
+  assert.equal(sends, 1);
+  const [saved] = await store.load();
+  assert.equal(saved.generation, generation);
+  assert.equal(saved.pending, undefined);
+  assert.deepEqual(saved.replies.map((r) => r.text), ["Blue"]);
+});
+
+test("an interrupted reservation recovers after the operator report has disappeared", async () => {
+  const exited = spawnSync(process.execPath, ["-e", ""]);
+  assert.equal(exited.status, 0);
+  const decision = { id: "choice", sessionId: "owner", projectId: "project", sourceId: "one", conversation: [] };
+  const store = memoryStore([{ ...decision, kind: "saved", decision, replies: [], sentAt: 1000,
+    stage: "working", pending: { generation: "attempt", pid: exited.pid } }]);
+  const inbox = createInbox(store, Date.now);
+  const [item] = await inbox.project([], new Map([["owner", { projectId: "project", replies: [] }]]));
+  assert.equal(item.stage, "waiting");
+  assert.match(item.conversation.at(-1).text, /interrupted/);
+  assert.equal((await store.load())[0].pending, undefined);
+});
+
 test("saved replies merge across panels, survive metadata edits and require a scoped newer result", async () => {
   const store = memoryStore();
   const first = createInbox(store, () => 2000);

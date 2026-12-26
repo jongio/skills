@@ -1257,7 +1257,7 @@ export function createFleetService({
         sharedInbox = await threads.project(live, owners, [...saved.sources, ...decisions]);
       } catch (error) {
         if (!inboxStore || !(error instanceof SyntaxError || error.code ||
-            /^(storage:|Inbox is locked|Invalid Inbox history)/.test(error.message))) throw error;
+            /^(storage:|Inbox is locked|Invalid Inbox history|Delivery confirmed)/.test(error.message))) throw error;
         // Keep live prompts visible, but don't send an answer we can't track.
         inboxStoreUnavailable = true;
         const readOnly = [...savedItems([...saved.sources, ...decisions], owners).values()]
@@ -1787,7 +1787,7 @@ export function createFleetService({
       if (saved) await threads.savedAction(item, "cancel");
       throw error;
     }
-    if (saved) await threads.savedAction(item, "reply", text, sentAt);
+    if (saved) await threads.confirmReply(item, text, sentAt);
     else if (item) await threads.reply(item, text, sentAt);
     else if (!self) await refreshFleet();
     return { ok: true, targetSessionId: id, ...(self ? { selfRouted: true } : {}) };

@@ -135,6 +135,7 @@ async function transaction(file, run) {
 export function createInbox(store, now) {
   let records = [];
   let pending = Promise.resolve();
+  const confirmed = new Map();
 
   async function load() {
     const rows = await store.load([]);
@@ -199,6 +200,7 @@ export function createInbox(store, now) {
   async function savedAction(item, operation, text, sentAt = now()) {
     await update((rows) => {
       const row = rows.find((r) => r.id === item.id && r.projectId === item.projectId);
+      if (operation === "reply" && item.generation && row?.generation === item.generation) return false;
       if (!row || row.sourceId !== item.sourceId || row.cleared ||
           (row.pending && (row.pending.generation !== item.generation || !["reply", "cancel"].includes(operation))) ||
           (!["reply", "cancel"].includes(operation) && !isDeepStrictEqual(row.replies, item.localReplies))) {
@@ -232,25 +234,40 @@ export function createInbox(store, now) {
     });
   }
 
+  async function confirmReply(item, text, sentAt) {
+    // The host already accepted this generation. Retry only its local write.
+    confirmed.set(item.generation, { item, text, sentAt });
+    try {
+      await savedAction(item, "reply", text, sentAt);
+      confirmed.delete(item.generation);
+    } catch (error) {
+      throw new Error("Delivery confirmed. Refresh to save the reply without resending.", { cause: error });
+    }
+  }
+
   async function project(live, owners, sources = []) {
+    for (const { item, text, sentAt } of [...confirmed.values()]) {
+      await confirmReply(item, text, sentAt);
+    }
     const saved = savedItems(sources, owners);
     await update((rows) => {
       let changed = false;
+      for (const row of rows) {
+        if (row.kind !== "saved" || !row.pending) continue;
+        try {
+          process.kill(row.pending.pid, 0);
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+          delete row.pending;
+          row.stage = "waiting";
+          row.replies.push({ author: "Verification", text: "Delivery interrupted. Check the owner session.", at: new Date(now()).toISOString() });
+          changed = true;
+        }
+      }
       for (const item of saved.values()) {
         const index = rows.findIndex((r) => r.id === item.id && r.projectId === item.projectId);
         const prev = rows[index];
-        if (prev?.pending) {
-          try {
-            process.kill(prev.pending.pid, 0);
-            continue;
-          } catch (error) {
-            if (error.code !== "ESRCH") throw error;
-            delete prev.pending;
-            prev.stage = "waiting";
-            prev.replies.push({ author: "Verification", text: "Delivery interrupted. Check the owner session.", at: new Date(now()).toISOString() });
-            changed = true;
-          }
-        }
+        if (prev?.pending) continue;
         if (prev && (prev.updated > item.updated || (prev.updated === item.updated && prev.version === item.version &&
           (prev.cleared || (!item.cleared && prev.sourceId === item.sourceId))))) continue;
         const replies = item.cleared ? [] : (prev?.replies || []).filter((reply) =>
@@ -368,5 +385,5 @@ export function createInbox(store, now) {
     });
   }
 
-  return { project, reply, clear, savedAction };
+  return { project, reply, clear, savedAction, confirmReply };
 }
