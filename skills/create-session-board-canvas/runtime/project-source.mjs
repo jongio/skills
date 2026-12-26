@@ -398,7 +398,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       // An unresolved assignment must not fall back to incidental build mentions.
       targetBuild = cleanScalar(releaseTitle?.get(row.release_id, targetRepo)?.title);
     }
-    const rawOwner = cleanScalar(row.owner_session_id, 128);
+    const rawOwner = typeof row.owner_session_id === "string" ? row.owner_session_id.trim() : "";
     const ownerSessionId = rawOwner && isSafeSessionId(rawOwner) ? rawOwner : null;
     const rawCommit = cleanScalar(row.local_commit, 64);
     const localCommit = rawCommit && SAFE_COMMIT_RE.test(rawCommit) ? rawCommit : null;
@@ -435,6 +435,7 @@ export function readProjectQueueDetailsFromDb(db, { limit = MAX_QUEUE_ITEMS } = 
       status,
       dependsOn,
       ownerSessionId,
+      ...(rawOwner && !ownerSessionId ? { ownerUnavailable: true } : {}),
       localCommit,
       issueRef,
       issueUrl,

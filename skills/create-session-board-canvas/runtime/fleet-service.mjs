@@ -686,7 +686,8 @@ export function createFleetService({
       const inboxIncomplete = Boolean(localResult.unavailable || hostIncomplete);
 
       const repositories = asArray(reposRes.data, "repositories", "containers", "items");
-      const catalogItems = [...asArray(catalogRes.data, "sessions", "items")];
+      const catalogItems = asArray(catalogRes.data, "sessions", "items").map((entry) =>
+        entry?.project_session_id && !entry.id && !entry.session_id ? { ...entry, id: entry.project_session_id } : entry);
       const statusItems = asArray(statusRes.data, "sessions", "statuses", "items");
       const workflows = asArray(workflowsRes.data, "workflows", "automations", "items");
 
@@ -723,7 +724,8 @@ export function createFleetService({
       if (stopped || refreshEpoch !== viewerEpoch) return structuredClone(state);
 
       // Coordinator scoping check: when get_sessions_status returns a non-empty subset smaller than catalog.
-      const unarchivedCatalog = catalogItems.filter((item) => !item?.archived_at);
+      const archived = (item) => Boolean(item?.archived_at || item?.archived === true || item?.is_archived === true);
+      const unarchivedCatalog = catalogItems.filter((item) => !archived(item) && !archived(statusById.get(item.id || item.session_id)));
       const coordinatorScoped =
         statusRes.ok &&
         statusById.size > 0 &&
@@ -732,7 +734,6 @@ export function createFleetService({
           const id = String(item?.id || item?.session_id || "");
           return id && !statusById.has(id);
         });
-      const hostStatus = hostSessionId ? statusById.get(hostSessionId) || null : null;
       const parentOf = (item) => {
         if (!item || typeof item !== "object") return null;
         return String(item.coordinating_creator_session_id || item.parent_session_id || "").trim() || null;
@@ -742,12 +743,17 @@ export function createFleetService({
         const id = String(item?.id || item?.session_id || "");
         if (id) catalogById.set(id, item);
       }
+      // A Project can itself be nested under a chat. Its workers belong to the Project.
+      const isProjectRoot = (id) => catalogById.get(id)?.session_type === "agent" ||
+        statusById.get(id)?.session_type === "agent" ||
+        (id === hostSessionId && localResult.projectOwner?.sessionId === id && localResult.projectOwner.queue?.hasTable);
       const resolveRootCoordinator = (startId) => {
         if (!startId) return null;
         const visited = new Set([startId]);
         let current = startId;
         let ancestor = null;
         for (let depth = 0; depth < 8; depth += 1) {
+          if (isProjectRoot(current)) return ancestor;
           const next = parentOf(catalogById.get(current)) || parentOf(statusById.get(current));
           if (!next) return ancestor;
           if (visited.has(next)) return null; // Cycle detected: fail closed rather than picking a cyclic node as root.
@@ -777,7 +783,7 @@ export function createFleetService({
       const hasProjectCoordinatorMetadata = Boolean(
         hostSessionId &&
         !rootCoordinatorForHost &&
-        (hostStatus?.session_type === "agent" || catalogById.get(hostSessionId)?.session_type === "agent" ||
+        (isProjectRoot(hostSessionId) ||
           unarchivedCatalog.some(isOwnedByHost) ||
           statusItems.some(isOwnedByHost)),
       );
@@ -790,7 +796,7 @@ export function createFleetService({
         for (const item of catalogItems) {
           const id = String(item?.id || item?.session_id || "");
           if (!id || id === hostSessionId) continue;
-          if (item?.archived_at || hasConflictingParent(item)) {
+          if (archived(item) || archived(statusById.get(id)) || hasConflictingParent(item)) {
             confirmedOwnedIds.delete(id);
             revokedOwnedIds.add(id);
           } else if (isOwnedByHost(item)) {
@@ -801,7 +807,7 @@ export function createFleetService({
         for (const st of statusItems) {
           const id = String(st?.id || st?.session_id || st?.project_session_id || "");
           if (!id || id === hostSessionId) continue;
-          if (hasConflictingParent(st)) {
+          if (archived(st) || hasConflictingParent(st)) {
             confirmedOwnedIds.delete(id);
             revokedOwnedIds.add(id);
           } else if (revokedOwnedIds.has(id)) {
@@ -832,7 +838,7 @@ export function createFleetService({
       }
       const consumedLocalIds = new Set();
       for (const item of catalogItems) {
-        if (!item?.archived_at) continue;
+        if (!archived(item) && !archived(statusById.get(item.id || item.session_id))) continue;
         const archivedId = String(item?.id || item?.session_id || "");
         if (!archivedId) continue;
         consumedLocalIds.add(archivedId);
@@ -917,7 +923,7 @@ export function createFleetService({
         const errorStamp = lastError?.at ? Date.parse(lastError.at) : NaN;
         const failedAtMs = Number.isFinite(errorStamp) ? errorStamp : null;
 
-        const deepLink = safeDeepLinkUrl(cat.app_url) || buildSessionDetailDeepLink(id);
+        const deepLink = safeDeepLinkUrl(cat.app_url) || safeDeepLinkUrl(st?.app_url) || buildSessionDetailDeepLink(id);
         const restartDeepLink = buildSessionRestartDeepLink(id);
         const unverifiedCoordinatorOmission = Boolean(
           coordinatorScoped && !st && surface === "desktop" && (!loc?.tailState || loc.tailState.truncatedStart),
@@ -1430,6 +1436,22 @@ export function createFleetService({
       const emptyQueue = { hasTable: false, items: [], truncated: false };
       const ownerConfig = ownerRecord?.config || emptyConfig;
       const ownerQueue = ownerRecord?.queue || emptyQueue;
+      // A partial catalog can omit a direct child present in status. Only recover
+      // navigation metadata here; this must not enable Inbox actions or repo probes.
+      const ownerLinks = new Map();
+      for (const [id, st] of statusById) {
+        if (catalogById.has(id) || revokedOwnedIds.has(id) || consumedLocalIds.has(id)) continue;
+        if (canonicalOwnerId && !archived(st) && parentOf(st) === canonicalOwnerId) {
+          ownerLinks.set(id, safeDeepLinkUrl(st.app_url) || buildSessionDetailDeepLink(id));
+        }
+      }
+      for (const session of overviewSessions) {
+        if (session.deepLink && !ownerLinks.has(session.id)) ownerLinks.set(session.id, session.deepLink);
+      }
+      for (const session of overviewSessions) {
+        session.todos = session.todos.map((task) => task.ownerSessionId
+          ? { ...task, ownerDeepLink: ownerLinks.get(task.ownerSessionId) || null } : task);
+      }
 
       if (overviewActive) {
         const myOverviewEpoch = overviewEpoch;
@@ -1461,6 +1483,7 @@ export function createFleetService({
         ownership,
         projectConfig: ownerConfig,
         projectQueue: ownerQueue,
+        ownerLinks,
         repositories,
         sessions: overviewSessions,
         inbox: overviewInbox,

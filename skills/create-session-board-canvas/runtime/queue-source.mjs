@@ -252,7 +252,7 @@ export function readProjectQueueFile(dbPath, timeoutMs = 50) {
   try {
     db = new DatabaseSync(dbPath, { readOnly: true, timeout: timeoutMs });
     db.exec("PRAGMA query_only = ON;");
-    const result = readProjectQueueFromDb(db);
+    const result = readProjectQueueFromDb(db, { includeOwner: true });
     return { ok: true, ...result };
   } catch (error) {
     return {
@@ -273,6 +273,9 @@ let queueWorkerIdleTimer = null;
 let nextQueueRequestId = 1;
 const pendingQueueReads = new Map();
 const QUEUE_WORKER_IDLE_MS = 150;
+// SQLite's busy timeout only bounds lock contention, not worker startup or disk reads.
+const QUEUE_WORKER_START_MS = 3000;
+const QUEUE_WORKER_READ_MS = 2000;
 
 function failQueueRead(error) {
   return {
@@ -319,12 +322,17 @@ function ensureQueueWorker() {
   queueWorkerIdleTimer = null;
   if (queueWorker) return queueWorker;
   const instance = new Worker(new URL("./queue-source.mjs", import.meta.url), {
-    workerData: { queueReadWorker: true },
+    workerData: { queueReadWorker: true, reportStart: true },
   });
   instance.unref();
   instance.on("message", (msg) => {
-    const entry = pendingQueueReads.get(msg?.id);
+    const entry = pendingQueueReads.get(msg?.startedId ?? msg?.id);
     if (!entry || entry.instance !== instance) return;
+    if (msg.startedId !== undefined) {
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(entry.expire, QUEUE_WORKER_READ_MS);
+      return;
+    }
     pendingQueueReads.delete(msg.id);
     clearTimeout(entry.timer);
     entry.resolve(msg.result);
@@ -347,16 +355,16 @@ export function readProjectQueueFileAsync(dbPath, timeoutMs = 50) {
       return;
     }
     const id = nextQueueRequestId++;
-    const timer = setTimeout(() => {
+    const expire = () => {
       if (!pendingQueueReads.delete(id)) return;
       resolve(failQueueRead("project_queue worker read timed out"));
       if (queueWorker === instance) {
         queueWorker = null;
         void instance.terminate().catch(() => {});
       }
-    }, safeTimeoutMs + 250);
-    timer.unref?.();
-    pendingQueueReads.set(id, { resolve, instance, timer });
+    };
+    const timer = setTimeout(expire, QUEUE_WORKER_START_MS);
+    pendingQueueReads.set(id, { resolve, instance, timer, expire });
     instance.postMessage({ id, dbPath, timeoutMs: safeTimeoutMs });
   });
 }
@@ -364,6 +372,8 @@ export function readProjectQueueFileAsync(dbPath, timeoutMs = 50) {
 if (!isMainThread && parentPort && workerData?.queueReadWorker === true) {
   parentPort.on("message", (msg) => {
     const { id, dbPath, timeoutMs } = msg || {};
+    // Older loaded providers only understand { id, result }; keep startup distinct.
+    if (workerData.reportStart) parentPort.postMessage({ startedId: id });
     parentPort.postMessage({ id, result: readProjectQueueFile(dbPath, timeoutMs) });
   });
 }

@@ -1,4 +1,5 @@
 import { emptyReferences, normalizeTargets, updateCi } from "./references.mjs";
+import { isSafeSessionId } from "./web/deeplinks.mjs";
 
 const statuses = new Set(["pending", "in_progress", "ready_to_merge", "blocked", "done"]);
 const reportStatuses = new Set(["working", "blocked", "result_ready", "failed", "cancelled"]);
@@ -38,6 +39,7 @@ function projectTasks(rows, dependencies) {
   const tasks = rows.filter((row) => typeof row?.id === "string" && row.id && !seen.has(row.id) && seen.add(row.id))
     .map((row) => ({
       id: row.id, title: String(row.title || row.id), description: String(row.description || ""),
+      ...(isSafeSessionId(row.ownerSessionId) ? { ownerSessionId: row.ownerSessionId } : {}),
       status: statuses.has(row.status) ? row.status : "unknown", waitingOn: [], issues: [],
     }));
   const byId = new Map(tasks.map((task) => [task.id, task]));

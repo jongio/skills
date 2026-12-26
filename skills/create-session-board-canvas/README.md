@@ -97,6 +97,8 @@ or model API calls. Default `This session` mode performs zero cross-session
 scans and zero fleet polling; while a panel is open it runs a 15-second session
 refresh timer and uses a short-lived off-thread `worker_threads` SQLite reader
 when `session.db` is present so `project_queue` reads stay non-blocking.
+The worker has separate startup and read deadlines. A failed or partial read
+keeps the last snapshot marked stale.
 
 ## Opt-in Project Overview & fleet views (`Project overview` / `Projects & sessions` / `Attention inbox`)
 
@@ -107,6 +109,9 @@ in the header, activates the viewer-gated Project Overview and fleet workspace:
   Control view for the verified Project owner (`session.db` `project_config`
   allowlist + structured `project_queue`, including planned and deferred work),
   with current task stages, a [coordinator estimate](references/reporting.md#release-estimates), owners and blockers.
+  Use **Open session** on an assigned task in the current release, release details,
+  queue or task cards. **Inspect** stays on the board. The overview distinguishes
+  unassigned work from unavailable owners and never matches owners by task name.
   `target_build` takes precedence; a null target leaves a row unassigned. Otherwise the board resolves
   `release_id` against project-wide or matching repository releases. Unresolved IDs stay unassigned.
   Legacy rows without assignments still use text matches. Numeric queue priorities display as P0, P1, etc.

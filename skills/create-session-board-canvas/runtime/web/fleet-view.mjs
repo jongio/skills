@@ -3,9 +3,21 @@ import { Icon } from "/kit/icons.mjs";
 import {
   buildChatsDeepLink,
   buildNewAutomationDeepLink,
+  buildSessionDetailDeepLink,
   safeDeepLinkUrl,
 } from "./deeplinks.mjs";
 import { safeHttpsUrl } from "./view-model.mjs";
+
+export function TaskSessionLink({ task }) {
+  const href = Object.hasOwn(task, "ownerDeepLink")
+    ? safeDeepLinkUrl(task.ownerDeepLink)
+    : buildSessionDetailDeepLink(task.ownerSessionId);
+  if (!href) return null;
+  return html`<a class="ck-btn ck-btn-sm" href=${href} target="_blank" rel="noopener noreferrer"
+    aria-label=${`Open session for ${task.title || task.id}`}>
+    Open session <${Icon} name="arrow-up-right" size=${12} />
+  </a>`;
+}
 
 const KANBAN_COLS = [
   { id: "pending", label: "To do", tone: "muted" },
@@ -408,6 +420,7 @@ export function SessionDrillDown({ session, recoveryHistory = [], invoke, onClos
                 ${colTasks.length ? colTasks.map((t) => html`<div class="task-card drilldown-task" key=${t.id}>
                   <div class="drilldown-task-body">
                     <strong>${t.title || t.id}</strong>
+                    <${TaskSessionLink} task=${t} />
                     <code>${t.id}</code>
                   </div>
                 </div>`) : html`<p class="column-empty">Empty</p>`}

@@ -388,6 +388,8 @@ export function buildReleaseTracks({
           blocker: ["blocked", "deferred"].includes(q.status) ? q.blocker : null,
           targetRepo: q.targetRepo,
           ownerSessionId: q.ownerSessionId,
+          ownerDeepLink: q.ownerDeepLink || null,
+          ownerUnavailable: q.ownerUnavailable,
           ownerTitle: q.ownerSession?.title || null,
           ownerWaiting: Boolean(q.ownerSession?.awaitingOperator),
           issueRef: q.issueRef,

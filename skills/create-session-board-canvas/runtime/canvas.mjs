@@ -183,6 +183,13 @@ export function createProgressCanvas(
     if (fleetService && domainId === operatorDomainId) {
       snapshot.activeScope = activeScope;
       const fleetSnap = fleetService.snapshot();
+      if (activeScope === "session" && fleetSnap?.overview?.identity?.coordinatorId === sessionId) {
+        // Reuse the last scoped catalog without starting fleet discovery in session mode.
+        const links = new Map(fleetSnap.overview.queue.items.map((q) => [q.ownerSessionId, q.ownerDeepLink]));
+        for (const task of snapshot.tasks) {
+          if (task.ownerSessionId && links.has(task.ownerSessionId)) task.ownerDeepLink = links.get(task.ownerSessionId);
+        }
+      }
       if (activeScope === "overview" && fleetSnap?.overview) {
         const scopedSessionIds = new Set(
           Array.isArray(fleetSnap.overview.identity?.scopedSessionIds)

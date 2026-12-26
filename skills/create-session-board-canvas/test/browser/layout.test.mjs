@@ -203,7 +203,7 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
       if (name === "list_sessions_and_chats") {
         return [
           { id: "coord-root", name: "Sample Platform Project", repo_full_name: "example-org/core-app" },
-          { id: "worker-release", name: "Build 18 Release Prep", repo_full_name: "example-org/core-app", branch: "release/build-18", coordinating_creator_session_id: "coord-root" },
+          { id: "worker-release", name: "Build 18 Release Prep", app_url: "gh://sessions/worker-release", repo_full_name: "example-org/core-app", branch: "release/build-18", coordinating_creator_session_id: "coord-root" },
           { id: "worker-ui", name: "Browser Layout Ratchet", repo_full_name: "example-org/web-ui", branch: "feat/layout-ratchet", coordinating_creator_session_id: "coord-root" },
           { id: "other-root", name: "Sample Docs" },
           { id: "docs", name: "Docs worker", coordinating_creator_session_id: "other-root" },
@@ -328,7 +328,7 @@ async function startFixtureCanvas(t, saved = [], reports = [], { includeBuilds =
       rows: [
         { id: "task-1", title: "Audit overview layout", description: "Verify desktop and narrow viewports", status: "done" },
         { id: "task-2", title: "Verify release tracks", description: "Check Build 14 progress badges", status: "in_progress" },
-        { id: "task-3", title: "Await QA sign-off", description: "Waiting on release blocker clearance", status: "blocked" },
+        { id: "task-3", title: "Await QA sign-off", description: "Waiting on release blocker clearance", status: "blocked", ownerSessionId: "worker-release" },
         { id: "task-4", title: "Publish final PR", description: "Run CI and hand off for merge", status: "pending" },
         { id: "task-5", title: "Merge layout ratchet", description: "Checks green on head commit", status: "ready_to_merge" },
       ],
@@ -708,8 +708,19 @@ test("Session Board Canvas renders all scopes cleanly across desktop and narrow 
       await page.waitForSelector(requiredSelector, { timeout: 10_000 });
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
+      if (scope === "session") {
+        for (const section of [".task-meta", ".blocker-owner", ".dependency-context"]) {
+          const link = page.locator(section).getByRole("link", { name: "Open session for Await QA sign-off" });
+          assert.equal(await link.getAttribute("href", { timeout: 3000 }), "gh://sessions/worker-release");
+        }
+      }
       if (scope === "overview") {
         const summary = page.getByRole("region", { name: "Release progress" });
+        for (const section of [".ov-current", ".ov-release-queue-summary", ".ov-table"]) {
+          const link = page.locator(section).getByRole("link", { name: "Open session for Package Build 18 candidate" });
+          assert.equal(await link.getAttribute("href", { timeout: 3000 }), "gh://sessions/worker-release");
+          assert.equal(await page.locator(section).getByRole("link", { name: "Open session for Verify the installer" }).count(), 0);
+        }
         const checkOrder = async (builds) => {
           const labels = builds.map((n) => `Build ${n}`);
           assert.deepEqual(await summary.locator(".ov-summary-row strong").evaluateAll((nodes) =>

@@ -172,6 +172,7 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .task-card > summary { padding: 11px 10px; }
 .task-card > summary:hover { background: color-mix(in srgb, var(--ck-fg) 3%, transparent); }
 .task-card[open] { border-color: color-mix(in srgb, var(--ck-accent) 45%, var(--ck-border)); }
+.task-card:not([open]) > .task-detail { display: none; }
 .task-card.selected-task { border-color: var(--ck-accent); }
 .milestone-card { border-top: 2px solid color-mix(in srgb, var(--ck-accent) 55%, var(--ck-border)); }
 .task-card > summary:focus-visible { outline-offset: -2px; }

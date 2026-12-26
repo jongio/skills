@@ -339,6 +339,7 @@ export function resolveScopedRepoTargets({
 }
 
 export function buildProjectOverview({
+  ownerLinks = new Map(),
   ownership = { mode: "unconfigured", coordinatorId: null, coordinatorTitle: null, coordinatorDeepLink: null, dbStatus: "missing", dbError: null },
   projectConfig = { hasTable: false, settings: null, configuredRepos: [], omittedKeyCount: 0, updatedAt: null },
   projectQueue = { hasTable: false, items: [], truncated: false },
@@ -372,6 +373,7 @@ export function buildProjectOverview({
       });
       return {
         ...item,
+        ownerDeepLink: ownerLinks.get(item.ownerSessionId) || owner?.deepLink || null,
         ownerSession: owner
           ? {
               id: owner.id,

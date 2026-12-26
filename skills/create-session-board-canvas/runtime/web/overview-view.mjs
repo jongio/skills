@@ -1,6 +1,7 @@
 import { html, useState } from "/kit/core-client.mjs";
 import { Icon } from "/kit/icons.mjs";
 import { safeDeepLinkUrl } from "./deeplinks.mjs";
+import { TaskSessionLink } from "./fleet-view.mjs";
 import { safeHttpsUrl, timestamp } from "./view-model.mjs";
 
 const list = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
@@ -288,6 +289,11 @@ function releaseTrackStatusBadge(status) {
   return { label: "Status unknown", tone: "muted" };
 }
 
+function ownerLabel(item) {
+  if (item.ownerDeepLink) return "Assigned";
+  return item.ownerSessionId || item.ownerUnavailable ? "Owner unavailable" : "Unassigned";
+}
+
 function ReleaseItem({ item }) {
   const status = queueStatusBadge(item.status);
   const waiting = item.ownerWaiting && item.status === "in_progress";
@@ -295,8 +301,9 @@ function ReleaseItem({ item }) {
     <div>
       <strong>${item.title}</strong>
       ${item.blocker && html`<div class=${item.status === "blocked" ? "tone-danger" : "ck-caption"}>${item.blocker}</div>`}
-      <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : item.ownerSessionId ? "Owner unavailable" : "Unassigned"} · <code>${item.id}</code>
+      <div class="ck-caption">${item.ownerTitle ? `Owner: ${item.ownerTitle}` : ownerLabel(item)} · <code>${item.id}</code>
         ${item.localCommit && html` · Local commit <code>${item.localCommit.slice(0, 8)}</code>`}
+        <${TaskSessionLink} task=${item} />
       </div>
     </div>
     <${Badge} tone=${waiting ? "attention" : status.tone}>${waiting ? "Needs input" : status.label}</${Badge}>
@@ -659,7 +666,8 @@ function QueueWorkstreamCard({ queue, onInspectSession, filter, setFilter }) {
                       <span class=${`status-dot tone-${item.ownerSession.activity === "busy" ? "success" : item.ownerSession.activity === "waiting" ? "attention" : "muted"}`}></span>
                       <span>${item.ownerSession.title}</span>
                     </button>
-                  ` : item.ownerSessionId ? html`<code title=${item.ownerSessionId}>${item.ownerSessionId.slice(0, 8)}</code>` : html`<span class="ck-muted">-</span>`}
+                  ` : html`<span class="ck-muted">${ownerLabel(item)}</span>`}
+                  <${TaskSessionLink} task=${item} />
                 </td>
                 <td><${Badge} tone=${st.tone}>${st.label}</${Badge}></td>
               </tr>`;
@@ -673,7 +681,7 @@ function QueueWorkstreamCard({ queue, onInspectSession, filter, setFilter }) {
       <details class="ov-cancelled-disclosure">
         <summary>Cancelled items (${cancelled.length})</summary>
         <ul class="plain-list">
-          ${cancelled.map((item) => html`<li key=${item.id}><code>${item.id}</code> · ${item.title}</li>`)}
+          ${cancelled.map((item) => html`<li key=${item.id}><code>${item.id}</code> · ${item.title} <${TaskSessionLink} task=${item} /></li>`)}
         </ul>
       </details>
     `}

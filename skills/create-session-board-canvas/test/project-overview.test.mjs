@@ -716,6 +716,42 @@ test("canonical assignments exclude historical references without dropping legac
   assert.deepEqual(tracks(owners).map((t) => t.id), ["example-org/app::build:17", "example-org/tools::build:18"]);
 });
 
+test("nested project owns its queue and resolves only its workers even with partial host lists", async (t) => {
+  const host = { id: "project", parent_session_id: "chat", session_type: "agent" };
+  const worker = { id: "worker", name: "Install", coordinating_creator_session_id: host.id, app_url: "gh://sessions/worker" };
+  let partial = false;
+  const archived = { id: "archived", archived: true, coordinating_creator_session_id: host.id };
+  const fleet = createFleetService({
+    hostSessionId: host.id,
+    executeHostTool: async (name) => {
+      if (name === "list_sessions_and_chats") return partial ? [host] : [
+        { id: "chat", type: "chat" }, host, worker, archived, { id: "other", parent_session_id: "chat" },
+      ];
+      if (name === "get_sessions_status") return partial ? [host, worker, archived] : [host];
+      return [];
+    },
+    workerClient: { scan: async ({ ownerSessionId }) => ({
+      sessions: [],
+      projectOwner: { sessionId: ownerSessionId, dbStatus: "ok", queue: { hasTable: true,
+        items: ["worker", "other", null, "archived", "missing"].map((ownerSessionId, i) => ({
+          id: `Q-${i}`, title: "Build 8", status: "queued", ownerSessionId,
+        })) } },
+    }) },
+  });
+  t.after(() => fleet.shutdown());
+  for (partial of [false, true]) {
+    const { overview } = await fleet.refreshFleet();
+    assert.equal(overview.identity.coordinatorId, host.id);
+    const items = overview.releaseTracks[0].queueItems;
+    assert.equal(items.find((q) => q.id === "Q-0").ownerDeepLink, worker.app_url);
+    assert.equal(items.find((q) => q.id === "Q-1").ownerDeepLink, null);
+    assert.equal(items.find((q) => q.id === "Q-2").ownerSessionId, null);
+    assert.equal(items.find((q) => q.id === "Q-3").ownerDeepLink, null);
+    assert.equal(items.find((q) => q.id === "Q-4").ownerDeepLink, null);
+    assert.ok(!overview.identity.scopedSessionIds.includes("other"));
+  }
+});
+
 test("Project release assignments override incidental build mentions and respect repository scope", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

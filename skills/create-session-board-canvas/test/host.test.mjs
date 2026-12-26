@@ -331,6 +331,33 @@ test("the actual board entrypoint refreshes canonical tracking without recursive
   }
 });
 
+test("slow worker startup and warm queue reads have separate bounded budgets", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "board-slow-queue-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "session.db");
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE project_queue (id TEXT, title TEXT); INSERT INTO project_queue VALUES ('Q-1','Ship')");
+  db.close();
+  const preload = `
+    import { isMainThread } from "node:worker_threads";
+    import { DatabaseSync } from "node:sqlite";
+    if (!isMainThread) {
+      const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 550);
+      pause();
+      const exec = DatabaseSync.prototype.exec;
+      DatabaseSync.prototype.exec = function(sql) { pause(); return exec.call(this, sql); };
+    }`;
+  const result = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, "-e", `
+    import { readProjectQueueFileAsync } from ${JSON.stringify(new URL("../runtime/queue-source.mjs", import.meta.url).href)};
+    import assert from "node:assert/strict";
+    for (let i = 0; i < 2; i++) {
+      const out = await readProjectQueueFileAsync(${JSON.stringify(file)}, 200);
+      assert.equal(out.rows[0]?.id, "queue:Q-1", out.error);
+    }
+  `], { encoding: "utf8", timeout: 10000, windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("readSessionSources projects project_queue rows and dependencies while excluding cancelled entries", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "board-queue-source-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -342,6 +369,7 @@ test("readSessionSources projects project_queue rows and dependencies while excl
         title TEXT NOT NULL,
         kind TEXT NOT NULL,
         priority TEXT NOT NULL DEFAULT 'P1',
+        owner_session_id TEXT DEFAULT '',
         target_repo TEXT NOT NULL,
         predicted_surfaces TEXT NOT NULL DEFAULT '[]',
         ratchet INTEGER NOT NULL DEFAULT 0,
@@ -354,6 +382,7 @@ test("readSessionSources projects project_queue rows and dependencies while excl
       "INSERT INTO project_queue (id, title, kind, priority, target_repo, predicted_surfaces, ratchet, status, depends_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     ins.run("Q-01", "Fix layout", "ux", "P1", "example-org/sample-app", '["Header","Nav"]', 1, "in_progress", "[]");
+    db.exec("UPDATE project_queue SET owner_session_id = 'worker-layout' WHERE id = 'Q-01'");
     ins.run("Q-02", "Follow-up parity", "bug", "P1", "example-org/sample-app", '["Site"]', 0, "queued", '["Q-01","Q-03"]');
     ins.run("Q-03", "Dropped option", "bug", "P2", "example-org/sample-app", "[]", 0, "cancelled", "[]");
     ins.run("Q-04", "Completed check", "ratchet", "P1", "example-org/sample-app", "[]", 1, "done", "[]");
@@ -402,6 +431,7 @@ test("readSessionSources projects project_queue rows and dependencies while excl
     readSources: () => readSessionSources(dynamicSession),
   });
   await service.refresh();
+  assert.equal(service.snapshot().tasks.find((task) => task.id === "queue:Q-01").ownerSessionId, "worker-layout");
   await service.update(
     { action: "goal", goalId: "g-queue", title: "Queue goal", taskIds: ["queue:Q-01"] },
     { id: "primary", primary: true },
@@ -552,7 +582,9 @@ test("readSessionSources projects project_queue rows and dependencies while excl
       const asyncLocked = await readProjectQueueFileAsync(join(dir, "session.db"), 80);
       assert.equal(asyncLocked.ok, false);
       assert.ok(timerTicks >= 2, `expected event loop to stay responsive during locked SQLite read (ticks=${timerTicks})`);
-      await assert.rejects(readSessionSources(session, 500), /project_queue read failed/i);
+      assert.match(asyncLocked.error, /locked|busy/i);
+      await assert.rejects(readSessionSources(session), /project_queue read failed: .*locked/i);
+      await assert.rejects(readSessionSources(session, 1), /Session progress source read timed out/);
     } finally {
       clearInterval(tick);
     }
