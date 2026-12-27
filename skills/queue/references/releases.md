@@ -40,6 +40,29 @@ Only when `project_queue` exists and `PRAGMA table_info(project_queue)` has no `
 4. **Ship:** set `shipping` while the release is being published or rolled out.
 5. **Done:** set `released` and record `shipped_at` (and the final `version`) once it is live. Use `cancelled`
    when the user drops it.
+   - **Internal builds:** an internal or engineering-only release has no public live moment. Set it `released`,
+     with `shipped_at`, once its work is merged and verified on its channel.
+   - **Superseded releases:** when a later shipped release replaces an older unfinished one, close the older one:
+     `released` (with `shipped_at`) if its work shipped in the later build, otherwise `cancelled`. Name the
+     superseding release in `summary`, such as `Superseded by build-2; its work shipped there.`
+6. **Unresolved items:** when a release reaches `released` or `cancelled`, move each of its `queued`,
+   `in_progress`, or `blocked` items to the next active release (set `release_id`; clear it when none is active),
+   keeping their status and owner. Close an item only on verified completion (`done`) or an explicit cancellation
+   with its worker confirmed stopped (`cancelled`). Every item left open needs an owner session or a blocker reason
+   in its `description`.
 
 On every change, refresh `summary` and `updated_at`. A blocked item keeps the release in its current status and
-puts the blocker in `summary`. Move items between releases by updating `release_id`; never delete release rows.
+puts the blocker in `summary`, unless the internal-build or superseded rule closes the release; then step 6 moves
+the item. Move items between releases by updating `release_id`; never delete release rows.
+
+## Reconcile on wake
+
+On each coordinator wake or heartbeat, check active releases (`planned`, `in_progress`, `testing`, or `shipping`):
+
+- any with no `updated_at` change in 6 or more hours;
+- any older than a release that is already `released` for the same `target_repo`.
+
+Apply the lifecycle rules above to fix each one (close it, supersede it, or move its items). If it really is still
+open, record why in `summary`. Either way, refresh `updated_at`. Example: `build-1.5` (engineering-only, merged and
+verified) sits in `testing` after `build-2` shipped, so set it `released` with `shipped_at` and move its blocked
+item to `build-2.5` or close it.
