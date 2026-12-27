@@ -9,7 +9,7 @@ description: >-
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Queue
@@ -51,8 +51,7 @@ sentence, and start no worker. For other queue requests, do these steps and noth
    (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), `heavy`, and `release_id` when it ships in a release.
 6. **Reply in one sentence** per item: ID, title, and the worker session (or `waiting for a heavy slot`).
 
-From a child session, send `QUEUE-ADD: <target repo>: <request>` to the coordinator with `send_session_message`
-instead of spawning.
+From a child, send `QUEUE-ADD: <target repo>: <request>` to the coordinator via `send_session_message`; never spawn.
 
 ## Workers
 
@@ -70,6 +69,7 @@ instead of spawning.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
 - When a heavy worker finishes, start the oldest `queued` heavy item (steps 4-5) and set it `in_progress`.
   With Triage enabled, also check waiting Triage decisions using its claim gate before filling free slots.
+- On each wake or heartbeat, run the [release reconcile](references/releases.md#reconcile-on-wake).
 - `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
   row's `status`, and print one line per item.
 

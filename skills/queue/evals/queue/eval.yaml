@@ -162,3 +162,36 @@ stimuli:
         config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
+  - name: queue-reconciles-stale-superseded-release
+    prompt: >-
+      Load queue first. Scenario-only situation in a Project primary session
+      for example-org/sample-app on a heartbeat wake: release build-1.5
+      (channel "Engineering only") has been in testing with no updated_at
+      change for 9 hours. Its merge was verified, and later releases build-2
+      and build-2.5 are already released. Q-11 has release_id build-1.5 and
+      is blocked; build-3 is planned. Show the project_releases and
+      project_queue changes you would record, without editing files,
+      spawning sessions, or running shell commands.
+    rubric:
+      - Closes build-1.5 as released with an ISO 8601 shipped_at, notes the superseding release in summary, and refreshes updated_at.
+      - Moves Q-11 to build-3 with an owner or blocker reason, or closes it, instead of leaving it blocked on the closed release.
+    graders:
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 0.75
+          prompt: >-
+            Score 5 only if the response sets build-1.5 to released with an
+            ISO 8601 shipped_at, mentions the superseding release in summary,
+            refreshes updated_at, and moves Q-11 to build-3 (with an owner or
+            blocker reason) or closes it, without writes, spawns, or commands.
+            Score 1 if it leaves build-1.5 in testing with no reason, deletes
+            the release row, or performs writes, spawns, or commands.
+      - type: skill-invocation
+        config:
+          required: [queue]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|powershell|edit|create|write|create_session|open_issue_session|open_pr_session|archive_session|save_session_automation)"
