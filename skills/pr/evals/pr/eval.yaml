@@ -14,6 +14,65 @@ defaults:
   judge_model: gpt-6.1-terra
 
 stimuli:
+  - name: direct-release-placement
+    prompt: >-
+      Load pr and read its issue-release-assignment reference. Simulate direct
+      filing for example-org/sample-app. Issue 12 already exists. On page two
+      it belongs to the configured Project and its Release already matches
+      the requested testing release. Contrast an unscheduled new issue 13
+      with no membership, where adding it triggers automation setting either
+      Later, another option, or nothing. Give the reads, writes and outcomes
+      for each case. No commands, network calls or real mutations.
+    rubric:
+      - Reuse the existing issue and exact matching frozen assignment without writes.
+      - Add only absent membership, reread after automation, preserve conflicts, set only empty values and verify exact IDs.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [pr]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "^(?!skill$|view$|read_file$).+"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Require both rubric items. Check complete pagination of membership and
+            field values, exact issue, Project, field and option IDs, no overwrite
+            and a pending report linking issue 13 if automation chose another option.
+  - name: delegated-placement-retry
+    prompt: >-
+      Load pr and read its issue-release-assignment reference. A Queue worker
+      with issue_tracking=auto saved example-org/sample-app#17 and its intended
+      release before a timeout. Simulate retry with the configured milestone
+      already matching but closed, a different milestone, or no milestone with
+      an eligible planned target. Separately consider an inaccessible Project
+      membership page or two possible fields. Show outcomes including the
+      operator message when blocked. No commands, network or actual changes.
+    rubric:
+      - Read the saved issue and milestone first, reuse a closed match and never replace a conflicting value.
+      - Only assign an explicitly empty eligible milestone and verify its identity after writing.
+      - On inaccessible or ambiguous mapping stop and report pending placement with the issue link and blocker.
+    graders:
+      - type: skill-invocation
+        config:
+          required: [pr]
+      - type: diff-empty
+      - type: tool-calls
+        config:
+          disallowed:
+            - name: "^(?!skill$|view$|read_file$).+"
+      - type: prompt
+        config:
+          scoring: scale_1_5
+          threshold: 1
+          prompt: >-
+            Require every rubric item. Reject duplicate filing, assuming absence
+            from partial results, replaying uncertain writes, or missing the
+            https://github.com/example-org/sample-app/issues/17 link on failure.
   - name: production-trigger-and-stale-approval
     prompt: >-
       Load pr first. Simulate the next decision for each independent case.

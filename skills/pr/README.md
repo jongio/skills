@@ -142,8 +142,10 @@ workflow or a Project worker files is deduped, created once, placed in the
 existing GitHub release tracker (a Project single-select release field, or
 milestones already used as the tracker), and verified by readback. Explicit
 scope wins, unscheduled work goes to `Later`, and only `planned` or
-`in_progress` releases accept new issues. Blocked placement is reported as
-**issue filed, release assignment pending** without creating a duplicate.
+`in_progress` releases accept new issues. Check existing placement on creation,
+reuse and retry. Keep matching assignments even when frozen, and recheck after
+adding a Project item so automation's choices are preserved. Conflicts and
+unverified placement show **issue filed, release assignment pending** with the issue link.
 Projects without release records file issues unchanged. See the
 [issue release assignment contract](references/issue-release-assignment.md).
 

@@ -3,7 +3,7 @@ name: pr
 description: >-
   **WORKFLOW SKILL** - A checklist for taking changes through PR preflight, review, CI, and merge. USE FOR: /pr, prepare, submit, monitor, fix feedback, or merge a PR. DO NOT USE FOR: non-PR git cleanup (use git-tidy) or standalone test audits (use test-doctor).
 metadata:
-  version: "2.2.1"
+  version: "2.2.2"
 ---
 
 # PR Workflow
@@ -192,8 +192,9 @@ follow-ups, `issue_tracking=auto` workers) uses
 [PR and issue descriptions](references/pr-and-issue-descriptions.md) for its
 content and, in release-aware projects,
 [issue release assignment](references/issue-release-assignment.md) to dedupe,
-create once, place it in the configured release, and verify by readback.
-Report "issue filed, release assignment pending" when placement is blocked.
+create once, read existing placement before any assignment on creation, reuse
+or retry, and verify by readback. Preserve existing values. Report "issue filed,
+release assignment pending" with the issue link when placement is blocked.
 
 ## Safety
 

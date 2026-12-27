@@ -228,6 +228,18 @@ test("new issues get verified release placement only in release-aware projects",
   assert.match(descriptions, /\[issue release assignment\]\(issue-release-assignment\.md\)/);
 });
 
+test("direct and delegated filings read existing placement before any tracker write", async () => {
+  const read = async (file) => (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(normalizedSkill, /filing-only requests.*issue_tracking=auto.*issue-release-assignment\.md.*creation, reuse or retry/);
+  assert.match(await read("../../go/SKILL.md"), /issue_tracking=auto.*through `pr`'s Filing issues contract/);
+  assert.match(await read("../../queue/SKILL.md"), /File new issues through `pr` \(release-aware: item's release or `Later`\)/);
+  const rules = await read("../references/issue-release-assignment.md");
+  assert.match(rules, /Read first on creation, reuse and retry.*partial pages.*never as absence.*page through.*`projectItems` including archived.*Project ID and issue node ID.*Page through `fieldValues`.*Compare before writing/);
+  assert.match(rules, /milestone identity, not just title.*explicit null.*exact match needs no mutation, even if frozen or closed.*different value; never overwrite.*Only set a verified empty milestone/);
+  assert.match(rules, /Only add absent Project membership.*Repeat step 4 after adding.*automation.*compare again.*Only set a verified empty field.*exact match from step 4 after the last write/);
+  assert.match(rules, /issue filed, release assignment pending\*\* with the issue link, intended release and exact blocker/);
+});
+
 test("publish stage enforces a fail-closed confidentiality check before public posts", async () => {
   assert.match(normalizedSkill, /Verify repository visibility \(fail closed when unknown\)/);
   assert.match(normalizedSkill, /before pushing or posting any public PR title, body, comment, review reply, or issue update/);
@@ -277,6 +289,8 @@ test("eval spec covers private repo reviewer rules, comment resolution, and bala
   assert.doesNotMatch(evalSpec, /devx|devy/i);
   const cases = [...evalSpec.matchAll(/^  - name: (.+)$/gm)].map(([, name]) => name);
   assert.deepEqual(cases, [
+    "direct-release-placement",
+    "delegated-placement-retry",
     "production-trigger-and-stale-approval",
     "verified-private-owner-exception",
     "long-running-gate-and-approval-wait",
