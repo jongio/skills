@@ -52,7 +52,8 @@ Only when `project_queue` exists and `PRAGMA table_info(project_queue)` has no `
    in its `description`.
 
 On every change, refresh `summary` and `updated_at`. A blocked item keeps the release in its current status and
-puts the blocker in `summary`. Move items between releases by updating `release_id`; never delete release rows.
+puts the blocker in `summary`, unless the internal-build or superseded rule closes the release; then step 6 moves
+the item. Move items between releases by updating `release_id`; never delete release rows.
 
 ## Reconcile on wake
 
