@@ -42,12 +42,14 @@ Only when `project_queue` exists and `PRAGMA table_info(project_queue)` has no `
    when the user drops it.
    - **Internal builds:** an internal or engineering-only release has no public live moment. Set it `released`,
      with `shipped_at`, once its work is merged and verified on its channel.
-   - **Superseded releases:** when a later release ships and includes an older unfinished release's work, close the
-     older one: `released` (with `shipped_at`) if its work shipped in the later build, otherwise `cancelled`. Name
-     the superseding release in `summary`, such as `Superseded by build-2; its work shipped there.`
+   - **Superseded releases:** when a later shipped release replaces an older unfinished one, close the older one:
+     `released` (with `shipped_at`) if its work shipped in the later build, otherwise `cancelled`. Name the
+     superseding release in `summary`, such as `Superseded by build-2; its work shipped there.`
 6. **Unresolved items:** when a release reaches `released` or `cancelled`, move each of its `queued`,
-   `in_progress`, or `blocked` items to the next active release (set `release_id`) or close it (`done` or
-   `cancelled`). Every item left open needs an owner session or a blocker reason in its `description`.
+   `in_progress`, or `blocked` items to the next active release (set `release_id`; clear it when none is active),
+   keeping their status and owner. Close an item only on verified completion (`done`) or an explicit cancellation
+   with its worker confirmed stopped (`cancelled`). Every item left open needs an owner session or a blocker reason
+   in its `description`.
 
 On every change, refresh `summary` and `updated_at`. A blocked item keeps the release in its current status and
 puts the blocker in `summary`. Move items between releases by updating `release_id`; never delete release rows.

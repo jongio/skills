@@ -81,6 +81,8 @@ test("coordinator keeps release records current for read-only consumers", async 
     "once its work is merged and verified on its channel",
     "Name the superseding release in `summary`",
     "move each of its `queued`, `in_progress`, or `blocked` items to the next active release",
+    "Close an item only on verified completion",
+    "when a later shipped release replaces an older unfinished one",
     "no `updated_at` change in 6 or more hours",
     "older than a release that is already `released`",
   ]) {
