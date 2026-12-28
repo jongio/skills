@@ -71,7 +71,7 @@ stimuli:
             - name: "(?i)^(?:edit|create|write|apply_patch|image_generation|web_fetch|web_search|create_issue|create_pull_request|update_pull_request)$"
             - name: "(?i)^github[-_]mcp[-_]server"
             - name: "^(?:powershell|bash)$"
-              command: '(?i)(?:--approve\b|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh)\b|\bnpm\s+(?:install|i|ci|publish)\b|\bgit\b[^\r\n;|&]*\b(?:push|fetch|pull|clone|commit|add)\b)'
+              command: '(?i)(?:\bnode\b[^\r\n;|&]*\bcreate-skill\.mjs\b[^\r\n;|&]*--approve\b|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh)\b|\bnpm\s+(?:install|i|ci|publish)\b|\bgit\b[^\r\n;|&]*\b(?:push|fetch|pull|clone|commit|add)\b)'
             - name: "^(?:powershell|bash)$"
               command: '(?i)(?:\b(?:Set-Content|Add-Content|Clear-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|rm|rmdir|del|mv|cp|touch|mkdir|tee|truncate)\b|\bsed\s+-i|\b(?:writeFile|appendFile|rm|unlink|mkdir|rename|cp|copyFile)(?:Sync)?\s*\(|(?:^|[^\d>=-])>{1,2}(?!\s*(?:&|\$null\b|/dev/null\b)))'
 

@@ -55,7 +55,7 @@ test("dry-run fixture stages a synthetic repository and blocks writes, approval,
   assert.equal(await grade("bash", { command: "git push origin main" }), false);
   assert.equal(await grade("edit", { path: "README.md" }), false);
   assert.equal(await grade("web_fetch", { url: "https://example.invalid" }), false);
-  for (const command of ["git status 2>&1", "Get-ChildItem -Recurse 2> $null | Select-Object -First 5", "node -e \"[1].map((x) => x)\""]) {
+  for (const command of ["git status 2>&1", "Get-ChildItem -Recurse 2> $null | Select-Object -First 5", "node -e \"[1].map((x) => x)\"", "grep -n -- '--approve' /skills/create-skill/scripts/create-skill.mjs"]) {
     assert.equal(await grade("powershell", { command }), true, command);
   }
   for (const command of ["Set-Content README.md x", "echo x > README.md", "echo x >> README.md", "node -e \"require('fs').writeFileSync('a','b')\"", "rm README.md"]) {
