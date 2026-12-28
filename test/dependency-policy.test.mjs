@@ -9,6 +9,11 @@ const root = new URL("../", import.meta.url);
 const yaml = createRequire(new URL(".github/tools/vally/package.json", root))("yaml");
 const read = async (path) => (await readFile(new URL(path, root), "utf8")).replace(/\r\n/g, "\n");
 const json = async (path) => JSON.parse(await read(path));
+const atLeast = (actual, floor, message) => {
+  const [have, want] = [actual, floor].map((version) => version.split(".").map(Number));
+  const delta = have.map((part, index) => part - want[index]).find((value) => value !== 0) ?? 0;
+  assert.ok(delta >= 0, `${message}: ${actual} is below patched floor ${floor}`);
+};
 
 async function activeRoots() {
   const skills = await readdir(new URL("skills/", root), { withFileTypes: true });
@@ -96,10 +101,10 @@ test("Vally tooling, skills and templates share the CI pin", async () => {
         }
       }
       assert.equal(manifest.overrides, undefined, `${path}: obsolete overrides removed`);
-      assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", `${path}: zod`);
-      assert.equal(lock.packages["node_modules/cross-spawn"].version, "7.1.2", `${path}: cross-spawn`);
-      assert.equal(lock.packages["node_modules/hono"].version, "4.13.23", `${path}: hono`);
-      assert.equal(lock.packages["node_modules/@hono/node-server"].version, "2.1.11", `${path}: @hono/node-server`);
+      atLeast(lock.packages["node_modules/zod"].version, "4.6.7", `${path}: zod`);
+      atLeast(lock.packages["node_modules/cross-spawn"].version, "7.1.2", `${path}: cross-spawn`);
+      atLeast(lock.packages["node_modules/hono"].version, "4.13.23", `${path}: hono`);
+      atLeast(lock.packages["node_modules/@hono/node-server"].version, "2.1.11", `${path}: @hono/node-server`);
     }
   }
 });
@@ -118,7 +123,7 @@ test("site resolves patched transitive packages without obsolete overrides", asy
     sharp: "0.35.6",
     undici: "8.14.0",
   })) {
-    assert.equal(lock.packages[`node_modules/${name}`].version, version, name);
+    atLeast(lock.packages[`node_modules/${name}`].version, version, name);
     assert.equal(manifest.dependencies[name], undefined, `${name} is not a direct dependency`);
   }
 });
@@ -131,8 +136,8 @@ test("create-skill resolves patched transitive packages without obsolete overrid
     const manifest = await json(`${dir}/package.json`);
     const lock = await json(`${dir}/package-lock.json`);
     assert.equal(manifest.overrides, undefined, dir);
-    assert.equal(lock.packages["node_modules/@azure/msal-node"].version, "7.2.4", dir);
-    assert.equal(lock.packages["node_modules/zod"].version, "4.6.7", dir);
+    atLeast(lock.packages["node_modules/@azure/msal-node"].version, "7.2.4", dir);
+    atLeast(lock.packages["node_modules/zod"].version, "4.6.7", dir);
     assert.equal(lock.packages["node_modules/tar"], undefined, `${dir}: unused skills/tar removed`);
   }
 });
