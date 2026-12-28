@@ -167,7 +167,7 @@ test("README registration targets the skill table and escapes Markdown separator
   }
 });
 
-test("Dependabot registration distinguishes skill-name prefixes", () => {
+test("Dependabot registration recognizes exact npm coverage regardless of key order", () => {
   const root = mkdtempSync(join(tmpdir(), "create-skill-dependabot-"));
   try {
     createRepositoryFixture(root);
@@ -188,6 +188,13 @@ test("Dependabot registration distinguishes skill-name prefixes", () => {
     const result = updates.get(dependabot);
     assert.match(result, /^\s*directory: \/skills\/foo\s*$/m);
     assert.match(result, /^\s*directory: \/skills\/foobar\s*$/m);
+    const reordered = `  - directories:
+      - /site
+      - /skills/foo
+    schedule:
+      interval: weekly
+    package-ecosystem: "npm"
+`;
     const grouped = `version: 2
 updates:
   - package-ecosystem: npm
@@ -203,12 +210,26 @@ updates:
       grouped.replace("/site", "/site\n"),
       grouped.replace("/site", "/site\n      # all skills"),
       grouped.replace("\n      - /site\n      - /skills/*", ' ["/site", "/skills/*"]'),
+      `version: 2\nupdates:\n${reordered}`,
+      `version: 2\nupdates:\n${reordered.replace("\n      - /site\n      - /skills/foo", ' ["/site", "/skills/*"]')}`,
+      'version: 2\nupdates:\n  - directory: /skills/foo\n    package-ecosystem: npm\n',
+      'version: 2\nupdates:\n  -\n    directory: /skills/foo\n    package-ecosystem: npm\n',
     ]) {
       writeFileSync(dependabot, config);
       assert.equal(buildRegistrationUpdates(profile, prefixedManifest, placeholderArt()).get(dependabot), config);
     }
-    writeFileSync(dependabot, grouped.replace("npm", "docker"));
-    assert.match(buildRegistrationUpdates(profile, prefixedManifest, placeholderArt()).get(dependabot), /directory: \/skills\/foo$/m);
+    for (const config of [
+      grouped.replace("npm", "docker"),
+      `version: 2\nupdates:\n${reordered.replace('"npm"', "docker")}  - directory: /site\n    package-ecosystem: npm\n`,
+      'version: 2\nupdates:\n  - package-ecosystem: docker\n    directory: /skills/foo\n',
+    ]) {
+      writeFileSync(dependabot, config);
+      assert.match(buildRegistrationUpdates(profile, prefixedManifest, placeholderArt()).get(dependabot), /  - package-ecosystem: npm\n    directory: \/skills\/foo\n/);
+    }
+    writeFileSync(dependabot, "version: 2\nupdates:\n - directory: /skills/foo\n   package-ecosystem: docker\n\nregistries: {}\n");
+    const withRegistries = buildRegistrationUpdates(profile, prefixedManifest, placeholderArt()).get(dependabot);
+    assert.match(withRegistries, /\n - package-ecosystem: npm\n   directory: \/skills\/foo\n/);
+    assert.match(withRegistries, /\n   open-pull-requests-limit: 2\n\nregistries: \{\}\n$/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

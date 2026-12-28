@@ -65,6 +65,16 @@ test("skill includes workflow, setup, go/pr routing, safety, and exit criteria",
   assert.match(skill, /^## Exit Criteria$/m);
 });
 
+test("optimization guidance separates disposable checks from publication across refs", async () => {
+  const reference = await readFile(new URL("../references/actions-optimizations.md", import.meta.url), "utf8");
+  const guidance = reference.split(/\r?\n/).find((line) => line.startsWith("- **Concurrency Cancellation**:"));
+  assert.ok(guidance);
+  assert.match(guidance, /cancel-in-progress: true` for PR-only checks and non-publishing previews/);
+  assert.match(guidance, /cancel-in-progress: false` for release publication and deployments, including tag-triggered releases and deployments from non-default branches/);
+  assert.match(guidance, /mixed workflows, separate the concurrency groups and cancellation policies by event or job purpose/);
+  assert.doesNotMatch(guidance, /github\.ref\s*!=/);
+});
+
 test("setup config, owner repo discovery, and multi-repo polling resolve and isolate repositories", async (t) => {
   disableAlertsForTest(t);
   const tempDir = await mkdtemp(path.join(tmpdir(), "ci-hound-setup-"));

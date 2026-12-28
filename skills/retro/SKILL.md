@@ -9,7 +9,7 @@ description: >-
   cleanup (use git-tidy), creating new skills (use create-skill), unrelated
   historical session audits.
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Retro

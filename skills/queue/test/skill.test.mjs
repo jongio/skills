@@ -99,6 +99,7 @@ test("coordinator keeps release records current for read-only consumers", async 
   assert.match(flat, /Keep \[release records\]\(references\/releases\.md\) current;/);
   assert.match(flat, /`heavy`, and `release_id` when it ships in a release/);
   assert.match(flat, /for a release-only update, just update them, reply once and refill/);
+  assert.match(flat, /On each wake or heartbeat, run the \[release reconcile\]\(references\/releases\.md#reconcile-on-wake\)/);
   for (const phrase of [
     "CREATE TABLE IF NOT EXISTS project_releases",
     "status TEXT NOT NULL DEFAULT 'planned'",
@@ -109,6 +110,13 @@ test("coordinator keeps release records current for read-only consumers", async 
     "For an existing `id`, keep its status and other lifecycle fields",
     "`project_releases` array in `<git-common-dir>/project-state.json`",
     "never delete release rows",
+    "once its work is merged and verified on its channel",
+    "Name the superseding release in `summary`",
+    "move each of its `queued`, `in_progress`, or `blocked` items to the next active release",
+    "Close an item only on verified completion",
+    "when a later shipped release replaces an older unfinished one",
+    "no `updated_at` change in 6 or more hours",
+    "older than a release that is already `released`",
   ]) {
     assert.ok(releases.includes(phrase), `missing release lifecycle: ${phrase}`);
   }
@@ -162,6 +170,7 @@ test("evals cover spawn intake, child forwarding, overlap, and status", () => {
     "queue-tracks-release-progress",
     "queue-prioritizes-active-build-work",
     "queue-rolls-authorized-releases-during-shipping",
+    "queue-reconciles-stale-superseded-release",
   ]) {
     assert.ok(names.includes(name), `missing eval ${name}`);
   }

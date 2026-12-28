@@ -41,7 +41,9 @@ owns the whole job, including the merge, and adds one line to the Project's
 - Keeps [release records](references/releases.md) in `project_releases`
   current (`planned` -> `in_progress` -> `testing` -> `shipping` ->
   `released`) and links queue items to the release they ship in with
-  `release_id`.
+  `release_id`. Internal builds close once merged and verified, superseded
+  releases close with a note, unresolved items move to the next release or
+  close, and each wake reconciles releases idle for 6+ hours.
 - Orders eligible work by [priority](references/priority.md) and a
   [rolling release window](references/releases.md#rolling-window): the
   delivery candidate and its actual prerequisites go first; isolated

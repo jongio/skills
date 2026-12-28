@@ -9,7 +9,7 @@ description: >-
   upgrades (use deps-doctor), community health files (use repo-ready), or a
   source-code security review.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # Test Doctor

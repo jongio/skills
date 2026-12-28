@@ -30,25 +30,25 @@
       "name": "create-gh-pages-site",
       "source": "./skills/create-gh-pages-site",
       "description": "Scaffold a working GitHub Pages site from a vetted template (static, Astro, React + Vite, Eleventy, or Jekyll) into your current repo by default, inject the correct base path for the target repo, wire the official GitHub Actions Pages deploy workflow, set the repo's Website link, and explain how to enable Pages.",
-      "version": "1.1.0"
+      "version": "1.1.1"
     },
     {
       "name": "create-skill",
       "source": "./skills/create-skill",
       "description": "Create and register a complete portable agent skill with instructions, tests, Vally evals, catalog metadata, and optional validated thumbnail art.",
-      "version": "1.3.1"
+      "version": "1.3.2"
     },
     {
       "name": "create-skills-repo",
       "source": "./skills/create-skills-repo",
       "description": "Create or safely upgrade a cross-agent skills marketplace repository with manifests, Vally, secure CI, Dependabot, a starter skill, and an optional GitHub Pages catalog.",
-      "version": "1.1.8"
+      "version": "1.1.10"
     },
     {
       "name": "naming-is-hard",
       "source": "./skills/naming-is-hard",
       "description": "Interactive naming assistant: profile what you're building, explore on-brief candidate names while a preference model learns your taste, then validate against real availability (domains via DNS + RDAP, GitHub, npm/PyPI/crates/RubyGems/NuGet, social handles) plus a trademark and existing-business screen. Every finalist rolls up to one of three verdicts: Deal Breaker, It's Complicated, or Perfect Match.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "repo-ready",
@@ -60,7 +60,7 @@
       "name": "eli5",
       "source": "./skills/eli5",
       "description": "Explain the subject already in context using plain language, a useful analogy, the proper grown-up terms, and an honest note about where the analogy stops working.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "dns-doctor",
@@ -84,7 +84,7 @@
       "name": "test-doctor",
       "source": "./skills/test-doctor",
       "description": "Audit test correctness, coverage, reliability, and maintenance; optionally repair material gaps without gaming the suite.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "pr",
@@ -102,43 +102,43 @@
       "name": "retro",
       "source": "./skills/retro",
       "description": "Close out a session with an evidence-backed task and feedback audit, source-skill improvements, and safely approved branch and worktree cleanup",
-      "version": "1.2.0"
+      "version": "1.2.1"
     },
     {
       "name": "doc-doctor",
       "source": "./skills/doc-doctor",
       "description": "Check changed documentation against code and fix material gaps.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "backlog-groom",
       "source": "./skills/backlog-groom",
       "description": "Groom GitHub backlogs across issue and source repositories, with or without Projects, using scoped evidence and approved changes.",
-      "version": "1.1.2"
+      "version": "1.1.3"
     },
     {
       "name": "refactor",
       "source": "./skills/refactor",
       "description": "Plan behavior-preserving refactoring with explicit scope, depth and risk choices.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "skill-doctor",
       "source": "./skills/skill-doctor",
       "description": "Learn from recent session feedback and trim skill bloat, with cached audits, a dedicated worktree, and one improvement PR.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "ci-doctor",
       "source": "./skills/ci-doctor",
       "description": "Diagnose, check, and optimize GitHub Actions workflows with stateless ETag-cached checkups, main failure root-cause repair in isolated worktrees, and workflow cost/security hardening.",
-      "version": "1.1.0"
+      "version": "1.1.2"
     },
     {
       "name": "session-statusline",
       "source": "./skills/session-statusline",
       "description": "Manage only the current session's active statusline pills and clear entries without deleting work or changing enabled components.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "create-session-board-canvas",
@@ -156,7 +156,7 @@
       "name": "eval-doctor",
       "source": "./skills/eval-doctor",
       "description": "Audit, author, and harden AI skill and prompt evaluations with Vally, github/evals, deterministic graders, and safe github/evals-action CI workflows.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "secops-doctor",
@@ -180,7 +180,7 @@
       "name": "ready",
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
-      "version": "1.2.0"
+      "version": "1.2.1"
     },
     {
       "name": "gut-check",

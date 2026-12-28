@@ -3,7 +3,7 @@ name: session-statusline
 description: >-
   Manage only the current session's active statusline pills and clear entries without deleting work or changing enabled components. USE FOR: name this session, custom statusline name, label this terminal session, rename session label, clear session name, clear statusline, clear footer pills, remove a PR pill, remove an issue pill, clear agent pills, track active session work, refresh session statusline. DO NOT USE FOR: PR delivery (use pr), issue implementation (use go), branch or worktree deletion (use git-tidy), terminal tab or window titles, built-in footer styling.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Session Statusline

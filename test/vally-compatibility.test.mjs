@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { glob, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Writable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -170,13 +170,39 @@ test("every SKILL.md uses only Agent Skills v1 top-level frontmatter keys", asyn
   }
 });
 
-test("go, gut-check, pr, and ready evals parse when YAML alias resolution is disabled", async () => {
-  for (const skill of ["go", "gut-check", "pr", "ready"]) {
-    const source = await readFile(new URL(`../skills/${skill}/evals/${skill}/eval.yaml`, import.meta.url), "utf8");
-    const document = yaml.parseDocument(source, { maxAliasCount: 0 });
-    assert.deepEqual(document.errors, [], skill);
-    assert.ok(document.toJS({ maxAliasCount: 0 }).stimuli.length > 0, skill);
+function yamlAliasUsage(source) {
+  const document = yaml.parseDocument(source, { maxAliasCount: 0 });
+  const usage = document.errors.map((error) => error.message);
+  yaml.visit(document, {
+    Alias(_, node) {
+      usage.push(`alias *${node.source}`);
+    },
+    Node(_, node) {
+      if (node.anchor) usage.push(`anchor &${node.anchor}`);
+    },
+    Pair(_, pair) {
+      if (yaml.isScalar(pair.key) && pair.key.value === "<<") usage.push("merge key <<");
+    },
+  });
+  return usage;
+}
+
+test("every eval spec parses without YAML anchors, aliases, or merge keys", async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const files = await Array.fromAsync(
+    glob(["**/eval.yaml", "**/*.eval.yaml", "**/.vally.yaml", ".copilot/**/*.eval.yaml", ".copilot/**/eval.yaml"], {
+      cwd: root,
+      exclude: (path) => ["node_modules", ".git", "vally-results"].includes(basename(String(path?.name ?? path))),
+    }),
+  );
+  assert.ok(files.length > 20, "expected to discover eval specs");
+  for (const file of files) {
+    const source = await readFile(join(root, file), "utf8");
+    assert.deepEqual(yamlAliasUsage(source), [], file);
   }
+
+  assert.deepEqual(yamlAliasUsage("a: &x {b: 1}\nc: *x\n"), ["anchor &x", "alias *x"]);
+  assert.deepEqual(yamlAliasUsage("a: {b: 1}\nc:\n  <<: {d: 2}\n"), ["merge key <<"]);
 });
 
 test("migrated agent environments still stage every fixture block", async () => {

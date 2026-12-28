@@ -15,7 +15,7 @@ description: >-
   (Vercel/Netlify/Azure), deploying an existing app without a Pages target, or
   plain web pages unrelated to GitHub Pages.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Create GitHub Pages Site
