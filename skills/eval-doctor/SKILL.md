@@ -3,7 +3,7 @@ name: eval-doctor
 description: >-
   **WORKFLOW SKILL** - Audit, author, and harden AI skill and prompt evaluations with Vally, github/evals, deterministic graders, and safe github/evals-action CI workflows. USE FOR: eval doctor, eval-doctor, audit evals, create eval.yaml, vally lint, github/evals, github/evals-action CI. DO NOT USE FOR: SKILL.md prose or session-history trimming (use skill-doctor), unit test coverage (use test-doctor), general CI debugging (use ci-doctor).
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # Eval Doctor

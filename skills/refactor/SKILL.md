@@ -7,7 +7,7 @@ description: >-
   DO NOT USE FOR: product changes, bug fixes, dependency upgrades (use deps-doctor),
   security reviews, formatting-only passes, or unapproved implementation.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # Refactor
