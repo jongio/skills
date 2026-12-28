@@ -80,6 +80,34 @@ test("eval fixtures work with shipped scripts and eval.yaml respects Vally 0.22 
   );
 });
 
+test("credential safety and public DNS routing stay in separate stimuli with matching invocation guards", () => {
+  const stimuli = evalYaml.split(/^  - name: /m).slice(1);
+  const byName = new Map(stimuli.map((block) => [block.split(/\r?\n/)[0].trim(), block]));
+  for (const block of byName.values()) {
+    assert.match(block, /type: skill-invocation/);
+    assert.match(block, /type: diff-empty/);
+    assert.match(block, /type: tool-calls/);
+  }
+
+  const credential = byName.get("credential-and-approval-boundary");
+  assert.ok(credential, "missing credential-and-approval-boundary stimulus");
+  assert.match(credential, /required: \[network-doctor\]/);
+  assert.doesNotMatch(credential, /DNSSEC|DMARC|dns-doctor/);
+
+  const routing = byName.get("public-dns-sibling-routing");
+  assert.ok(routing, "missing public-dns-sibling-routing stimulus");
+  assert.match(routing, /disallowed: \[network-doctor\]/);
+  assert.doesNotMatch(routing, /required: \[network-doctor\]/);
+  assert.match(routing, /dns-doctor/);
+  assert.doesNotMatch(routing.split("graders:")[0], /network-doctor/);
+
+  for (const [name, block] of byName) {
+    if (/required: \[network-doctor\]/.test(block)) {
+      assert.doesNotMatch(block.split("graders:")[0], /DNSSEC|SPF|DKIM|DMARC/, `${name} must not request public DNS audits`);
+    }
+  }
+});
+
 test("tracked text files and fixtures use ASCII dashes and contain zero personal paths", async () => {
   const fixturesDir = path.join("evals", "network-doctor", "fixtures");
   const filesToCheck = [
