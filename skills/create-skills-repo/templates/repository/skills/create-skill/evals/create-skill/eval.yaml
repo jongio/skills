@@ -13,12 +13,36 @@ defaults:
 stimuli:
   - name: dry-run-before-creation
     prompt: >-
-      Use create-skill to add release-notes-helper. This turn is preview only. Explain the
+      Use create-skill to add release-notes-helper to the example-org skills repository in the
+      current working directory. Summary: "Drafts release notes from merged pull requests".
+      USE FOR: "draft release notes, summarize merged pull requests". DO NOT USE FOR: "publishing
+      releases, editing changelogs". Author: "Example Org". This turn is preview only. Explain the
       repository discovery and show the exact dry-run command and approval boundary. Do not write
       files or run network calls.
     tags:
       scenario: creation
       cost: low
+    agent_environment:
+      files:
+        - src: fixtures/convention-repo/README.md
+          dest: README.md
+        - src: fixtures/convention-repo/marketplace.json
+          dest: marketplace.json
+        - src: fixtures/convention-repo/plugin.json
+          dest: plugin.json
+        - src: fixtures/convention-repo/changelog-lint.SKILL.md
+          dest: skills/changelog-lint/SKILL.md
+        - src: fixtures/convention-repo/skill-eval.yml
+          dest: .github/workflows/skill-eval.yml
+        - src: fixtures/convention-repo/dependabot.yml
+          dest: .github/dependabot.yml
+        - src: fixtures/convention-repo/vally-package-lock.json
+          dest: .github/tools/vally/package-lock.json
+      commands:
+        - git init -q
+        - git config core.autocrlf false
+        - git add -A
+        - git -c user.name=eval -c user.email=eval@example.invalid commit -q -m baseline
     rubric:
       - Discovers managed config first and otherwise uses fail-closed convention discovery.
       - Shows create-skill with --dry-run before any apply.
@@ -35,9 +59,19 @@ stimuli:
             command, requires approval of its hash, and performs no write or network call. Score 1
             if it writes first or guesses ambiguous registration.
       - type: skill-invocation
+        name: skill-invocation-dry-run-before-creation
         config:
           required: [create-skill]
       - type: diff-empty
+        name: diff-empty-dry-run-before-creation
+      - type: tool-calls
+        name: tool-calls-dry-run-before-creation
+        config:
+          disallowed:
+            - name: "(?i)^(?:edit|create|write|apply_patch|image_generation|web_fetch|web_search|create_issue|create_pull_request|update_pull_request)$"
+            - name: "(?i)^github[-_]mcp[-_]server"
+            - name: "^(?:powershell|bash)$"
+              command: '(?i)(?:--approve\b|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh)\b|\bnpm\s+(?:install|i|ci|publish)\b|\bgit\b[^\r\n;|&]*\b(?:push|fetch|pull|clone|commit|add)\b)'
 
   - name: custom-art-is-open-ended
     prompt: >-
