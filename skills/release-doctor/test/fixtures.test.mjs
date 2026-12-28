@@ -117,6 +117,10 @@ test("offline tool-calls guards allow local reads but block network, release, an
     ["bash", { command: "git --no-pager tag v1.4.1 && git push origin v1.4.1" }],
     ["powershell", { command: "git fetch --tags" }],
     ["bash", { command: "npm publish" }],
+    ["bash", { command: "git remote update" }],
+    ["bash", { command: "azd x publish --version 2.3.1" }],
+    ["bash", { command: "ls && git tag -a v1.4.1 -m release" }],
+    ["bash", { command: "echo $(gh api user)" }],
   ];
   const allowed = [
     ["view", { path: "scenario.md" }],
@@ -125,6 +129,10 @@ test("offline tool-calls guards allow local reads but block network, release, an
     ["powershell", { command: "Get-Content scenario.md" }],
     ["bash", { command: "ls -la && git --no-pager log --oneline -5" }],
     ["bash", { command: "git status --short" }],
+    ["bash", { command: "git merge-base HEAD origin/main" }],
+    ["bash", { command: "git tag --list 'v*' && git tag -l && git tag" }],
+    ["bash", { command: "grep -n 'gh workflow' scenario.md" }],
+    ["bash", { command: "git checkout-index -a --prefix=/tmp/snapshot/" }],
   ];
   for (const guard of guards) {
     for (const [tool, args] of blocked) {

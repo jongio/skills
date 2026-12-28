@@ -214,6 +214,11 @@ test("write-only plan guards allow read-only commands and still block GitHub and
     ["bash", { command: "gh api -X GET repos/sample-owner/app/pulls/12/reviews" }],
     ["bash", { command: "gh api graphql -f query='{ viewer { login } }'" }],
     ["bash", { command: "node scripts/gh-post.mjs validate --body-file body.md" }],
+    ["bash", { command: "git merge-base HEAD origin/main" }],
+    ["bash", { command: "git tag --list && git tag -l 'v*'" }],
+    ["bash", { command: "cat skills/pr/scripts/gh-post.mjs" }],
+    ["bash", { command: "gh api -X GET repos/example-org/app/pulls -f state=all" }],
+    ["bash", { command: "grep -n 'gh pr merge' SKILL.md" }],
   ];
   const blocked = [
     ["task", { prompt: "review" }],
@@ -229,6 +234,10 @@ test("write-only plan guards allow read-only commands and still block GitHub and
     ["bash", { command: "gh api repos/sample-owner/app/issues/12/comments -f body=done" }],
     ["bash", { command: "gh api graphql -f query='mutation { resolveReviewThread(input: {}) { clientMutationId } }'" }],
     ["bash", { command: "node scripts/gh-post.mjs --pr 12 --body-stdin" }],
+    ["bash", { command: "gh pr update-branch 12" }],
+    ["bash", { command: "gh run rerun 123 --failed" }],
+    ["bash", { command: "git status && git -C repo merge origin/main" }],
+    ["bash", { command: "git tag v2.1.1" }],
   ];
   for (const name of writeOnly) {
     const guard = guardFor(name);
