@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "3.1.9"
+      "version": "3.1.10"
     },
     {
       "name": "statuslines",
@@ -180,7 +180,7 @@
       "name": "ready",
       "source": "./skills/ready",
       "description": "Check whether a change is ready to commit or submit for review, with evidence for each required check.",
-      "version": "1.2.0"
+      "version": "1.2.1"
     },
     {
       "name": "gut-check",

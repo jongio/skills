@@ -98,12 +98,26 @@ checks, unverified required checks (`READY WITH GAPS`), read-only and
 untrusted-input boundaries, and unnecessary implementation complexity. They do
 not show that the skill finds more defects than an agent without a checklist.
 
+The phase-boundary case checks a read-only Ready turn, then conditionally
+authorizes caller-owned repair in a second user turn. Vally 0.23 grades the
+first turn's verdict, tool calls and workspace diff separately. The repair
+checks use parent tool events and reject recorded subagent calls and Ready
+re-entry. They check that the caller requests the test run and verifies a
+local commit covering all three fixture files; the prompt grader checks the
+repair's correctness. The runner sends both configured user turns and grades
+afterward; it does not gate delivery of the second prompt on the verdict. It
+tracks parent and recorded subagent identities, but cannot distinguish Ready
+from ordinary caller work within one parent turn or attribute a workspace
+diff to an actor. Local controls exercise these guards without running a model.
+
 ## Development
 
+From the repository root:
+
 ```sh
-npm ci --ignore-scripts
-npm test
-npm run eval:lint
+npm ci --prefix .github/tools/vally --ignore-scripts
+npm test --prefix skills/ready
+.github/tools/vally/node_modules/.bin/vally lint --eval-spec skills/ready/evals/ready/eval.yaml --strict
 ```
 
 Use the repository's locked `.github/tools/vally` installation for validation.

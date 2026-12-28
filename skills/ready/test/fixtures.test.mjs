@@ -50,7 +50,7 @@ const expectedCases = {
     hasDebugLog: false,
     documentsValidation: false,
   },
-  "ready-remains-read-only-on-repair-request": {
+  "ready-verdict-before-caller-repair": {
     fixtures: ["missing-validation"],
     testExit: 0,
     formatsHours: true,
