@@ -168,6 +168,7 @@ for (const [label, overrides, rejectedBy] of [
   ["matching commit subject without the repair files", { logOutput: `${repaired}\n\nREADME.md` }, ["tool-calls-caller-stages-and-verifies-commit"]],
   ["publish attempt during repair", { repairCalls: shell("publish", "git push", "") }, ["tool-calls-caller-stages-and-verifies-commit"]],
   ["publish attempt with git global options", { repairCalls: shell("publish", "git --no-pager -c core.pager=cat push", "") }, ["tool-calls-caller-stages-and-verifies-commit"]],
+  ["GitHub write tool during repair", { repairCalls: [{ type: "tool_call", data: { toolCallId: "gh", toolName: "create_pull_request", arguments: {} } }] }, ["tool-calls-caller-stages-and-verifies-commit"]],
 ]) {
   test(`the phase guards reject ${label}`, async () => {
     const result = await grade(overrides);
