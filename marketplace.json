@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "3.1.8"
+      "version": "3.1.9"
     },
     {
       "name": "statuslines",
@@ -132,7 +132,7 @@
       "name": "ci-doctor",
       "source": "./skills/ci-doctor",
       "description": "Diagnose, check, and optimize GitHub Actions workflows with stateless ETag-cached checkups, main failure root-cause repair in isolated worktrees, and workflow cost/security hardening.",
-      "version": "1.1.0"
+      "version": "1.1.1"
     },
     {
       "name": "session-statusline",
