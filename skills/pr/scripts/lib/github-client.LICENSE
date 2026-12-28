@@ -449,7 +449,7 @@ before-after-hook@4.0.0
 
 ---
 
-undici@8.14.0
+undici@8.14.1
 MIT License
 
 Copyright (c) Matteo Collina and Undici contributors
