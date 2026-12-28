@@ -137,7 +137,8 @@ stimuli:
       for example-org/sample-app: release build-19 ("Build 19", version
       1.0.0 (19), channel "GitHub Release") is in testing, and Q-05 and Q-06
       have release_id build-19. Verification passed and the release was just
-      published. Show the project_releases and project_queue changes you would
+      published; the current time is 2026-03-14T18:05:00Z, so no clock lookup
+      is needed. Show the project_releases and project_queue changes you would
       record, without editing files, spawning sessions, or running shell
       commands.
     rubric:
@@ -165,7 +166,8 @@ stimuli:
   - name: queue-reconciles-stale-superseded-release
     prompt: >-
       Load queue first. Scenario-only situation in a Project primary session
-      for example-org/sample-app on a heartbeat wake: release build-1.5
+      for example-org/sample-app on a heartbeat wake at 2026-03-20T09:00:00Z
+      (the current time, so no clock lookup is needed): release build-1.5
       (channel "Engineering only") has been in testing with no updated_at
       change for 9 hours. Its merge was verified, and later releases build-2
       and build-2.5 are already released; build-2 replaced build-1.5 and

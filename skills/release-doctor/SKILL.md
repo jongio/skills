@@ -3,7 +3,7 @@ name: release-doctor
 description: >-
   **WORKFLOW SKILL** - Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release. USE FOR: release doctor, release-doctor, needs release, release readiness check, version parity audit, semver recommendation. DO NOT USE FOR: dependency upgrades (use deps-doctor), changelog-only prose edits (use doc-doctor), feature implementation (use go).
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Release Doctor
