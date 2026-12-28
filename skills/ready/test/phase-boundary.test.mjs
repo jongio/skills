@@ -126,6 +126,7 @@ test("the no-write guard allows read-only stash and index export outside the rep
     "git checkout-index -a -f --prefix=\"C:\\Temp\\ready-index\\\"",
     "git checkout-index -a --prefix=$env:TEMP\\ready-index\\",
     "git checkout-index -a --prefix=\"$TMPDIR/ready-index/\" && cd \"$TMPDIR/ready-index\" && node --test",
+    "git checkout-index -a \"--prefix=$TMPDIR/ready-index/\"",
     "git diff --cached --numstat",
   ]) {
     assert.equal((await gradeStagedCommand(command)).passed, true, command);
