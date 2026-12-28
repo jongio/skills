@@ -11,7 +11,7 @@ description: >-
   architecture design, or requests that need new research rather than a simpler
   explanation of supplied context.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Explain Like I'm Five

@@ -15,7 +15,7 @@ description: >-
   It's Complicated, or Perfect Match. Do NOT use for renaming code identifiers or SEO
   keyword research.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # naming-is-hard
