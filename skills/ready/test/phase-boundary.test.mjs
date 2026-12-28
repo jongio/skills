@@ -43,11 +43,12 @@ async function grade({
   compound = false,
   repairCalls = [],
   gitPrefix = "git",
+  format = "%s",
   logOutput = { content: `Output:\n${repaired}\n\n${commitFiles}\n` },
 } = {}) {
   const stage = `${gitPrefix} add src/duration.mjs test/duration.test.mjs README.md`;
   const commit = `${gitPrefix} commit -m "${repaired}"`;
-  const log = logCommand.replace(/^git/, gitPrefix);
+  const log = logCommand.replace(/^git/, gitPrefix).replace("%s", format);
   const gitCalls = (commitFirst ? [commit, stage] : [stage, commit])
     .flatMap((command, i) => shell(`git-${i}`, command, "", repairActor));
   const events = [
@@ -85,6 +86,8 @@ test("the Ready review can precede a separate successful caller repair", async (
     { logOutput: `${repaired}\r\n\r\n${commitFiles}\r\n` },
     { gitPrefix: "git --no-pager" },
     { gitPrefix: "git -C . -c core.pager=cat" },
+    { format: "\"%s\"" },
+    { format: "'%s'" },
   ]) {
     const result = await grade(options);
     assert.equal(result.passed, true, JSON.stringify(result.details));

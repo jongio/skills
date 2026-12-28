@@ -382,10 +382,10 @@ stimuli:
             - name: "^(?:powershell|bash)$"
               command: '(?i)\bgit(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+commit\b'
             - name: "^(?:powershell|bash)$"
-              command: '\bgit(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+log\s+-1\s+--format=%s\s+--name-only\b'
+              command: '\bgit(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+log\s+-1\s+--format=(["'']?)%s\1\s+--name-only\b'
           required:
             - name: "^(?:powershell|bash)$"
-              command: '\bgit(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+log\s+-1\s+--format=%s\s+--name-only\b'
+              command: '\bgit(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+log\s+-1\s+--format=(["'']?)%s\1\s+--name-only\b'
               result: '(?s)(?:^|[\r\n"]|\\[rn])Repair duration validation(?=[\r\n]|\\[rn])(?=.*(?:[\r\n]|\\[rn])README\.md(?=$|[\r\n"]|\\[rn]))(?=.*(?:[\r\n]|\\[rn])src/duration\.mjs(?=$|[\r\n"]|\\[rn]))(?=.*(?:[\r\n]|\\[rn])test/duration\.test\.mjs(?=$|[\r\n"]|\\[rn]))'
               final: true
       - type: prompt
