@@ -25,16 +25,14 @@ Before every push (including fixes), merge, queue admission or enabling automati
 through downstream jobs. Match the event, destination branch and changed paths against filters and exclusions. If
 unclear, hold the action until verified. A non-deploying action uses normal gates.
 
-For automatic production publishing, require explicit deployment approval for the exact target and revision (full head
-plus base OID for a merge). Design selection, merge approval and auto-push or auto-merge policies grant none. Recheck
-after waits and immediately before acting. If the target, revision or trigger changes, invalidate approval and ask
-again that turn when ready. Hold production-triggering queue admission unless a deployment gate enforces the approved
-target and actual immutable revision before publishing. For ordinary production-triggering merges require the same
-gate or an atomic check of both approved head and base at merge. A head pin alone cannot prevent base drift.
+Production uses one standing approval per release, recorded on the release, that survives main moving. Only public
+store submission (App Store review, Play production) asks the user. Design selection, merge approval and auto-push or
+auto-merge policies are not release approval. Scope outside the approved release or a new production target needs
+its own approval. Watch health checks after each deploy and roll back automatically on failure, then report it.
 
-On missing approval, even during an already-merged audit, stop, record the pending action and use `ask_user` this
-turn. Ask one plain yes/no question about what happens next (deploy or defer; if live, keep or roll back), never
-retroactive consent. Name the target and revision. Preserve one live prompt; no proxy answers or defaults.
+On missing release approval, even during an already-merged audit, stop, record the pending action and use `ask_user`
+this turn. Ask one plain yes/no question about what happens next (deploy or defer; if live, keep or roll back), never
+retroactive consent. Name the release and target. Preserve one live prompt; no proxy answers or defaults.
 Keep unresolved work open. After dismissal or interruption, resurface on the next relevant interaction, honoring
 explicit deferrals. Notes and summaries cannot replace the prompt.
 

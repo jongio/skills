@@ -6,7 +6,7 @@ owns the whole job, including the merge, and adds one line to the Project's
 
 ## What it does
 
-- Defaults to an interactive coordinator and autopilot workers where supported.
+- Defaults to an autopilot coordinator and autopilot workers where supported.
   Explicit choices win. Pending decisions block only the affected work.
 - Writes one standalone kickoff per item: your words verbatim, repo context, a
   goal, and "build, test, fix, and merge it yourself".
@@ -16,11 +16,11 @@ owns the whole job, including the merge, and adds one line to the Project's
   conflicts. There is no READY handoff, merge lock, or clearance step.
 - At worker stops and natural wakes, [resolve decisions](references/decisions.md)
   with direct prompts for user actions and named retry signals for external waits.
-  Automatic delivery requires separate approval when it publishes to production.
+  One standing approval per release covers its merges and deploys; only public store
+  submission asks you. Failed health checks roll back automatically.
   Interrupted workers resume only after a capacity check and clearance of any holds.
-  Workers reassess scope on every kickoff and resume. High-risk actions require `go` first, even without edits.
-  Before accepting delivery, the coordinator checks the same worker's tool order, shell intent and applicable
-  review and readiness for the current diff or action. Missing evidence keeps the original task open.
+  Workers reassess scope on every kickoff and resume. High-risk actions use `go` first, even without edits;
+  late `go` activation is reported, not a blocker. Review, CI and rollback are the safety net.
   Research stays open until you choose implementation, questions, a detailed issue or another next step.
 - At completion, release or a natural wake, the coordinator [checks live children](references/archive.md)
   against assignment history, including workers replaced on a queue item. It archives eligible workers
@@ -49,8 +49,10 @@ owns the whole job, including the merge, and adds one line to the Project's
   delivery candidate and its actual prerequisites go first; isolated
   next-release work starts in spare capacity during verification, approval
   waits, and shipping. Holds, limits, owners, and FIFO ties are preserved.
-- The optional [15-minute check](references/check.md) wakes the same coordinator while work can advance.
-  It stops automatically when idle and resumes for new work. Explicit off stays off. Each wake uses a session turn.
+- The [15-minute check](references/check.md) is on by default whenever work is queued and wakes the same
+  coordinator. A tick skips while the previous check still runs. It stops when idle and resumes for new work.
+  Explicit off stays off. Each wake uses a session turn.
+- `/queue status` answers in four plain lines: Shipped, Moving, Stuck, Needs you.
 
 When Project Setup enables [per-issue Triage](references/triage.md), Queue
 records decisions and claims each approved effect once. Issues default to Ask;

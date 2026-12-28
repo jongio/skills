@@ -55,7 +55,7 @@ test("the plugin ships a concise default-on autonomous standards fallback rule",
 test("autonomous standards bias toward finishing work while keeping safety boundaries", () => {
   const rule = read("com.github.copilot/rules/autonomous-standards.mdc").replace(/\s+/g, " ");
   assert.match(rule, /Act on your recommendation to finish requested work/);
-  assert.match(rule, /Push or merge verified work under confirmed delivery policies without asking again\. Respect holds\. Deploy only within approved scope; production needs exact target and revision approval/);
+  assert.match(rule, /Push or merge verified work under confirmed delivery policies without asking again\. Respect holds\. Deploy only within approved scope; production uses one standing approval per release/);
   assert.match(rule, /Ask for missing approvals, irreversible actions, deletion, spending, messages, new public sharing, credential setup or real ambiguity/);
   assert.match(rule, /try another approach before reporting the block/);
   assert.match(rule, /Never merge with failing required checks or unresolved required reviews/);

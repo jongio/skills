@@ -9,17 +9,21 @@ const [go, doctor, pr, refactor, queue] = await Promise.all(
 );
 
 // These synthetic scenarios protect instruction wiring, not observed agent behavior.
-test("direct PR, local-main and queued delivery guard the triggering action and late discoveries", async () => {
+test("direct PR, local-main and queued delivery use one standing release approval", async () => {
   assert.match(queue, /references\/decisions\.md\) in every kickoff/);
-  const decisions = await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8");
-  for (const text of [go, pr, decisions.replace(/\s+/g, " ")]) {
+  const decisions = (await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  for (const text of [go, pr]) {
     assert.match(text, /Before every push.*merge.*automatic delivery.*CI triggers.*branch.*paths.*exclusions/i);
-    assert.match(text, /explicit deployment approval for the exact target and revision/i);
-    assert.match(text, /hold production-triggering queue admission unless .*gate.*approved.*immutable revision/i);
-    assert.match(text, /ordinary production-triggering merges require the same gate or an atomic check of both approved head and base at merge/i);
-    assert.match(text, /recheck.*invalidate.*ask.*when ready/i);
     assert.match(text, /audit.*(keep or roll back|roll back).*never retroactive consent/i);
     assert.match(text, /stop.*`ask_user`/i);
+  }
+  assert.match(decisions, /check which CI jobs it triggers \(event, branch, paths\)/);
+  for (const text of [go, pr, decisions]) {
+    assert.match(text, /one standing approval per release/i);
+    assert.match(text, /survives main moving|even as main moves/i);
+    assert.match(text, /only public store submission.*asks the user/i);
+    assert.match(text, /roll back automatically/i);
+    assert.doesNotMatch(text, /exact target and revision|base OID/i);
   }
 });
 
@@ -33,20 +37,18 @@ test("worker reports trigger a decision in the receiving session without duplica
     assert.match(text, /`blocked` with owner, exact .*issue .*`ask_user`.*this turn/i);
     assert.match(text, /coordinator.*owns.*unless a matching live prompt/i);
   }
-  assert.match(rules, /exact next action, owner and observable unblock signal/);
-  assert.match(rules, /without explicit authority.*never use `answer_session_input`.*default.*inferred choice/i);
-  assert.match(rules, /dismissed, expired or interrupted.*`blocked`.*next relevant interaction.*live prompt.*deferrals/i);
-  assert.match(rules, /never re-prompt on routine wakes or schedule reminders/i);
-  assert.match(rules, /without demanding a duplicate relay.*no new permission/);
+  assert.match(rules, /owner, next action and unblock signal/);
+  assert.match(rules, /Never answer by proxy or default/);
+  assert.match(rules, /dismissed, stay blocked.*next relevant interaction, never on routine wakes/i);
+  assert.match(rules, /without a duplicate relay.*no new permission/);
 });
 
 test("workers automate supported provider operations and reserve interactive steps for the user", async () => {
-  const rules = await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8");
-  for (const text of [go, rules.replace(/\s+/g, " ")]) {
-    assert.match(text, /authenticated MCP.*API.*CLI.*machine policy.*existing resources.*buckets.*secrets.*metadata/i);
-    assert.match(text, /never request, store or expose.*official sign-in.*human step.*resume/i);
-    assert.match(text, /browser last.*unsupported.*never bypass/i);
-  }
+  assert.match(go, /authenticated MCP.*API.*CLI.*machine policy.*existing resources.*buckets.*secrets.*metadata/i);
+  assert.match(go, /never request, store or expose.*official sign-in.*human step.*resume/i);
+  assert.match(go, /browser last.*unsupported.*never bypass/i);
+  const rules = (await readFile(new URL("../../queue/references/decisions.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(rules, /authenticated MCP, API or CLI.*Never request, store or show credentials.*official sign-in.*human step/);
 });
 
 test("two green entry points with incompatible approval order require one intended contract", () => {

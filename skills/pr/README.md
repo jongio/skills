@@ -62,10 +62,9 @@ overrides it. Conflicting choices require clarification. This is invocation-only
 not a saved preference; standing policies and reviewer approvals do not override
 the default.
 
-If CI automatically publishes to production, the triggering action needs separate
-deployment approval for the exact target and revision, even in auto mode.
-Hold queue admission unless a gate enforces approval of the actual revision before deployment.
-For a direct production-triggering merge, require that gate or an atomic match of the approved head and base.
+If CI automatically publishes to production, one standing approval per release covers
+it, even as main moves. Only public store submission asks the user. Failed health checks
+roll back automatically.
 
 In approval mode, the final prompt is one plain yes/no question that leads with
 what merging does and what waits on "no"; the repository, full head OID, and

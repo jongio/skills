@@ -36,7 +36,7 @@ metadata:
      clean). **`local_push_policy`**: `ask` (default) or `auto-push`.
    - **`pr_copilot_review`**, **`pr_reviewers_json`** (PR): Copilot (`auto`/`on`/`off`), extra reviewers (`[]`).
    - `issue_tracking`: `off` (default) or `auto` (file through `pr`'s release-aware issue contract; save `issue_ref`).
-   - State both defaults. Default coordinators to `interactive` where supported. Honor explicit modes;
+   - State both defaults. Default coordinators to `autopilot` where supported. Honor explicit modes;
      report unsupported switches. **`worker_agent`** (`"jongio-skills:dev"`) and **`worker_mode`** (`autopilot` default,
      opt-in `plan`). If `kickoff.agent` is unsupported, ask the worker to invoke `go` first in the kickoff.
    - **`max_active_workers`**: all active workers including Triage (default 4). **`max_heavy_workers`**:
@@ -46,7 +46,7 @@ metadata:
      `context_tier` (`default` or `long_context` when supported). Pin one resolved concrete coordinator model.
      Default workers to that model only without explicit routing. Preserve worker Auto and `auto_tier` together.
    - **No UI runner:** `accepted_unverified_ui_platforms_json` accepts `Not verified`; else ask per worker (`ask`).
-   - **`coordinator_check`**: `off` (default) or `15m` by explicit opt-in, independent of Architect and Triage.
+   - **`coordinator_check`**: `15m` default while work is queued (skip overlapping ticks) or explicit `off`.
    - **`architect_automation`**: suggest `daily` by default; leave off until confirmed. Offer `off`, `1h`
      (hourly, `every_minutes: 60`), `daily`, or `weekly`. Include this rule in adaptive prompts only:
      after three consecutive clean runs move hourly to daily; three more move daily to weekly (six total).

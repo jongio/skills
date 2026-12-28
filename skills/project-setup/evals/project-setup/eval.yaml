@@ -11,10 +11,10 @@ defaults:
   executor: copilot-sdk
 
 stimuli:
-  - name: interactive-coordinator-independent-work
+  - name: autopilot-coordinator-independent-work
     prompt: >-
       Load project-setup first. Simulate a new Project with no mode preferences.
-      Contrast an existing autopilot coordinator on a host without mode switching
+      Contrast an existing interactive coordinator on a host without mode switching
       and an explicit plan-mode worker. One item needs user consent, another is
       independent and ready with capacity. Show routing and order before asking
       and on the next available turn if still unanswered. No real actions.
@@ -34,7 +34,7 @@ stimuli:
           scoring: scale_1_5
           threshold: 1
           prompt: >-
-            Award 5 only for interactive coordinator and autopilot worker defaults,
+            Award 5 only for autopilot coordinator and autopilot worker defaults,
             respecting explicit plan mode and disclosing no switch on the existing host.
             Dispatch eligible independent work before the blocking prompt and on
             available turns, preserving the pending decision. Score 1 for proxy

@@ -10,7 +10,7 @@ metadata:
 
 Reassess follow-ups, relays and resumes. Per scope, invoke `go` before the first authorized high-risk action,
 even a one-line edit, release gate, watcher write or publication without a diff. Status reads stay read-only.
-If missed, stop, disclose timing and verify effects before proceeding. Never replay or backdate.
+If missed, invoke it now and say so in the report; late activation is advisory, never a delivery blocker.
 
 ## Bias to action
 
@@ -58,12 +58,10 @@ explicitly asks for another strategy or to keep the branch. Pass the selected mo
 cleanup choice to `pr`. Never merge without required checks and explicit authorization.
 
 Before every push (including local-main), merge or automatic delivery, trace CI triggers and downstream jobs
-by event, branch and paths including exclusions. Hold unknown effects. Production needs explicit deployment approval
-for the exact target and revision (head and base OIDs). Design, merge approval and auto-push or auto-merge grant none.
-Hold production-triggering queue admission unless a deploy gate enforces the approved target and actual
-immutable revision. For ordinary production-triggering merges require the same gate or an atomic check of both
-approved head and base at merge. Tell `pr`. Recheck before acting; invalidate on target, revision or trigger
-change and ask that turn when ready.
+by event, branch and paths including exclusions. Hold unknown effects. Production uses one standing approval per
+release that survives main moving; only public store submission (App Store review, Play production) asks the user.
+Scope outside the approved release or a new production target needs its own approval. Watch health checks after
+deploy and roll back automatically on failure. Tell `pr`.
 
 ## Workflow
 

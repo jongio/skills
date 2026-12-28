@@ -16,20 +16,13 @@ test("high-risk actions override the small-fix shortcut even without a diff", ()
   assert.match(queue, /decision rules.*every kickoff and resume.*per scope, invoke `go` before high-risk actions even without edits/);
 });
 
-test("delivery and archive require verified execution for the current scope and diff", () => {
+test("delivery acceptance treats late go activation as advisory", () => {
   const rules = read("skills/queue/references/decisions.md");
-  assert.match(rules, /Before accepting delivery or marking done.*tool history.*same worker must activate `go` for the current scope before its first high-risk action/);
-  assert.match(rules, /shell command intent.*chained commands.*earlier scope cannot count/);
-  assert.match(rules, /no-diff work verify the authorized action, target, revision and observed outcome/);
+  assert.match(rules, /Done means the change reached the remote destination.*Local commits and open PRs alone are not done/);
+  assert.match(rules, /`go` activation order is advisory.*do not block delivery on event order.*Review, CI and rollback/);
+  assert.doesNotMatch(rules, /tool history|relative to the first edit|accept late execution/);
+  assert.match(read("skills/queue/references/archive.md"), /delivery rules.*decisions\.md.*before archiving/);
   assert.match(read("skills/go/SKILL.md"), /without edits, replace diff steps with independent review and preflight.*verify and record the outcome/);
-  assert.match(rules, /independent action review and passing preflight.*in place of diff readiness/);
-  assert.match(rules, /worker or history is unavailable, use Needs user.*independent audit/);
-  assert.match(rules, /never repeat a completed external action.*Reconcile uncertain effects.*post-publication invocation remains late/);
-  assert.match(rules, /independent review.*passing `ready` verdict.*current base and exact diff.*reviewer identity/);
-  assert.match(rules, /`dev`, green CI, a commit or a PR proves none.*missing, late, stale or failed.*`blocked`.*same worker.*already published/);
-  assert.match(rules, /direct routine fixes require the applicable repo checks only/);
-  assert.match(rules, /accept late execution only after disclosure.*fresh independent review.*passing readiness after invocation for that exact diff/);
-  assert.match(read("skills/queue/references/archive.md"), /workflow evidence.*decisions\.md.*before archiving/);
 });
 
 test("contract: worker notices have one delivery path", () => {
@@ -71,19 +64,21 @@ test("contract: wake migration preserves user constraints and unrelated schedule
   assert.match(queue, /`manager_sweep`.*owner.*ID.*prompt/i);
 });
 
-test("coordinator checks use one verified schedule and preserve explicit opt-outs across refills", () => {
+test("coordinator checks default on, skip overlapping ticks and preserve explicit opt-outs", () => {
   const check = read("skills/queue/references/check.md");
-  assert.match(setup, /`coordinator_check`.*`off` \(default\).*`15m` by explicit opt-in, independent of Architect and Triage/);
-  assert.match(queue, /references\/check\.md.*setup, intake and after each pass/);
-  assert.match(check, /`get_session_automation` before `save_session_automation`.*verified absence.*`every_minutes: 15`/);
+  assert.match(setup, /`coordinator_check`.*`15m` default while work is queued \(skip overlapping ticks\) or explicit `off`/);
+  assert.match(queue, /references\/check\.md.*setup, intake and after each pass.*Default on \(`15m`\) whenever work is queued; skip a tick while the previous check still runs/);
+  assert.match(check, /`get_session_automation` before `save_session_automation`.*no check exists.*`every_minutes: 15`/);
   assert.match(check, /`inline: true`.*one slot: never replace another schedule/);
   assert.match(check, /owner, returned ID and exact prompt.*match all three live.*exact `automation_id`/);
-  assert.match(check, /auto-stop.*keep `15m`.*explicit opt-out persist `off` first.*without new consent/);
+  assert.match(check, /still running, skip this one/);
+  assert.match(check, /skips; it never queues behind it/);
+  assert.match(check, /keep `15m` so new work restarts it.*explicit opt-out persist `off` first.*without new consent/);
 });
 
 test("one check pass leaves active, paused and unapproved work alone", () => {
   const check = read("skills/queue/references/check.md");
-  assert.match(check, /overlapping.*queue once.*archive rules.*unintended stalls in place.*both limits/);
+  assert.match(check, /queue once.*archive rules.*unintended stalls in place.*both limits/);
   assert.match(check, /only authorized releases.*existing board without opening.*manual pauses.*silent if unchanged/i);
   assert.match(check, /only external or user waits.*clear only the verified check/);
 });
