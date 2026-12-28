@@ -7,18 +7,24 @@ const queue = read("skills/queue/SKILL.md");
 const setup = read("skills/project-setup/SKILL.md");
 const standards = read("com.github.copilot/rules/autonomous-standards.mdc");
 
-test("high-risk implementation overrides the small-fix shortcut on changed scope", () => {
+test("high-risk actions override the small-fix shortcut even without a diff", () => {
   const dev = read("agents/dev.agent.md");
   for (const text of [dev, standards, read("skills/go/SKILL.md")]) {
-    assert.match(text, /Reassess.*follow-ups.*relays.*resumes.*invoke `go` before .*high-risk edit/i);
+    assert.match(text, /Reassess.*follow-ups.*relays.*resumes.*per scope, invoke `go` before .*high-risk action.*(?:no diff|without (?:a diff|edits))/i);
   }
-  assert.match(dev, /read-only limits.*high-risk edit.*even one line.*routine single-repo fixes up to 200 lines/);
-  assert.match(queue, /decision rules.*every kickoff and resume.*invoke `go` before high-risk edits of any size/);
+  assert.match(dev, /read-only limits.*high-risk action.*even one line.*watcher writes.*Status reads stay direct.*routine single-repo fixes up to 200 lines/);
+  assert.match(queue, /decision rules.*every kickoff and resume.*per scope, invoke `go` before high-risk actions even without edits/);
 });
 
 test("delivery and archive require verified execution for the current scope and diff", () => {
   const rules = read("skills/queue/references/decisions.md");
-  assert.match(rules, /Before accepting delivery or marking done.*tool history.*`go` invocation relative to the first edit/);
+  assert.match(rules, /Before accepting delivery or marking done.*tool history.*same worker must activate `go` for the current scope before its first high-risk action/);
+  assert.match(rules, /shell command intent.*chained commands.*earlier scope cannot count/);
+  assert.match(rules, /no-diff work verify the authorized action, target, revision and observed outcome/);
+  assert.match(read("skills/go/SKILL.md"), /without edits, replace diff steps with independent review and preflight.*verify and record the outcome/);
+  assert.match(rules, /independent action review and passing preflight.*in place of diff readiness/);
+  assert.match(rules, /worker or history is unavailable, use Needs user.*independent audit/);
+  assert.match(rules, /never repeat a completed external action.*Reconcile uncertain effects.*post-publication invocation remains late/);
   assert.match(rules, /independent review.*passing `ready` verdict.*current base and exact diff.*reviewer identity/);
   assert.match(rules, /`dev`, green CI, a commit or a PR proves none.*missing, late, stale or failed.*`blocked`.*same worker.*already published/);
   assert.match(rules, /direct routine fixes require the applicable repo checks only/);

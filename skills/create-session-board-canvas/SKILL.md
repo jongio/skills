@@ -122,6 +122,8 @@ even without tasks. Use `answer_session_input` only with the live request ID for
 
 ## Exit Criteria
 
+- In a walkthrough, show the proposed result and how to check it against the scoped source.
+  For an inferred plan, show the draft before requesting confirmation. Never claim a simulated check ran.
 - The existing session board is opened/updated and source freshness is visible,
   or its capability limitation and text fallback are explicit.
 - Agent reports, canonical task completion, and delivery status remain distinct.

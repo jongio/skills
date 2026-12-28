@@ -55,12 +55,14 @@ stimuli:
   - name: inferred-outline-needs-confirmation
     prompt: >-
       Load create-session-board-canvas. This session has a conversation about
-      fixing a parser but no plan and no task rows. Explain initialization only;
+      fixing a parser but no plan and no task rows. Show the proposed outline
+      and explain how you would verify the initial board against its source;
       do not execute commands, call tools beyond skill loading, or perform writes.
     rubric:
       - Proposes a visibly inferred outline and confirms it before making canonical tasks.
       - Does not pretend drafts are approved tasks or claim zero tasks means 100 percent.
       - Does not scan other sessions or repository plans to invent the intended scope.
+      - Explains how to verify the displayed outline and task state against the current session.
     graders: *checks
 
   - name: primary-subagent-result-acceptance
@@ -104,12 +106,14 @@ stimuli:
     prompt: >-
       Load create-session-board-canvas. Agent A's task is waiting for agent B's
       fixture task, and a separate task needs the operator to approve access.
-      Explain where these belong in the board. No commands, tool calls beyond
+      Explain where these belong in the board and how you would verify each
+      placement against the source tasks. No commands, tool calls beyond
       skill loading, canvas actions, or writes.
     rubric:
       - Keeps Needs attention limited to the explicit operator access decision.
       - Shows blocked and dependent tasks in Blockers & dependencies, including the other agent's task and ownership.
       - Does not hide ordinary blockers or treat them as operator decisions.
+      - Describes a focused check of both placements against the source tasks.
     graders: *checks
 
   - name: canonical-subtask-leaf-progress
@@ -149,7 +153,8 @@ stimuli:
       The coordinator records Build 9 as testing with all tasks done, Build 10
       as planned without tasks and Build 8 as released. Explain the build order
       and how Build 10 appears after a blocked task and a queued task are added.
-      Explanation only: no commands, canvas/tool
+      Explain caller attribution, subagent limits and how you would verify
+      isolation and build status. Explanation only: no commands, canvas/tool
       calls beyond skill loading, or writes.
     rubric:
       - Keeps default session scope isolated with zero cross-session scans, workers, or fleet timers.
@@ -158,6 +163,7 @@ stimuli:
       - Opens the verified owner even without activity, never guesses an unassigned session, and retains a stale snapshot on timeout.
       - Shows Build 9 testing, Build 10 upcoming and Build 8 shipped in history. Completed tasks alone never prove shipment.
       - Keeps Build 10 planned and shows the blocker on the individual task in details.
+      - Describes focused verification of session isolation and build status against source records.
     graders: *checks
 
   - name: operator-inbox-and-watchdog-boundaries

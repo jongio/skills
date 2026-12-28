@@ -18,14 +18,16 @@ owns the whole job, including the merge, and adds one line to the Project's
   with direct prompts for user actions and named retry signals for external waits.
   Automatic delivery requires separate approval when it publishes to production.
   Interrupted workers resume only after a capacity check and clearance of any holds.
-  Workers reassess scope at kickoff and on resume. High-risk edits require `go` first, even after research.
-  Before accepting delivery, the coordinator checks execution order and applicable independent review and
-  readiness for the current diff. Missing evidence keeps the worker and its original task open.
+  Workers reassess scope on every kickoff and resume. High-risk actions require `go` first, even without edits.
+  Before accepting delivery, the coordinator checks the same worker's tool order, shell intent and applicable
+  review and readiness for the current diff or action. Missing evidence keeps the original task open.
   Research stays open until you choose implementation, questions, a detailed issue or another next step.
 - At completion, release or a natural wake, the coordinator [checks live children](references/archive.md)
   against assignment history, including workers replaced on a queue item. It archives eligible workers
   and records why others must stay, such as unpushed work or a live preview. Separate follow-ups need a verified
   queue ID or owning-repository issue link before archival. An accepted message alone is insufficient.
+  Cleanup files issues through `pr` and verifies release placement. Only unscheduled work goes to `Later`.
+  A frozen release that needs a new assignment requires a decision before cleanup.
   Incomplete history, unanswered feedback and unverified outputs keep workers open even after a completion notice.
   The coordinator rechecks the latest turn, eligibility and `worker_archive` immediately before archiving.
 - Queue ranks ordinary and Triage work by release group, then priority, then oldest eligible first

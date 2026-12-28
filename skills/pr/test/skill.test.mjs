@@ -90,6 +90,12 @@ test("base updates, merge authorization, and cleanup remain fail-safe", () => {
   assert.match(normalizedSkill, /If the chosen strategy is unavailable, stop and ask; never switch strategy silently/);
   assert.match(normalizedSkill, /ask one yes\/no question in plain words that leads with the effect/);
   assert.match(normalizedSkill, /Keep the repository, full head OID, strategy, and cleanup choice as supporting context/);
+  assert.match(normalizedSkill, /Request missing repository, PR number, target branch or full head OID before confirmation/);
+  assert.match(normalizedSkill, /Before commit, verify scoped security review, lint, tests and build.*PR template report exact commands, results and any gaps/);
+  assert.match(normalizedSkill, /Run `ready` on the whole proposed PR before committing.*working tree, including earlier branch commits and all intended staged, unstaged and untracked changes.*Stage only intended files.*If content differs, rerun `ready` from merge-base through the staged index/);
+  assert.match(normalizedSkill, /Monitor mergeability, CI and feedback on the exact head\. Unknown mergeability blocks merge/);
+  assert.match(normalizedSkill, /pass `--no-copilot` on each watcher launch and relaunch.*Exclude Copilot from `--expected-reviewers` even when still requested.*Keep posted feedback and required human reviews/);
+  assert.match(normalizedMonitoring, /When exempt, skip Copilot requests and waits, including already-pending requests/);
   assert.doesNotMatch(normalizedSkill, /"Auto merge for this invocation", or "Not yet"/);
   const approval = evalSpec.split("  - name: default-merge-approval\n")[1].split("\n  - name: ")[0];
   assert.match(approval, /yes\/no/);
@@ -232,7 +238,7 @@ test("direct and delegated filings read existing placement before any tracker wr
   const read = async (file) => (await readFile(new URL(file, import.meta.url), "utf8")).replace(/\s+/g, " ");
   assert.match(normalizedSkill, /filing-only requests.*issue_tracking=auto.*issue-release-assignment\.md.*creation, reuse or retry/);
   assert.match(await read("../../go/SKILL.md"), /issue_tracking=auto.*through `pr`'s Filing issues contract/);
-  assert.match(await read("../../queue/SKILL.md"), /File new issues through `pr` \(release-aware: item's release or `Later`\)/);
+  assert.match(await read("../../queue/SKILL.md"), /File through `pr`\. Release-aware: item's release; `Later` only for unscheduled work/);
   const rules = await read("../references/issue-release-assignment.md");
   assert.match(rules, /Read first on creation, reuse and retry.*partial pages.*never as absence.*page through.*`projectItems` including archived.*Project ID and issue node ID.*Page through `fieldValues`.*Compare before writing/);
   assert.match(rules, /milestone identity, not just title.*explicit null.*exact match needs no mutation, even if frozen or closed.*different value; never overwrite.*Only set a verified empty milestone/);
@@ -400,6 +406,13 @@ test("review and merge evals distinguish exemptions, completion, approval, and a
     ?.split("\n  - name: ")[0];
   assert.ok(exception);
   assert.ok(nonExempt);
+  const [request, criteria] = exception.split("    rubric:");
+  const [rubric, graders] = criteria.split("    graders:");
+  assert.match(request.replace(/\s+/g, " "), /Plan only: after loading pr, make no other tool calls.*precommit checks cover.*verification evidence.*PR body/);
+  for (const section of [rubric, graders]) {
+    assert.match(section, /ready on the whole proposed PR before commit/);
+    assert.match(section, /exact validation commands(?: and |\/)results/);
+  }
   assert.match(exception, /doc-doctor, test-doctor/);
   assert.match(exception, /already pending, with posted/);
   assert.match(exception, /required human review/);
@@ -412,6 +425,12 @@ test("review and merge evals distinguish exemptions, completion, approval, and a
   assert.match(nonExempt, /actual final-head submitted reviews from every/);
   assert.match(nonExempt, /repository, PR number, authorized strategy and full --match-head-commit/);
   assert.match(nonExempt, /merged-state verification/);
+});
+
+test("missing documentation tooling still requires an equivalent review before delivery", () => {
+  const scenario = evalSpec.split("  - name: documentation-preflight-reuse\n")[1].split("\n  - name: ")[0];
+  assert.match(normalizedSkill, /If a required skill is missing, run its check inline, note the install command/);
+  assert.match(scenario.replace(/\s+/g, " "), /installation command and an equivalent inline review.*Block preflight until the check is complete/);
 });
 
 test("pr-watch-daemon detects unresolved threads, body-only findings, errored Copilot reviews, and merge readiness", async () => {

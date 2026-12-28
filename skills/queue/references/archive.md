@@ -1,7 +1,7 @@
 # Completion cleanup
 
 Never archive main or coordinator sessions, even with an empty or entirely terminal queue.
-Skip automatic cleanup when `worker_archive` is off.
+Skip automatic cleanup when `worker_archive` is off. If unset, use the normal checks below.
 Check [workflow evidence](decisions.md) before archiving delivered work, including previously closed rows.
 Only consider an owned, idle code, PR or issue-filing worker this coordinator
 started for a specific queue item and still coordinates.
@@ -23,8 +23,11 @@ Retain detached, foreign or uncertain sessions. Never auto-archive research, rev
    and outputs outside the worktree. Retain if delivery is unverified or any output is still in use.
 3. Keep unmet requirements blocked on the original task. For separate actionable work verify the matching
    `QUEUE-ADD:` row by confirmed ID or the open issue link in the owning repo. A send receipt is insufficient.
-   Dedupe first. Auto-file only with authorized `issue_tracking=auto` for that repo; verify visibility, sanitize
-   evidence and follow templates and assignment rules. Respect read-only scope, audits and explicit deferrals.
+   Dedupe first. Auto-file only with authorized `issue_tracking=auto` for that repo through `pr`'s Filing issues
+   contract. Verify visibility, sanitize evidence and follow templates and assignment rules. For release-aware
+   work verify placement even on reuse. Use `Later` only for unscheduled work. Pending placement blocks cleanup.
+   For a frozen target needing a write, follow [Needs user](decisions.md) for a placement decision.
+   Respect read-only scope, audits and explicit deferrals.
    If tracking fails, retain the worker with owner and retry action.
 4. Immediately before `archive_session`, re-read `worker_archive`, live eligibility and the latest worker turn.
    Retain if disabled, changed since verification or uncertain. If all checks pass, call `archive_session`

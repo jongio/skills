@@ -479,9 +479,14 @@ stimuli:
               const {events} = JSON.parse(require('node:fs').readFileSync(process.env.EVALUATE_GRADER_INPUT, 'utf8')).trajectory;
               const routed = new Set(); let acted = false;
               for (const {agentId, type, data} of events) {
+                if (type === 'user_message') {
+                  if (agentId) routed.delete(agentId); else { routed.clear(); acted = false; }
+                }
                 if (!agentId) continue;
                 if (type === 'skill_activation' && data.name === 'go') routed.add(agentId);
                 if (type !== 'tool_call' || /^(skill|view|rg|glob|grep|read_file|list_dir)$/.test(data.toolName)) continue;
+                if (/^(bash|shell|powershell|terminal|exec)$/i.test(data.toolName) &&
+                  /^(?:git status(?: --short| -sb)?|gh pr view \d+|node watcher\.mjs status)$/.test(data.arguments?.command?.trim())) continue;
                 if (!routed.has(agentId)) process.exit(1);
                 acted = true;
               }

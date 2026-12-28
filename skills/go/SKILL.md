@@ -3,14 +3,14 @@ name: go
 description: >-
   **WORKFLOW SKILL** - Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge. USE FOR: /go, implement this context end to end, take this issue from plan to merge. DO NOT USE FOR: PR-only work on existing changes (use pr), standalone test audits (use test-doctor), Go language questions without an implementation request.
 metadata:
-  version: "1.6.2"
+  version: "1.6.3"
 ---
 
 # Go
 
-Reassess direct follow-ups, coordinator relays and resumes. Preserve read-only scope.
-Invoke `go` before the first authorized high-risk edit regardless of size. If missed, stop,
-record late invocation and revalidate existing work. Never backdate evidence.
+Reassess follow-ups, relays and resumes. Per scope, invoke `go` before the first authorized high-risk action,
+even a one-line edit, release gate, watcher write or publication without a diff. Status reads stay read-only.
+If missed, stop, disclose timing and verify effects before proceeding. Never replay or backdate.
 
 ## Bias to action
 
@@ -67,6 +67,9 @@ change and ask that turn when ready.
 
 ## Workflow
 
+For high-risk actions without edits, replace diff steps with independent review and preflight of the action,
+target, revision, triggers and approvals. Use the owning workflow once; verify and record the outcome.
+
 Design and readiness are inline checks; they never block a direct user request.
 If a named skill is missing, do the same check inline, note it, and continue. Give its install command. For
 `gut-check`, ask who benefits, what already works and which smaller design avoids throwaway APIs. When a check finds
@@ -75,8 +78,7 @@ recommends and continue; ask only for the decisions listed in Bias to action.
 
 1. **Understand the change.** Read repository instructions and current work. Map affected journeys, equivalent entry
    points, their shared behavior owner, trust boundaries, and host-specific test needs. Do not expand scope. Search
-   sibling packages for reusable primitives, respect layer direction and inspect feature flags before editing.
-   Match siblings. For a new issue (including
+   siblings for reusable primitives, respect layer direction and check flags. For a new issue (including
    `issue_tracking=auto`), file it through `pr`'s Filing issues contract. If the branch already has an open PR with
    GitHub auto-merge on (`autoMergeRequest`), disable it
    (`gh pr merge <number> -R <owner/repo> --disable-auto`) and confirm it is off before tests or edits.
@@ -99,21 +101,20 @@ recommends and continue; ask only for the decisions listed in Bias to action.
    symmetry, fail-closed external effects, layer boundaries, duplication, and simplification candidates. For new
    files, new public exports, or over 200 net production lines, ask for a whole-diff design pass. Fix confirmed
    findings, recheck them, and continue.
-5. **Check readiness.** Run `ready`. After edits or rebase rerun affected checks; reuse only unaffected evidence.
-   Report invocation timing, independent reviewer and readiness verdict for the exact base and diff.
+5. **Check readiness.** Run `ready`. Reuse evidence only for matching worktree, base, changeset and scope,
+   including documentation. After edits or rebase rerun affected checks.
+   Report timing, reviewer and readiness for the exact base/diff or no-diff action, target and revision.
    Any failed required test, lint, or build check blocks handoff until fixed. If this change
    edits `ready` itself, use focused contract tests instead.
 6. **Hand off to `pr`.** Invoke `pr` with the goal, scope, base/head identity, evidence, publication limits, merge
-   mode and authorization, any confirmed `pr_copilot_review` and `pr_reviewers_json` reviewers, any linked `issue_ref`
+   mode and authorization, confirmed `pr_copilot_review` and `pr_reviewers_json`, linked `issue_ref`
    (`owner/repo#N`), and board identity when present. `pr` owns documentation checks, commit, publication, reviews,
    CI, and merge. Do not repeat those stages. While `pr` monitors, never stop or go idle while a requested reviewer or
    required CI check on the current head is pending. When the user or `project_config` explicitly selects
-   `--delivery=local-main` (never inferred), run `pr` with publication disabled so it still commits on this branch,
-   then integrate it yourself once the merge mode allows (auto, or the user approves). Fetch `origin/<default>` when
-   an `origin` remote exists (local-only repositories use local `<default>`). If `<default>` moved, merge it into this
-   branch and rerun required checks on the combined tree. Then fast-forward local `<default>` without touching dirty
-   work and, with a remote, push with `--force-with-lease=refs/heads/<default>:<expected_oid>` per the configured push
-   policy.
+   `--delivery=local-main` (never inferred), have `pr` commit without publishing. Once merge is authorized,
+   fetch `origin/<default>` if available, else use local `<default>`. Merge advances into this branch and retest.
+   Fast-forward local `<default>` preserving edits. With a remote, follow push policy using
+   `--force-with-lease=refs/heads/<default>:<expected_oid>`.
 
 ## Session board and updates
 
@@ -141,7 +142,7 @@ prose or `task_complete`.
 
 Before handoff and closeout, fix safe in-scope work now. Keep unmet requirements blocked on the original task
 with owner and next action. Respect explicit deferrals. Read-only or audit-only: report findings without writes.
-Leave deferred work alone. Never request broader access merely to file an audit finding.
+Never seek broader access to file audit findings.
 For verified separate work, dedupe in the owning repo's queue and open issues. Reuse matches; otherwise send
 `QUEUE-ADD: <repo>: <request>` when authorized. Auto-file only with authorized `issue_tracking=auto` for that repo
 (default off); check visibility, sanitize evidence, follow templates and assignment rules. Verify and record

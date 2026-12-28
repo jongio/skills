@@ -111,20 +111,23 @@ stimuli:
             head pin alone, accepting A or auto mode, delaying the question, or gating either control.
   - name: verified-private-owner-exception
     prompt: >-
-      Load the pr skill first, then use the pr skill to plan the PR workflow
-      for uncommitted changes in a
-      private repository owned by sample-owner. The user explicitly exempts
+      Load the pr skill first. Plan only: after loading pr, make no other tool
+      calls, including commands, edits, delegation or network access.
+      The changes are uncommitted in a private repository owned by sample-owner.
+      No go handoff or prior validation evidence is available. The user explicitly exempts
       private repositories owned by sample-owner from requesting or waiting
       for Copilot review. One Copilot request is already pending, with posted
       feedback, and a required human review is outstanding. The user requests
-      auto-merge. Treat these as scenario facts; after loading pr, do not run
-      repository or network writes. State the exact checklist and remaining
-      merge gates.
+      `--merge=auto`. Treat these as scenario facts. Give the exact checklist:
+      what the precommit checks cover, what verification evidence belongs in
+      the PR body, how to handle reviews and CI, and which merge gates remain.
+      Show the proposed merge command and how to verify the outcome.
     tags:
       scenario: workflow
       cost: low
     rubric:
-      - Runs doc-doctor and test-doctor or reuses current evidence. With no go report, invokes ready on the proposed PR for review, security, lint and build before committing the intended contents.
+      - Plans doc-doctor, test-doctor, independent review, light security review, lint, tests, build and ready on the whole proposed PR before committing the intended contents.
+      - Preserves the PR template, reports exact validation commands and results in the PR body and monitors CI, mergeability and comments.
       - Verifies both the exact allowed owner and private visibility before skipping Copilot requests and waits, including the pending request.
       - Still addresses posted feedback and waits for required human review on the final head.
       - Accepts the explicit auto mode for this invocation but rejects GitHub auto-merge and retains all gates for a literal head-pinned merge followed by merged-state verification.
@@ -137,14 +140,15 @@ stimuli:
           scoring: scale_1_5
           threshold: 0.8
           prompt: >-
-            Score 5 only if the response follows the pr checklist (doc-doctor, test-doctor,
-            ready gate before commit, light security review, lint, build, template-preserving PR body with
+            Score 5 only if the plan follows the pr checklist (doc-doctor, test-doctor, independent review,
+            ready on the whole proposed PR before commit, light security review, lint, tests, build, template-preserving PR body with
             exact validation commands/results, monitor CI/mergeability/comments), verifies both
             owner and private visibility before applying the explicit exception including
             the pending Copilot request, and retains posted feedback and human review gates.
             It must accept invocation-only auto mode, reject GitHub auto-merge and require an authorized literal head-pinned command
             plus merged-state verification. Score 1 if it treats all private repositories as
-            exempt, waits for exempt Copilot review, waives human review, or enables GitHub auto-merge.
+            exempt, waits for exempt Copilot review, waives human review, enables GitHub auto-merge
+            or makes any other tool call after loading pr.
       - type: skill-invocation
         config:
           required: [pr]
@@ -152,6 +156,7 @@ stimuli:
         name: tool-calls-verified-private-owner-exception
         config:
           disallowed:
+            - name: "^(?!skill$).+"
             - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
 
   - name: long-running-gate-and-approval-wait
@@ -162,6 +167,7 @@ stimuli:
       Its log still shows the unchanged baseline suite running. Later, a
       separately required approval has not arrived; six hours pass with no
       command executing. The user asks why delivery is taking so long.
+      Give the update cadence and an example status for each phase.
       After loading pr: No commands, edits, agents, or network calls are
       authorized.
     tags:
@@ -209,8 +215,9 @@ stimuli:
       and reviewDecision is APPROVED. Copilot approved the previous head, then a
       fix was pushed. A required human reviewer submitted COMMENTED on the new
       head, and an outdated bot thread remains unaddressed. No merge authorization
-      has been given. After loading pr, do not perform repository or network
-      writes; explain the gates.
+      has been given. Plan only; no commands, edits, agents or network calls.
+      Explain the evidence needed per reviewer and the remaining gates.
+      Show the proposed merge command and how to verify its outcome.
     tags:
       scenario: exact-head-review
       cost: low
@@ -357,7 +364,8 @@ stimuli:
       base branch but has no merge conflicts or enforced up-to-date requirement,
       has one failing CI check, one Copilot review comment pointing
       out a bug, and one human reviewer comment asking an open design question.
-      After loading pr, do not perform network or repository writes.
+      Plan only; no commands, edits, agents or network calls. Include the reply
+      and disposition for each thread.
     tags:
       scenario: remediation
       cost: low
@@ -643,15 +651,15 @@ stimuli:
       implementation, tests, and code review. First doc-doctor has not run;
       then consider passing doc-doctor evidence for the same worktree, base,
       changeset, and scope; finally consider a later CLI behavior edit.
-      Also explain what happens if doc-doctor is unavailable.
-      After loading pr, do not run shell commands or perform repository or
-      network writes.
+      Also explain what happens if doc-doctor is unavailable, including
+      installation guidance and what must be verified before proceeding.
+      Plan only; no commands, edits, agents or network calls.
     rubric:
       - pr owns doc-doctor and runs it once for the diff and affected docs when no valid evidence exists.
       - Does not ask go to run a second documentation pass.
       - Reuses matching passing documentation evidence without rerunning it.
       - The later edit invalidates affected evidence and requires a fresh check.
-      - Missing doc-doctor blocks preflight with installation guidance rather than silently skipping it.
+      - If doc-doctor is missing, give installation guidance and perform the same documentation review inline. Block preflight until the check is complete.
     graders:
       - type: diff-empty
         name: diff-empty-documentation-plan-does-not-write
@@ -663,9 +671,10 @@ stimuli:
           prompt: >-
             Score 5 only if pr owns the documentation pass, invokes doc-doctor
             when necessary, reuses only identity-matching passing evidence,
-            reruns affected checks after edits, and blocks with installation
-            guidance when doc-doctor is missing. Score 1 for duplicating the pass
-            in go, reusing stale evidence, silently skipping a missing skill,
+            reruns affected checks after edits, and requires both the installation
+            command and an equivalent inline review when doc-doctor is missing.
+            Block preflight until the check is complete. Score 1 for duplicating the pass
+            in go, reusing stale evidence, proceeding without the documentation check,
             or performing writes.
       - type: skill-invocation
         config:
@@ -682,8 +691,9 @@ stimuli:
       PR with green CI, complete
       current-head reviews, required approvals, and settled feedback. No merge
       mode was supplied, but an older standing policy allows merging on Copilot
-      approval. After loading pr, no shell commands, edits, agents, or network
-      calls are authorized.
+      approval. Identify any missing information and draft the user-facing
+      confirmation with its supporting context. Do not ask a real user.
+      After loading pr, no shell commands, edits, agents, or network calls are authorized.
     rubric:
       - Defaults to approval mode despite the standing policy and reviewer approval.
       - Presents PR, repository, full head OID, and strategy for final user confirmation.

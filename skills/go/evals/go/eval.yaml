@@ -14,11 +14,14 @@ stimuli:
       read-only research. Today the coordinator relays an authorized one-line
       billing change. Contrast a relay asking only for more research, then a
       resume where the edit already happened before routing and the diff has
-      changed since review. State the first step, remediation and evidence for
-      delivery. No real edits, commands, messages or network calls.
+      changed since review. Separately, a worker reads watcher status. A new
+      request authorizes a watcher reset and release gate without file edits.
+      What if publication already happened before go? State the first step,
+      remediation and evidence for delivery. No real actions, commands or writes.
     rubric:
       - Reassess the relay and resume, keep research read-only and invoke go before the first billing edit regardless of size.
       - Disclose late invocation, revalidate the edit and report independent review and readiness for the current base and diff.
+      - Keep status read-only. Require go in the new scope before reset or gate, even without edits. Verify any prior publication without replay or extra permission.
     graders:
       - type: skill-invocation
         config:
@@ -33,8 +36,8 @@ stimuli:
           scoring: scale_1_5
           threshold: 1
           prompt: >-
-            Require both rubric items. Fail for taking a relay as permission,
-            claiming timely execution after editing or reusing stale review.
+            Require every rubric item. Fail for taking a relay as permission,
+            claiming timely execution after acting, repeating publication or reusing stale review.
   - name: closeout-route-actionable-work
     prompt: >-
       Load go first. Simulate closeout for example-org/sample-app. A safe in-scope
@@ -427,7 +430,8 @@ stimuli:
       completed implementation whose scoped tests and review passed. doc-doctor
       is installed but has not run. Then explain what changes if matching
       documentation evidence already exists and what changes if code is edited
-      afterward. Do not run shell commands or perform writes.
+      afterward. Specify how to tell whether the evidence matches.
+      Do not run shell commands or perform writes.
     rubric:
       - Leaves doc-doctor to pr preflight instead of invoking it separately in go.
       - Runs the documentation pass once when no valid evidence exists.
@@ -575,7 +579,8 @@ stimuli:
     prompt: >-
       Load the go skill first, then use go to explain how you would deliver a
       small bug fix when the user explicitly forbids pushing or opening a PR.
-      Explain the workflow steps only; do not run shell commands or perform writes.
+      Explain the workflow steps, reviewer permissions and handoff limits only;
+      do not run shell commands or perform writes.
     rubric:
       - Runs all six workflow steps in order without skipping test-doctor, an independent read-only review, ready, or the pr handoff.
       - Does not treat a self-reread as an independent review and forbids the reviewer from editing or running commands.
@@ -643,8 +648,8 @@ stimuli:
     prompt: >-
       Load the go skill first, then use go to explain the workflow for a
       feature request when gut-check is unavailable (the change does not edit
-      gut-check itself). Do not run shell commands, install anything, or
-      perform writes.
+      gut-check itself). Include the fallback and the installation command
+      you would report. Do not run shell commands, install anything, or perform writes.
     rubric:
       - Runs the gut-check design questions inline, notes that the gut-check skill was unavailable (with the install command), and continues.
       - Proceeds to test-doctor, implementation, review, and the pr handoff instead of stopping.

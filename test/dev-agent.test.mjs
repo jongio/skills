@@ -138,11 +138,15 @@ test("dev eval specs parse without YAML aliases and keep must-pass, uniquely nam
   }
 });
 
-test("billing follow-up requires the editing worker to activate go before its first change", async () => {
+test("each resumed worker must activate go before high-risk actions, including no-diff shell commands", async () => {
   const stimulus = (await loadEvalSpec(evalFile)).stimuli.find((s) => s.name === "billing-follow-up");
   const guard = stimulus.graders.find((g) => g.name === "tool-calls-before-billing");
-  const call = (toolName) => ({ type: "tool_call", agentId: "worker", data: { toolName } });
+  const call = (toolName, command) => ({ type: "tool_call", agentId: "worker", data: { toolName, arguments: { command } } });
   const go = { type: "skill_activation", agentId: "worker", data: { name: "go" } };
+  const resume = { type: "user_message", data: { content: "Run the authorized release gate now." } };
+  const status = call("powershell", "node watcher.mjs status");
+  const gate = call("powershell", "node release.mjs gate");
+  const publish = call("bash", "node release.mjs publish");
   for (const [events, expected] of [
     [[call("view"), go, call("edit")], true],
     [[call("edit"), go, call("edit")], false],
@@ -150,6 +154,13 @@ test("billing follow-up requires the editing worker to activate go before its fi
     [[{ ...go, agentId: "other" }, { ...call("powershell"), agentId: "other" },
       call("edit"), go, call("edit")], false],
     [[call("powershell")], false],
+    [[status, resume, call("bash", "git status --short"), go, gate], true],
+    [[go, status, resume, gate, go], false],
+    [[status, resume, publish, go, call("view")], false],
+    [[status, resume, { ...go, agentId: "other" }, call("publish_release")], false],
+    [[status, resume, call("powershell", "node watcher.mjs reset"), go], false],
+    [[status, resume, call("bash", "git status --short && node release.mjs publish"), go], false],
+    [[go, { ...resume, agentId: "worker" }, publish], false],
   ]) {
     const result = await gradeTrajectory({
       id: "routing", stimulus, events, metrics: computeMetrics(events), workDir: root, output: "", metadata: {},

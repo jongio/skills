@@ -9,7 +9,7 @@ description: >-
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.3.3"
+  version: "2.3.4"
 ---
 
 # Queue
@@ -26,8 +26,8 @@ for a release-only update, just update them, reply once and refill. For new work
    stated as that authorization; otherwise `--merge=approval`), and: "Build, test, fix, and merge it yourself.
    Rebase on the default branch, run checks and fix conflicts. Send one notice on completion or real blocker
    via `send_session_message`." Preserve read-only scope instead of giving implementation orders for investigations.
-   Include [decision rules](references/decisions.md) in every kickoff and resume: reassess scope; invoke `go` before
-   high-risk edits of any size. Record user steps `blocked` with owner, action and issue; call `ask_user` this turn.
+   Include [decision rules](references/decisions.md) in every kickoff and resume: per scope, invoke `go` before
+   high-risk actions even without edits. Record `blocked`, owner, step and issue; call `ask_user` this turn.
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
    column below, keeping rows. Save kickoff in `description`, UTC enqueue time in `enqueued_at`, and `heavy` (1 for
@@ -55,7 +55,7 @@ for a release-only update, just update them, reply once and refill. For new work
 - Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request of your own.
 - Before heavy steps check free commit memory locally. Under pressure choose lighter work or a bounded retry.
   Never invent thresholds or leases. Report sustained exhaustion as a blocker.
-- Never spawn grandchild sessions. File new issues through `pr` (release-aware: item's release or `Later`).
+- Never spawn grandchild sessions. File through `pr`. Release-aware: item's release; `Later` only for unscheduled work.
   For a blocking `QUEUE-ADD:`, stop work and confirm pause until explicitly resumed.
 
 ## Coordinator

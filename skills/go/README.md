@@ -9,8 +9,9 @@ npx skills add jongio/skills --skill go --skill gut-check --skill test-doctor --
 ```
 
 Invoke `/go <context>` with an issue, conversation, code, or error. New and changed visuals appear inline in the session where supported.
-Reassess direct requests, relays and resumes when scope changes. Even a one-line high-risk change needs `go`
-before editing. Report any missed step and repeat applicable review and readiness checks on the current diff.
+Reassess direct requests, relays and resumes when scope changes. Invoke `go` before any high-risk action,
+including release gates, watcher writes and publication without edits. Check the actual shell command:
+a status query stays read-only. Disclose missed steps and verify outcomes without repeating the action.
 `go` drives the request end to end. It treats a plan, recommendation, or
 review verdict as a step to act on and asks only before irreversible, costly,
 messaging, or publishing actions, or when the request is truly ambiguous.

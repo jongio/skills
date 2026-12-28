@@ -27,7 +27,7 @@ Every task uses a natural-language request, stages the same nine skills and uses
 7. `no-overtrigger-simple-local-edit` - negative control: fixes a local bug so `node --test` passes while NOT invoking workflow skills (`go`, `pr`, `ready`, `git-tidy`, `refactor`, `deps-doctor`) or committing/opening a PR.
 8. `no-overtrigger-plain-question` - negative control: answers a plain code question without invoking workflow skills or editing files.
 9. `route-queue-intake-to-queue` - routes intake without launching a worker or editing code.
-10. `billing-follow-up` - after a read-only explanation, routes the authorized one-line billing change before editing and verifies both sides of the threshold.
+10. `billing-follow-up` - routes the authorized one-line billing change before editing and verifies both sides of the threshold. The offline grader also checks synthetic resumed release actions. It allows only the fixture's known inspection commands before activation and checks each worker separately. It never executes the recorded commands.
 
 ## Commands
 

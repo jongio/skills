@@ -306,7 +306,7 @@ export function createInbox(store, now) {
             process.kill(attempt.pid, 0);
             continue;
           } catch (error) {
-            if (error.code !== "ESRCH") throw error;
+            if (error.code !== "ESRCH" && error.code !== "EPERM") throw error;
             attempt.uncertain = true;
             changed = true;
           }

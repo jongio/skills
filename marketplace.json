@@ -12,7 +12,7 @@
       "name": "jongio-skills",
       "source": "./",
       "description": "Install the complete Jon Gallant skills collection as one plugin.",
-      "version": "3.2.35"
+      "version": "3.2.37"
     },
     {
       "name": "statuslines",
@@ -96,7 +96,7 @@
       "name": "go",
       "source": "./skills/go",
       "description": "Plan, test, and implement the current context, then hand verified changes to pr for delivery and merge.",
-      "version": "1.6.2"
+      "version": "1.6.3"
     },
     {
       "name": "retro",
@@ -198,7 +198,7 @@
       "name": "queue",
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
-      "version": "2.3.3"
+      "version": "2.3.4"
     },
     {
       "name": "interview",

@@ -75,6 +75,7 @@ test("completion triggers safe archival without idle subscriptions", async () =>
   assert.match(rules, /record.*reason.*next natural reconciliation.*never poll/i);
   assert.match(flat, /Dedupe `QUEUE-ADD:` by repo\/scope; return row ID/);
   assert.match(rules, /confirmed ID or the open issue link in the owning repo.*send receipt is insufficient/i);
+  assert.match(rules, /Auto-file only with authorized `issue_tracking=auto`.*through `pr`'s Filing issues.*verify placement even on reuse.*`Later` only for unscheduled work.*Pending placement blocks cleanup/);
   assert.match(rules, /tracking fails, retain the worker with owner and retry action.*If all checks pass, call `archive_session`/);
   assert.match(rules, /every live child.*not only active rows.*retained `done` rows/);
   assert.match(rules, /worker's own turns since kickoff.*direct user request after kickoff sets its current scope.*retain until.*verified delivered/);
@@ -90,7 +91,7 @@ test("safety keeps intake read-only and merges behind required checks", () => {
   assert.match(flat, /never merge with failing required checks or unresolved required reviews/);
   assert.match(flat, /When `merge_policy=ask`, ask the user once before merging/);
   assert.match(flat, /Never spawn grandchild sessions/);
-  assert.match(flat, /File new issues through `pr` \(release-aware: item's release or `Later`\)/);
+  assert.match(flat, /File through `pr`\. Release-aware: item's release; `Later` only for unscheduled work/);
 });
 
 test("coordinator keeps release records current for read-only consumers", async () => {

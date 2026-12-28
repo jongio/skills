@@ -16,7 +16,8 @@ Reuse evidence only for the same worktree, base, changeset, and scope. Rerun che
 never blocks delivery.
 
 In a plan or simulation, state each applicable gate and its verification explicitly, including the exact
-approval question. Distinguish planned actions from confirmed results. Never invent IDs or evidence.
+approval question. Consult relevant linked rules when allowed, including for plans. Give the timing,
+readback and stop condition for each action. Distinguish plans from results. Never invent IDs or evidence.
 
 ## Production approval
 
@@ -48,7 +49,8 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    stop and report that the PR merged before they were published.
 
    Being behind base alone does not justify updating the branch. Update only for
-   confirmed conflicts or a verified enforced freshness requirement. Rebase only when needed to clear that blocker.
+   confirmed conflicts or a verified enforced freshness requirement. Recheck that blocker immediately before
+   updating. Rebase only when needed to clear that blocker.
 2. **Preflight.** Check equivalent user journeys, including direct `pr` use. Reuse matching `go` or Test Doctor
    evidence; otherwise invoke `test-doctor` on the touched scope, fix material test gaps, and run code review. A
    verified `go` `fast_path: true` handoff for docs-only, small localized fixes, or routine `<=200`-line single-repo
@@ -58,9 +60,12 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    count. Invoke `doc-doctor` for the documentation review. If a required skill is missing, run its check inline, note
    the install command, and continue.
 
-   Reuse `ready` only for the same goal and exact proposed content. Verify its manifest against all staged, unstaged,
-   and untracked paths, including Git modes, entry types, and object IDs. Otherwise run `ready` on the whole PR. Check
-   baseline proportionality before committing or publishing: default to code and tests as simple as possible while
+   Before commit, verify scoped security review, lint, tests and build. In the PR template report exact commands,
+   results and any gaps. Run `ready` on the whole proposed PR before committing: review from merge-base through
+   the working tree, including earlier branch commits and all intended staged, unstaged and untracked changes.
+   Reuse `ready` only for the same goal and exact proposed content. Verify its manifest against all staged,
+   unstaged, and untracked paths, including Git modes, entry types, and object IDs.
+   Check baseline proportionality before committing or publishing: default to code and tests as simple as possible while
    meeting all requirements, and compare the PR's production and test diff size (from merge-base) against comparable
    sibling code and the user's goal. When a PR adds new source files or scripts or carries a large initial footprint
    (for example >200 net production lines, >2x a comparable sibling implementation, or repetitive test-fixture bloat)
@@ -73,7 +78,8 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    required checks still block. A change to `ready` itself uses focused contract tests and scoped review, security,
    lint, and build checks instead.
 3. **Commit.** Stage only intended files and verify the staged tree matches the reviewed manifest using
-   [staged content verification](references/content-manifest.md). Commit only after readiness passes; rerun the gate
+   [staged content verification](references/content-manifest.md). If content differs, rerun `ready` from merge-base
+   through the staged index. Commit only after readiness passes; rerun the gate
    after each review-fix batch. A base change invalidates the readiness report. If the user said not to commit, stop
    here with the changes uncommitted.
 
@@ -102,12 +108,17 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    and request any additional configured human/team reviewers from `pr_reviewers_json`. Rebuild the expected human
    reviewer roster from live `reviewRequests` plus prior human reviewers across pushes. Request eligible reviews after
    each push without waiting for CI. Read [review and monitoring rules](references/review-and-monitoring.md) before
-   requesting, monitoring, or responding to reviews.
+   requesting, monitoring, or responding to reviews. A verified owner-specific private exemption skips
+   Copilot requests and waits, even pending ones. For every Copilot opt-out, pass `--no-copilot` on each watcher
+   launch and relaunch. Exclude Copilot from `--expected-reviewers` even when still requested on GitHub.
+   Keep posted feedback and required human reviews.
+   Verify each request by readback; avoid duplicates and check for a submission racing the request.
    For each reviewer verify a submitted, non-dismissed review of the exact head; approval is a separate gate.
    Disable existing GitHub auto-merge with `gh pr merge <number> --disable-auto` and verify it is off.
 6. **Monitor.** Always monitor with `pr-watch-daemon.mjs watch` (rebuilding `--expected-reviewers <csv>` from live
    `reviewRequests` plus prior human reviewers on every launch and relaunch, and relaunching on chunk timeouts,
-   events, and after every feedback disposition) and the same reference for review inventory, CI repair, feedback, and
+   events, and after every feedback disposition). Monitor mergeability, CI and feedback on the exact head.
+   Unknown mergeability blocks merge. Use the same reference for review inventory, CI repair, feedback, and
    current-head verification; never substitute ad-hoc polling loops (`Start-Sleep`, `gh pr checks`) or unpaginated
    `reviewThreads(last: N)` queries, and never downgrade to partial polling if the watcher exits early. Exception:
    when the repository has zero CI workflows/checks on the current head (`.github/workflows/` absent or empty and 0
@@ -150,8 +161,10 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    Report active progress at least every 60 seconds. Batch confirmed CI causes into one repair; after two
    failed cycles pause speculation until new evidence. Maintain one finding ledger keyed by defect and evidence.
    Resolve fixed human and bot threads after a terse reply linking the actual fixing commit. Leave unanswered
-   human questions open. Resolve declined bot threads with evidence. For body-only findings consolidate replies
-   by review ID and exact heading or concern token. Reuse dispositions unless evidence changes.
+   human questions open and reply in place. Fix confirmed in-scope human findings even on an approved draft;
+   the bot-loop pause applies only to automated feedback. Resolve declined bot threads with evidence.
+   For body-only findings consolidate replies by review ID and exact heading or concern token. Reinspect
+   the current implementation before reusing a disposition; new evidence requires a fresh decision.
 7. **Merge.** Default to `--merge=approval`. Accept `--merge=auto` from an explicit user request or a validated `go`
    or `repo-maintain` handoff (`"autoMerge": true`) with its authorization source; a later explicit user choice wins.
    If choices conflict or are unclear, ask and do not merge. Standing policies and reviewer approvals do not override
@@ -160,7 +173,8 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    final prompt. If the chosen strategy is unavailable, stop and ask; never switch strategy silently.
 
    Recheck the full head, base policy, CI, feedback, expected reviews, approvals, the related-issue inventory (stage
-   4), and merge authorization. If any gate is missing, stop. In approval mode, ask one yes/no question in plain words
+   4), and merge authorization. If any gate is missing, stop. Request missing repository, PR number, target branch
+   or full head OID before confirmation. In approval mode, ask one yes/no question in plain words
    that leads with the effect, for example "Put this change on main and remove its working branch now? No leaves the
    review open." Keep the repository, full head OID, strategy, and cleanup choice as supporting context. If declined
    or unanswered, report "awaiting merge approval; not merged". A new head or changed strategy invalidates the
@@ -183,7 +197,7 @@ explicit deferrals. Notes and summaries cannot replace the prompt.
    cleanup; report "merged with cleanup pending" instead and suggest `git-tidy`.
 8. **Reconcile issues.** After confirmed merge, follow [issue reconciliation](references/issue-reconciliation.md)
    using the stage 4 inventory. For an already-merged PR without one, rebuild it from GitHub evidence first.
-   Unresolved post-merge reconciliation must be reported.
+   Read back every changed issue before reporting success. Report unresolved items and verify state before retry.
 
 ## Filing issues
 

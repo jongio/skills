@@ -88,7 +88,9 @@ Never create Projects, fields, options, or milestones automatically.
 
 - For any unresolved placement on a confirmed issue, report **issue filed,
   release assignment pending** with the issue link, intended release and
-  exact blocker. Ask for a decision on conflicting assignments. If filing
+  exact blocker. Ask for a decision on conflicting assignments or a frozen
+  target that needs a write. Offer an eligible release, explicit unscheduling
+  or deferral. Preserve the assignment until authorized and recheck on resume. If filing
   itself is unconfirmed, report that uncertainty without claiming success.
 - On retry, re-read the issue and Project item first and finish only the
   missing step. Never re-create the issue or repeat a confirmed write.

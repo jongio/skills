@@ -362,6 +362,20 @@ test("a lost transport receipt waits for matching owner evidence without a resen
   assert.equal(ready.conversation[0].text, "Blue");
 });
 
+test("an inaccessible sender keeps its reservation without blocking Inbox refresh", async (t) => {
+  const store = memoryStore();
+  const inbox = createInbox(store, Date.now);
+  const owners = new Map([["owner", { projectId: "project", replies: [], canReply: true }]]);
+  const [decision] = await inbox.project([], owners, [{ sessionId: "owner", operator: true, items: [
+    { id: "choice", title: "Pick a guide", status: "Waiting", at: new Date(1000).toISOString(), version: "one" },
+  ] }]);
+  await inbox.savedAction({ ...decision, generation: "attempt" }, "reserve", "Short", 1000);
+  t.mock.method(process, "kill", () => { throw Object.assign(new Error("Access denied"), { code: "EPERM" }); });
+  const [item] = await inbox.project([], owners);
+  assert.equal(item.canReply, false);
+  assert.equal((await store.load())[0].pending.uncertain, true);
+});
+
 test("an interrupted reservation recovers after the operator report has disappeared", async () => {
   const exited = spawnSync(process.execPath, ["-e", ""]);
   assert.equal(exited.status, 0);

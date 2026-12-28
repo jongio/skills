@@ -9,20 +9,28 @@ Recount both limits before launch, retry or resume, including Triage.
 Accept clear in-scope coordinator instructions without demanding a duplicate relay. Keep host provenance: use the host
 relay for user quotes. Coordination grants no new permission, exact approval or authority over detached sessions.
 
-**Every kickoff, follow-up, relay and resume:** reassess scope and risk before mutation. Preserve read-only
-limits. For authorized high-risk implementation (including auth, billing, schema or release), invoke `go`
-before the first edit regardless of size, even after research. Routine small fixes keep the direct route.
+**Every kickoff, follow-up, relay and resume:** reassess authority and risk. Preserve read-only limits.
+Invoke `go` before the first high-risk action (auth, billing, schema or release), even a single edit or
+no-diff operation such as executing a release gate, changing watcher state or publishing.
+Genuine status reads and routine small fixes keep the direct route. No new permissions are implied.
 Carry CI trigger checks and exact rollout approval into every handoff.
 
 **Before accepting delivery or marking done**, verify the worker's tool history for this scope. For direct
-routine fixes require the applicable repo checks only. When `go` applies, verify `go` invocation relative to
-the first edit, independent review, checks and passing `ready` verdict against the current base and exact diff.
-Check reviewer identity, results and revision, including edits after review.
+routine fixes require the applicable repo checks only. When `go` applies, verify actual event order: the same
+worker must activate `go` for the current scope before its first high-risk action. Inspect tool arguments and
+shell command intent, including chained commands. Another worker's activation or an earlier scope cannot count.
+For code changes verify independent review, checks and passing `ready` verdict against the current base and exact diff.
+Check reviewer identity, results and revision. For no-diff work verify the authorized action, target, revision
+and observed outcome instead of a patch. Require independent action review and passing preflight against that
+target and revision in place of diff readiness. Recheck after any scope or revision change.
 Selecting `dev`, green CI, a commit or a PR proves none of these. For missing, late, stale or failed evidence,
 keep the original row `blocked` and retain the worker. Record the gap and have the same worker invoke `go`
 if missed, run missing steps and revalidate the current change before further delivery, even if already published;
 accept late execution only after disclosure and fresh independent review, checks and passing readiness after
-invocation for that exact diff. Preserve holds and never repeat a completed external action.
+invocation for that exact diff or action. Preserve holds and never repeat a completed external action.
+Reconcile uncertain effects with the owner before any retry. A post-publication invocation remains late.
+If the worker or history is unavailable, use Needs user for recovery or an independent audit.
+Never invent timely activation, waive evidence or free an unverified slot.
 
 Before assigning manual steps, include this in worker kickoffs: own provider setup through verification. Honor
 required native tools and user choices; prefer authenticated MCP/API/CLI. Set up relevant missing tools only when
@@ -51,7 +59,8 @@ unanswered research blocked and never archive it.
    issue URL if applicable. The session holding the action calls `ask_user` itself this turn with choices and impact,
    even in autopilot. A coordinator receiving a worker report owns the ask unless a matching live prompt already
    exists. Keep one live prompt per actionable blocker. Ask plain yes/no for approvals: explain the effect and what
-   waits on No. Batch related decisions. Never just forward to a parent. For missing approval found during an audit or
+   waits on No. Batch related decisions in one `ask_user` this turn, omitting rows with live prompts.
+   Never just forward to a parent. For missing approval found during an audit or
    closure, ask what to do next (deploy or defer; if live, keep or roll back), never retroactive consent. For
    user-only steps offer completion, assistance or deferral; request secret setup through the secure UI, never values.
    Keep unresolved work open and blocked. Only mirror a sanitized question on the linked issue when authorized. Notes

@@ -194,6 +194,26 @@ test("migrated agent environments still stage every fixture block", async () => 
   }
 });
 
+test("the private-owner plan allows skill loading but rejects even read-only follow-up tools", async () => {
+  const path = new URL("../skills/pr/evals/pr/eval.yaml", import.meta.url);
+  const { stimuli } = await loadEvalSpec(fileURLToPath(path));
+  const stimulus = stimuli.find(({ name }) => name === "verified-private-owner-exception");
+  const guard = stimulus.graders.find(({ type }) => type === "tool-calls");
+  for (const tools of [["skill"], ["skill", "grep"], ["skill", "view"], ["skill", "powershell"], ["skill", "web_fetch"]]) {
+    const events = tools.flatMap((toolName, index) => {
+      const call = { toolName, toolCallId: `call-${index}` };
+      return [
+        { type: "tool_call", data: { ...call, arguments: toolName === "skill" ? { skill: "pr" } : {} } },
+        { type: "tool_result", data: { ...call, success: true, result: "ok" } },
+      ];
+    });
+    const result = await gradeTrajectory({
+      ...trajectory(""), stimulus, events, metrics: computeMetrics(events),
+    }, [guard]);
+    assert.equal(result.passed, tools.length === 1, tools.join(", "));
+  }
+});
+
 function trajectory(diff) {
   return {
     id: "compatibility-trial",

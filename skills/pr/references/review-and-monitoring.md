@@ -39,8 +39,8 @@ By default, request Copilot. Skip it only when `--no-copilot`,
 `copilotReview: false`, explicit user direction, or a verified authorized
 private-owner exception applies. Verify owner and visibility; private
 visibility alone is not enough. An exception never waives posted feedback or
-required human reviews. When exempt, cancel an auto-triggered review run to
-avoid billing.
+required human reviews. When exempt, skip Copilot requests and waits, including
+already-pending requests. Cancel an auto-triggered Copilot review run to avoid billing.
 
 Request or re-request Copilot through
 `node <skill-dir>/scripts/pr-watch-daemon.mjs request-copilot --repo <owner/repo> --pr <number> --head <full-head-OID>`.

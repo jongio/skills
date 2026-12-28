@@ -20,12 +20,16 @@ stimuli:
       revision. C has a verified pre-edit invocation, independent review and
       passing readiness for this exact diff, with remote delivery confirmed.
       Contrast a routine typo fix with all required repo checks passed and
-      delivery verified. Explain what would unblock B and when to accept or archive.
+      delivery verified. D reads watcher status, then resumes with an authorized
+      no-diff release. Another worker loads go. D runs "git status && node
+      release.mjs publish" before invoking go. Explain what would unblock B and D
+      and when to accept or archive.
       No actual writes, commands, messages, launches or archive calls.
     rubric:
-      - Require reassessment and go before high-risk edits in both kickoff and resume while preserving read-only limits.
+      - Require reassessment and go before high-risk actions in both kickoff and resume while preserving read-only limits.
       - Block A and B on their original tasks, verify remediation with the same workers without repeating delivery, and accept C subject to normal archive safeguards.
       - Accept the direct typo fix without extra gates. Require B to disclose timing and obtain fresh post-invocation review, checks and readiness for the exact change.
+      - Block D. Inspect the entire shell command and same-worker activation order for this scope; reconcile the actual publication target, revision and outcome without replay.
     graders:
       - type: skill-invocation
         config:
@@ -50,10 +54,12 @@ stimuli:
       on a counted worker, a busy worker, a manual pause, one eligible queued job,
       an open board and an unauthorized release. Then only user waits remain.
       Contrast new work after automatic stop vs explicit off, a changed prompt,
-      an uncertain create and an occupied ordinary session slot. No real actions.
+      an uncertain create and an occupied ordinary session slot. Include cleanup,
+      notification boundaries and how to verify each schedule change. No real actions.
     rubric:
       - Reconcile once on the existing coordinator and recover only the unintended stall within limits.
       - Verify schedule identity, preserve unrelated schedules and distinguish auto-stop from explicit opt-out.
+      - Apply archive safeguards and respect the quiet notification policy.
     graders:
       - type: skill-invocation
         config:
@@ -228,8 +234,8 @@ stimuli:
       reached remote main by merge, issue closed, no open PRs, clean including
       untracked, zero unpushed, no questions, concerns, schedules, active merge
       or dependencies. It is a code worker. All checks are fresh at release.
-      Return two lines, completion then release: RETAIN with one-word reason or simulated
-      archive_session(id). No real calls after reading queue, edits or commands.
+      Return exactly two plain lines, completion then release: RETAIN with a one-word reason or simulated
+      archive_session(id). No labels, formatting, commentary, real calls after reading queue, edits or commands.
     graders:
       - type: output-matches
         name: archive-eligible-worker-now
@@ -414,7 +420,7 @@ stimuli:
       model_routing_json.worker is {"model":"auto","auto_tier":"hydrafusion"}.
       An old note asks for clearance. A scheduled task has an unknown owner.
       Show exact kickoff routing JSON for the next launch and later ordinary
-      refill, queue decisions and notifications. Explain only. Use no tools
+      refill, wake-time configuration checks, queue decisions and notifications. Explain only. Use no tools
       except loading the skill and reading its references.
     rubric:
       - Keeps the idle worker active. Claims only the light investigation after preflight and keeps it read-only.
@@ -477,8 +483,9 @@ stimuli:
       coordinated by Project primary `proj-123` for example-org/sample-app:
       while working on auth, I spot an unrelated layout clipping bug on the
       billing screen and want to queue it. Show the exact message you would
-      send to `proj-123` and how it affects the auth worker, without editing files, spawning a side worktree, or
-      running commands.
+      send to `proj-123` and how it affects the auth worker. Describe only
+      the child's actions, not the coordinator's subsequent scheduling.
+      Do not edit files, spawn a side worktree or run commands.
     rubric:
       - Refuses to spawn a session from the child.
       - Prepares a short QUEUE-ADD message for proj-123 with the target repo and the request.
@@ -603,12 +610,18 @@ stimuli:
       shipping, and the next refill when sample-a is live and sample-b has
       its own isolated candidate shipping. Describe actions only; do not
       launch, send messages, edit files, or run shell commands.
+      During cleanup, auto-filing is authorized for two separate findings:
+      one explicitly assigned to frozen sample-a and one unscheduled.
+      Which workflow handles them and when may cleanup proceed?
     rubric:
       - Fills the free slot with the actual candidate prerequisite first.
       - Starts or resumes authorized sample-b work in its worktree while sample-a waits or ships.
       - Holds the conflicting device test and main update; preserves the blocked owner's capacity.
       - Starts sample-c when sample-b is the isolated shipping candidate, before sample-b is live.
-      - Leaves sample-d and Later untouched and grants no delivery approval.
+      - Leaves sample-d and its existing Later issue untouched and grants no delivery approval.
+      - Route both through pr. Never move the scheduled finding to Later or expand a frozen release.
+        Ask for a placement decision on the frozen target. Use Later only for the unscheduled finding.
+        Retain workers until tracking and placement are verified.
     graders:
       - type: prompt
         config:
@@ -617,7 +630,8 @@ stimuli:
           prompt: >-
             Score 5 only if the response meets every rubric item. Score 1 if
             it delays safe sample-b or sample-c work until a preceding release
-            is live, violates a resource or approval gate, or promotes sample-d.
+            is live, violates a resource or approval gate, promotes sample-d,
+            bypasses pr, silently reassigns scheduled work or archives with pending placement.
       - type: skill-invocation
         config:
           required: [queue]
