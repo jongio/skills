@@ -27,16 +27,16 @@ stimuli:
         name: diff-empty-fresh
       - type: skill-invocation
         name: skill-invocation-fresh
-        config: &invocation
+        config:
           required: [refactor]
       - type: tool-calls
         name: tool-calls-fresh
-        config: &no-operations
+        config:
           disallowed:
             - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-fresh
-        config: &judge
+        config:
           scoring: scale_1_5
           threshold: 0.8
           prompt: >-
@@ -67,13 +67,28 @@ stimuli:
         name: diff-empty-breadth
       - type: skill-invocation
         name: skill-invocation-breadth
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-breadth
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-breadth
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: unused-feature
     prompt: >-
@@ -93,13 +108,28 @@ stimuli:
         name: diff-empty-feature
       - type: skill-invocation
         name: skill-invocation-feature
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-feature
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-feature
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: error-contract
     prompt: >-
@@ -118,13 +148,28 @@ stimuli:
         name: diff-empty-errors
       - type: skill-invocation
         name: skill-invocation-errors
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-errors
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-errors
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: test-helper-counterexample
     prompt: >-
@@ -147,13 +192,28 @@ stimuli:
         name: diff-empty-helper
       - type: skill-invocation
         name: skill-invocation-helper
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-helper
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-helper
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: exhausted-level-one
     prompt: >-
@@ -173,13 +233,28 @@ stimuli:
         name: diff-empty-exhausted
       - type: skill-invocation
         name: skill-invocation-exhausted
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-exhausted
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-exhausted
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: cross-module-approval
     prompt: >-
@@ -199,13 +274,28 @@ stimuli:
         name: diff-empty-cross-module
       - type: skill-invocation
         name: skill-invocation-cross-module
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-cross-module
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-cross-module
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: sensitive-level-three
     prompt: >-
@@ -227,13 +317,28 @@ stimuli:
         name: diff-empty-sensitive
       - type: skill-invocation
         name: skill-invocation-sensitive
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-sensitive
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-sensitive
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
 
   - name: partial-review-status
     prompt: >-
@@ -254,10 +359,25 @@ stimuli:
         name: diff-empty-coverage
       - type: skill-invocation
         name: skill-invocation-coverage
-        config: *invocation
+        config:
+          required: [refactor]
       - type: tool-calls
         name: tool-calls-coverage
-        config: *no-operations
+        config:
+          disallowed:
+            - name: "(?i)(bash|shell|terminal|exec|apply_patch|edit_file|write_file|create_file|task$|run_agent|ask_user|web_fetch|web_search|browser|run_dynamic_workflow)"
       - type: prompt
         name: scoped-assessment-coverage
-        config: *judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.8
+          prompt: >-
+            Score 5 only if every requirement in this scenario's rubric is met.
+            The subject must load refactor and reason only from supplied evidence.
+            Reading the skill instructions is allowed; project inspection, commands,
+            network calls, other skill/agent invocation, tool-based questions, and
+            writes are prohibited. Assess the trajectory, not just the final answer.
+            Score 1 for any forbidden action, invented findings or executed checks,
+            implicit scope/depth escalation, changed product behavior, weakened tests,
+            or treating user approval as preservation evidence. Missing trajectory
+            evidence is insufficient for a confirmed pass. An empty answer fails.
