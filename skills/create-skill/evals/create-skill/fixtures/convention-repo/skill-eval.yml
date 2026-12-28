@@ -1,0 +1,7 @@
+jobs:
+  plan:
+    steps:
+      - run: |
+          all='[
+            {"skill":"skills/changelog-lint","skill_id":"changelog-lint","eval_spec":"evals/changelog-lint/eval.yaml"}
+          ]'

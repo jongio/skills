@@ -112,15 +112,30 @@ function addEvalEntry(text, manifest, skillsRelative) {
 
 function addDependabotEntry(text, manifest, skillsRelative) {
   const directory = `/${skillsRelative}/${manifest.name}`;
-  const escaped = directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(directory);
   const wildcard = `/${skillsRelative}/*`;
-  const config = text.split(/\r?\n/)
-    .map((line) => line.replace(/(?:^|[ \t]+)#.*$/, "").trimEnd())
-    .filter(Boolean)
-    .join("\n");
-  for (const block of config.split(/^[ \t]*- package-ecosystem:\s*/m).slice(1)) {
-    if (!/^["']?npm["']?[ \t]*\n/.test(block)) continue;
-    const list = block.match(/^[ \t]+directories:[ \t]*(?:\[([^\]]*)\]|\n((?:[ \t]+- .+\n?)+))/m);
+  const lines = text.split(/\r?\n/);
+  const config = lines.map((line) => line.replace(/(?:^|[ \t]+)#.*$/, "").trimEnd());
+  const start = config.indexOf("updates:");
+  if (start === -1 || !config.some((line) => /^version:[ \t]*2$/.test(line))) {
+    throw new Error("Dependabot configuration does not use version 2 updates");
+  }
+  let end = start + 1;
+  while (end < config.length && !/^(?!-(?:[ \t]|$))\S/.test(config[end])) end += 1;
+  while (end > start + 1 && !config[end - 1]) end -= 1;
+  const updates = config.slice(start + 1, end).filter(Boolean).join("\n");
+  const itemIndent = updates.match(/^([ \t]*)-(?:[ \t]|$)/m)?.[1] ?? "  ";
+  const itemStart = `${itemIndent}-(?:[ \\t]+|(?=\\n|$))`;
+  for (const [item, marker] of updates.matchAll(new RegExp(`^(${itemStart}).*(?:\\n(?!${itemStart}).*)*`, "gm"))) {
+    const rest = item.slice(marker.length);
+    const fieldIndent = rest.startsWith("\n") ? rest.match(/^\n([ \t]+)/)?.[1] : marker.replace("-", " ");
+    if (!fieldIndent) continue;
+    const block = rest.startsWith("\n") ? rest : fieldIndent + rest;
+    if (!new RegExp(`^${fieldIndent}package-ecosystem:[ \\t]*(?:npm|"npm"|'npm')$`, "m").test(block)) continue;
+    if (new RegExp(`^${fieldIndent}directory:[ \\t]*["']?${escaped}["']?$`, "m").test(block)) return text;
+    const list = block.match(new RegExp(
+      `^${fieldIndent}directories:[ \\t]*(?:\\[([^\\]]*)\\]|\\n((?:${fieldIndent}[ \\t]*- .+\\n?)+))`, "m",
+    ));
     if (!list) continue;
     const entries = list[1]?.split(",") ?? list[2].split(/^[ \t]+- /m);
     for (const entry of entries) {
@@ -128,21 +143,17 @@ function addDependabotEntry(text, manifest, skillsRelative) {
       if (path === directory || path === wildcard) return text;
     }
   }
-  if (new RegExp(`^\\s*directory:\\s*["']?${escaped}["']?\\s*$`, "m").test(text)) {
-    return text;
-  }
-  if (!/^version:\s*2\s*$/m.test(text) || !/^updates:\s*$/m.test(text)) {
-    throw new Error("Dependabot configuration does not use version 2 updates");
-  }
-  const suffix = `  - package-ecosystem: npm
-    directory: ${directory}
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-`;
-  return `${text.trimEnd()}\n${suffix}`;
+  lines.splice(end, 0, ...[
+    "- package-ecosystem: npm",
+    `  directory: ${directory}`,
+    "  cooldown:",
+    "    default-days: 7",
+    "  schedule:",
+    "    interval: weekly",
+    "  open-pull-requests-limit: 2",
+  ].map((line) => itemIndent + line));
+  if (end === config.length) lines.push("");
+  return lines.join(text.includes("\r\n") ? "\r\n" : "\n");
 }
 
 function renderCatalogEntry(manifest, repository) {

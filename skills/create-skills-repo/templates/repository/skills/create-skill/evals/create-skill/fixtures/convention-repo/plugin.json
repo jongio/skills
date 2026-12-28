@@ -1,0 +1,10 @@
+{
+  "name": "example-org-skills",
+  "author": {
+    "name": "Example Org"
+  },
+  "repository": "https://github.com/example-org/skills",
+  "keywords": [
+    "skills"
+  ]
+}
