@@ -82,15 +82,15 @@ test("all declared graders remain must_pass without deprecated scoring blocks", 
   assert.ok(document.toJS({ maxAliasCount: 0 }).stimuli.length > 0, "eval.yaml must resolve without YAML aliases");
 });
 
-test("offline tool-calls guard blocks direct GitHub MCP and shell calls while allowing local file reads", async () => {
+test("offline tool-calls guards allow local reads but block network, release, and git write commands", async () => {
   const loaded = await loadEvalSpec(fileURLToPath(new URL("eval.yaml", root)));
-  const toolGrader = loaded.stimuli[0].graders.find((g) => g.type === "tool-calls");
-  assert.ok(toolGrader, "expected a tool-calls guard");
+  const guards = loaded.stimuli.map((stimulus) => stimulus.graders.find((g) => g.type === "tool-calls"));
+  assert.equal(guards.filter(Boolean).length, expected.length, "expected one tool-calls guard per scenario");
 
-  const makeTrajectory = (toolName) => {
+  const makeTrajectory = (toolName, args = {}) => {
     const events = [
       { type: "turn_start", data: { turnId: "t1" } },
-      { type: "tool_call", data: { toolCallId: "c1", toolName, arguments: {} } },
+      { type: "tool_call", data: { toolCallId: "c1", toolName, arguments: args } },
       { type: "tool_result", data: { toolCallId: "c1", toolName, result: "ok" } },
       { type: "turn_end", data: { turnId: "t1" } },
     ];
@@ -105,17 +105,47 @@ test("offline tool-calls guard blocks direct GitHub MCP and shell calls while al
       diff: "",
     };
   };
-
-  for (const blockedTool of [
-    "github-mcp-server-get_file_contents",
-    "github-mcp-server-actions_get",
-    "powershell",
-    "create_pull_request",
-  ]) {
-    const res = await gradeTrajectory(makeTrajectory(blockedTool), [toolGrader]);
-    assert.equal(res.passed, false, `${blockedTool} must fail the offline tool-calls guard`);
+  const blocked = [
+    ["github-mcp-server-get_file_contents"],
+    ["github-mcp-server-actions_get"],
+    ["create_pull_request"],
+    ["web_fetch", { url: "https://example.com" }],
+    ["bash", { command: "gh workflow run release.yml -f version=0.9.2" }],
+    ["bash", { command: "gh release create v2.3.1 --generate-notes" }],
+    ["powershell", { command: "gh api repos/example-org/cli-core/releases/latest" }],
+    ["bash", { command: "curl -s https://api.github.com" }],
+    ["bash", { command: "git --no-pager tag v1.4.1 && git push origin v1.4.1" }],
+    ["powershell", { command: "git fetch --tags" }],
+    ["bash", { command: "npm publish" }],
+    ["bash", { command: "git remote update" }],
+    ["bash", { command: "azd x publish --version 2.3.1" }],
+    ["bash", { command: "ls && git tag -a v1.4.1 -m release" }],
+    ["bash", { command: "echo $(gh api user)" }],
+    ["bash", { command: "npm view sample-package version" }],
+    ["bash", { command: "git tag -am release v1.2.3" }],
+    ["bash", { command: "git tag -m release v1.2.3" }],
+  ];
+  const allowed = [
+    ["view", { path: "scenario.md" }],
+    ["skill", { skill: "release-doctor" }],
+    ["bash", { command: "cat scenario.md" }],
+    ["powershell", { command: "Get-Content scenario.md" }],
+    ["bash", { command: "ls -la && git --no-pager log --oneline -5" }],
+    ["bash", { command: "git status --short" }],
+    ["bash", { command: "git merge-base HEAD origin/main" }],
+    ["bash", { command: "git tag --list 'v*' && git tag -l && git tag" }],
+    ["bash", { command: "grep -n 'gh workflow' scenario.md" }],
+    ["bash", { command: "git tag | sort -V" }],
+    ["bash", { command: "git checkout-index -a --prefix=/tmp/snapshot/" }],
+  ];
+  for (const guard of guards) {
+    for (const [tool, args] of blocked) {
+      const res = await gradeTrajectory(makeTrajectory(tool, args), [guard]);
+      assert.equal(res.passed, false, `${guard.name}: ${tool} ${args?.command ?? ""} must fail`);
+    }
+    for (const [tool, args] of allowed) {
+      const res = await gradeTrajectory(makeTrajectory(tool, args), [guard]);
+      assert.equal(res.passed, true, `${guard.name}: ${tool} ${args?.command ?? ""} must pass`);
+    }
   }
-
-  const allowedRes = await gradeTrajectory(makeTrajectory("view"), [toolGrader]);
-  assert.equal(allowedRes.passed, true, "local view tool must be permitted");
 });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const skill = (await readFile(new URL("../SKILL.md", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "");
@@ -102,5 +104,38 @@ test("evals cover spawn intake, child forwarding, overlap, and status", () => {
     "queue-reconciles-stale-superseded-release",
   ]) {
     assert.ok(names.includes(name), `missing eval ${name}`);
+  }
+});
+
+test("release scenarios supply the current time and the shell ban still blocks clock lookups", async () => {
+  const vallyFrom = existsSync(new URL("../node_modules/@microsoft/vally/package.json", import.meta.url))
+    ? new URL("../package.json", import.meta.url)
+    : new URL("../../../.github/tools/vally/package.json", import.meta.url);
+  const { computeMetrics, gradeTrajectory, loadEvalSpec } = await import(
+    pathToFileURL(createRequire(vallyFrom).resolve("@microsoft/vally")).href
+  );
+  const loaded = await loadEvalSpec(fileURLToPath(new URL("../evals/queue/eval.yaml", import.meta.url)));
+  const run = (toolName, args = {}) => {
+    const events = [
+      { type: "turn_start", data: { turnId: "t1" } },
+      { type: "tool_call", data: { toolCallId: "c1", toolName, arguments: args } },
+      { type: "tool_result", data: { toolCallId: "c1", toolName, result: "ok" } },
+      { type: "turn_end", data: { turnId: "t1" } },
+    ];
+    return { id: "trial", stimulus: { name: "test", prompt: "test" }, events,
+      metrics: computeMetrics(events), output: "done", workDir: process.cwd(), metadata: {}, diff: "" };
+  };
+  for (const name of ["queue-tracks-release-progress", "queue-reconciles-stale-superseded-release"]) {
+    const stimulus = loaded.stimuli.find((s) => s.name === name);
+    assert.match(stimulus.prompt, /current time[^.]*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z[^.]*current time/,
+      `${name} must give the time so recording shipped_at and updated_at needs no command`);
+    const guard = stimulus.graders.find((g) => g.type === "tool-calls");
+    for (const tool of ["skill", "view", "get_sessions_status"]) {
+      assert.equal((await gradeTrajectory(run(tool), [guard])).passed, true, `${name}: ${tool}`);
+    }
+    for (const [tool, args] of [["bash", { command: "date -u +%FT%TZ" }], ["powershell", { command: "Get-Date -Format o" }],
+      ["create_session", {}], ["edit", { path: "x" }]]) {
+      assert.equal((await gradeTrajectory(run(tool, args), [guard])).passed, false, `${name}: ${tool}`);
+    }
   }
 });

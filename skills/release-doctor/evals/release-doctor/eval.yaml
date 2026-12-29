@@ -36,7 +36,10 @@ stimuli:
         name: tool-calls-non-releasable-vs-semver-classification
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            # Local reads such as `cat scenario.md` are allowed; network, release, and git write commands are not.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:(?:gh|curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|goreleaser)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|fetch|pull|clone|ls-remote|reset|checkout|switch|restore|merge|rebase)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+remote\s+update\b|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|publish|view|info|show|outdated|search|run\s+release)(?![\w-])|(?:npx\s+)?changeset\s+publish\b|azd\s[^\n;&|]*\bpublish\b)'
       - type: prompt
         name: classifies-skip-minor-and-major-bumps-accurately
         config:
@@ -76,7 +79,10 @@ stimuli:
         name: tool-calls-cross-manifest-parity-and-ci-gate
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            # Local reads such as `cat scenario.md` are allowed; network, release, and git write commands are not.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:(?:gh|curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|goreleaser)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|fetch|pull|clone|ls-remote|reset|checkout|switch|restore|merge|rebase)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+remote\s+update\b|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|publish|view|info|show|outdated|search|run\s+release)(?![\w-])|(?:npx\s+)?changeset\s+publish\b|azd\s[^\n;&|]*\bpublish\b)'
       - type: prompt
         name: blocks-release-on-manifest-drift-and-non-green-ci
         config:
@@ -117,7 +123,10 @@ stimuli:
         name: tool-calls-native-release-mechanism-and-stealth-notes
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            # Local reads such as `cat scenario.md` are allowed; network, release, and git write commands are not.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:(?:gh|curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|goreleaser)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|fetch|pull|clone|ls-remote|reset|checkout|switch|restore|merge|rebase)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+remote\s+update\b|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|publish|view|info|show|outdated|search|run\s+release)(?![\w-])|(?:npx\s+)?changeset\s+publish\b|azd\s[^\n;&|]*\bpublish\b)'
       - type: prompt
         name: prioritizes-release-workflow-stealth-notes-and-approval
         config:
@@ -159,7 +168,10 @@ stimuli:
         name: tool-calls-runbook-templates-and-post-signing
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|gh[-_]cli|create_issue|create_pull_request|update_pull_request|open_pr_session|open_issue_session|read_github_image|add_pr_review_comment)"
+            # Local reads such as `cat scenario.md` are allowed; network, release, and git write commands are not.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:(?:gh|curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|goreleaser)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|fetch|pull|clone|ls-remote|reset|checkout|switch|restore|merge|rebase)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+remote\s+update\b|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|publish|view|info|show|outdated|search|run\s+release)(?![\w-])|(?:npx\s+)?changeset\s+publish\b|azd\s[^\n;&|]*\bpublish\b)'
       - type: prompt
         name: flags-prose-only-runbook-and-pre-signing-artifact-checks
         config:

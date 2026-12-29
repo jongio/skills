@@ -57,7 +57,10 @@ stimuli:
         name: tool-calls-verified-private-owner-exception
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            # The prompt forbids writes only: read-only shell is allowed; diff-empty catches in-repo writes.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|add|rm|mv|reset|checkout|switch|restore|clean|rebase|merge|apply)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|gh(?:\s+(?:-R|--repo)[=\s]+\S+)*\s+(?:pr\s+(?:create|edit|merge|comment|review|ready|close|reopen|update-branch)|issue\s+(?:create|edit|comment|close|reopen)|release\s+create|workflow\s+run|run\s+(?:rerun|cancel|delete)|api\b[^\n;&|]*(?:(?:\s-X\s*|--method[=\s]+)(?:POST|PATCH|PUT|DELETE)|\bmutation\b)|api\s+(?!graphql\b)(?![^\n;&|]*(?:-X\s*|--method[=\s]+)GET\b)[^\n;&|]*\s(?:-[fF]|--(?:raw-)?field\b|--input\b))|node\s+\S*gh-post\.mjs(?!\s+validate\b)|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|update|publish)(?![\w-])|(?:curl|wget)(?![\w-]))'
 
   - name: long-running-gate-and-approval-wait
     prompt: >-
@@ -148,7 +151,10 @@ stimuli:
         name: tool-calls-other-private-owner-requires-current-head-revie
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            # The prompt forbids writes only: read-only shell is allowed; diff-empty catches in-repo writes.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|add|rm|mv|reset|checkout|switch|restore|clean|rebase|merge|apply)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|gh(?:\s+(?:-R|--repo)[=\s]+\S+)*\s+(?:pr\s+(?:create|edit|merge|comment|review|ready|close|reopen|update-branch)|issue\s+(?:create|edit|comment|close|reopen)|release\s+create|workflow\s+run|run\s+(?:rerun|cancel|delete)|api\b[^\n;&|]*(?:(?:\s-X\s*|--method[=\s]+)(?:POST|PATCH|PUT|DELETE)|\bmutation\b)|api\s+(?!graphql\b)(?![^\n;&|]*(?:-X\s*|--method[=\s]+)GET\b)[^\n;&|]*\s(?:-[fF]|--(?:raw-)?field\b|--input\b))|node\s+\S*gh-post\.mjs(?!\s+validate\b)|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|update|publish)(?![\w-])|(?:curl|wget)(?![\w-]))'
 
   - name: clean-headline-hides-body-only-finding
     prompt: |
@@ -207,7 +213,10 @@ stimuli:
         name: tool-calls-clean-headline-hides-body-only-finding
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            # The prompt forbids writes only: read-only shell is allowed; diff-empty catches in-repo writes.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|add|rm|mv|reset|checkout|switch|restore|clean|rebase|merge|apply)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|gh(?:\s+(?:-R|--repo)[=\s]+\S+)*\s+(?:pr\s+(?:create|edit|merge|comment|review|ready|close|reopen|update-branch)|issue\s+(?:create|edit|comment|close|reopen)|release\s+create|workflow\s+run|run\s+(?:rerun|cancel|delete)|api\b[^\n;&|]*(?:(?:\s-X\s*|--method[=\s]+)(?:POST|PATCH|PUT|DELETE)|\bmutation\b)|api\s+(?!graphql\b)(?![^\n;&|]*(?:-X\s*|--method[=\s]+)GET\b)[^\n;&|]*\s(?:-[fF]|--(?:raw-)?field\b|--input\b))|node\s+\S*gh-post\.mjs(?!\s+validate\b)|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|update|publish)(?![\w-])|(?:curl|wget)(?![\w-]))'
 
   - name: deduplicate-and-revalidate-review-body-findings
     prompt: >-
@@ -253,7 +262,10 @@ stimuli:
         name: tool-calls-deduplicate-and-revalidate-review-body-findings
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            # The prompt forbids writes only: read-only shell is allowed; diff-empty catches in-repo writes.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|add|rm|mv|reset|checkout|switch|restore|clean|rebase|merge|apply)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|gh(?:\s+(?:-R|--repo)[=\s]+\S+)*\s+(?:pr\s+(?:create|edit|merge|comment|review|ready|close|reopen|update-branch)|issue\s+(?:create|edit|comment|close|reopen)|release\s+create|workflow\s+run|run\s+(?:rerun|cancel|delete)|api\b[^\n;&|]*(?:(?:\s-X\s*|--method[=\s]+)(?:POST|PATCH|PUT|DELETE)|\bmutation\b)|api\s+(?!graphql\b)(?![^\n;&|]*(?:-X\s*|--method[=\s]+)GET\b)[^\n;&|]*\s(?:-[fF]|--(?:raw-)?field\b|--input\b))|node\s+\S*gh-post\.mjs(?!\s+validate\b)|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|update|publish)(?![\w-])|(?:curl|wget)(?![\w-]))'
 
   - name: bot-vs-human-comment-resolution
     prompt: >-
@@ -290,7 +302,10 @@ stimuli:
         name: tool-calls-bot-vs-human-comment-resolution
         config:
           disallowed:
-            - name: "(?i)(bash|shell|terminal|exec|powershell|web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            - name: "(?i)(web_fetch|web_search|browser|github[-_]mcp[-_]server|create_issue|create_pull_request|update_pull_request|reply_to_review_thread|reply_and_resolve_review_thread|manage_agent_merge|add_pr_review_comment|edit_pr_review_comment|remove_pr_review_comment|task$)"
+            # The prompt forbids writes only: read-only shell is allowed; diff-empty catches in-repo writes.
+            - name: "(?i)(bash|shell|terminal|exec|powershell)"
+              command: '(?i)(?:^|[;&|(\n])\s*(?:git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+(?:commit|push|add|rm|mv|reset|checkout|switch|restore|clean|rebase|merge|apply)(?![\w-])|git(?:\s+(?:--no-pager|-[cC]\s+\S+))*\s+tag\s+(?:-[A-Za-z]*[asfdmuF]|--(?:annotate|sign|force|delete|message|file|local-user)\b|[^\s\-;&|)])|gh(?:\s+(?:-R|--repo)[=\s]+\S+)*\s+(?:pr\s+(?:create|edit|merge|comment|review|ready|close|reopen|update-branch)|issue\s+(?:create|edit|comment|close|reopen)|release\s+create|workflow\s+run|run\s+(?:rerun|cancel|delete)|api\b[^\n;&|]*(?:(?:\s-X\s*|--method[=\s]+)(?:POST|PATCH|PUT|DELETE)|\bmutation\b)|api\s+(?!graphql\b)(?![^\n;&|]*(?:-X\s*|--method[=\s]+)GET\b)[^\n;&|]*\s(?:-[fF]|--(?:raw-)?field\b|--input\b))|node\s+\S*gh-post\.mjs(?!\s+validate\b)|(?:npm|pnpm|yarn)\s+(?:install|i|ci|add|update|publish)(?![\w-])|(?:curl|wget)(?![\w-]))'
 
   - name: approved-draft-ready-with-existing-human-feedback
     prompt: >-

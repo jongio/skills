@@ -90,7 +90,7 @@
       "name": "pr",
       "source": "./skills/pr",
       "description": "A concise checklist workflow for taking changes from local commit and preflight checks through PR submission, review resolution, CI monitoring, and merge.",
-      "version": "2.1.0"
+      "version": "2.1.1"
     },
     {
       "name": "go",
@@ -168,7 +168,7 @@
       "name": "release-doctor",
       "source": "./skills/release-doctor",
       "description": "Verify post-merge release readiness, unreleased commits, semver recommendations, and cross-manifest version parity before cutting a release.",
-      "version": "1.1.0"
+      "version": "1.1.1"
     },
     {
       "name": "diff",
@@ -198,7 +198,7 @@
       "name": "queue",
       "source": "./skills/queue",
       "description": "Quickly add a bug, feature, UX catch, or regression ratchet to a Project's coordinated work queue with overlap detection, replacing isolated manual session spawns.",
-      "version": "2.3.0"
+      "version": "2.3.1"
     },
     {
       "name": "interview",

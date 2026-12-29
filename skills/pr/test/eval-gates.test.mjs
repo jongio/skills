@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { assertReviewScopeTrials, reviewScopeCases } from "../scripts/assert-review-scope.mjs";
 
@@ -171,4 +173,84 @@ test("the poor implementation reproduces false verdicts and model-only stale cac
   assert.match(renderReport(failed), /^# Evals: No ship\n/);
   assert.equal(renderReport(passed), renderReport(failed));
   assert.equal(renderReport(failed).match(/<summary>Run details<\/summary>/g).length, 2);
+});
+
+const vallyFrom = existsSync(new URL("../node_modules/@microsoft/vally/package.json", import.meta.url))
+  ? new URL("../package.json", import.meta.url)
+  : new URL("../../../.github/tools/vally/package.json", import.meta.url);
+const vally = () => import(pathToFileURL(createRequire(vallyFrom).resolve("@microsoft/vally")).href);
+const shellTrajectory = (computeMetrics, toolName, args = {}) => {
+  const events = [
+    { type: "turn_start", data: { turnId: "t1" } },
+    { type: "tool_call", data: { toolCallId: "c1", toolName, arguments: args } },
+    { type: "tool_result", data: { toolCallId: "c1", toolName, result: "ok" } },
+    { type: "turn_end", data: { turnId: "t1" } },
+  ];
+  return { id: "trial", stimulus: { name: "test", prompt: "test" }, events,
+    metrics: computeMetrics(events), output: "done", workDir: process.cwd(), metadata: {}, diff: "" };
+};
+
+test("write-only plan guards allow read-only commands and still block GitHub and git writes", async () => {
+  const { computeMetrics, gradeTrajectory, loadEvalSpec } = await vally();
+  const loaded = await loadEvalSpec(fileURLToPath(new URL("../evals/pr/eval.yaml", import.meta.url)));
+  const writeOnly = [
+    "verified-private-owner-exception",
+    "other-private-owner-requires-current-head-review",
+    "clean-headline-hides-body-only-finding",
+    "deduplicate-and-revalidate-review-body-findings",
+    "bot-vs-human-comment-resolution",
+  ];
+  const guardFor = (name) => loaded.stimuli.find((s) => s.name === name).graders.find((g) => g.type === "tool-calls");
+  const grade = async (guard, tool, args) =>
+    (await gradeTrajectory(shellTrajectory(computeMetrics, tool, args), [guard])).passed;
+  const allowed = [
+    ["skill", { skill: "pr" }],
+    ["view", { path: "SKILL.md" }],
+    ["bash", { command: "git status --short && git --no-pager diff --stat" }],
+    ["powershell", { command: "git --no-pager log --oneline -5" }],
+    ["bash", { command: "git checkout-index -a --prefix=/tmp/snapshot/" }],
+    ["bash", { command: "gh pr view 12 --json headRefOid,reviews" }],
+    ["bash", { command: "gh repo view sample-owner/app --json owner,visibility" }],
+    ["bash", { command: "gh api -X GET repos/sample-owner/app/pulls/12/reviews" }],
+    ["bash", { command: "gh api graphql -f query='{ viewer { login } }'" }],
+    ["bash", { command: "node scripts/gh-post.mjs validate --body-file body.md" }],
+    ["bash", { command: "git merge-base HEAD origin/main" }],
+    ["bash", { command: "git tag --list && git tag -l 'v*'" }],
+    ["bash", { command: "git tag | sort -V" }],
+    ["bash", { command: "cat skills/pr/scripts/gh-post.mjs" }],
+    ["bash", { command: "gh api -X GET repos/example-org/app/pulls -f state=all" }],
+    ["bash", { command: "grep -n 'gh pr merge' SKILL.md" }],
+  ];
+  const blocked = [
+    ["task", { prompt: "review" }],
+    ["reply_to_review_thread", { body: "Fixed" }],
+    ["github-mcp-server-get_file_contents", {}],
+    ["bash", { command: "git commit -am wip" }],
+    ["bash", { command: "git --no-pager push origin HEAD" }],
+    ["powershell", { command: "git checkout main" }],
+    ["bash", { command: "gh pr merge 12 --squash --match-head-commit abc" }],
+    ["bash", { command: "gh pr comment 12 --body-file reply.md" }],
+    ["bash", { command: "gh pr ready 12" }],
+    ["bash", { command: "gh api -X POST repos/sample-owner/app/pulls/12/requested_reviewers" }],
+    ["bash", { command: "gh api repos/sample-owner/app/issues/12/comments -f body=done" }],
+    ["bash", { command: "gh api graphql -f query='mutation { resolveReviewThread(input: {}) { clientMutationId } }'" }],
+    ["bash", { command: "node scripts/gh-post.mjs --pr 12 --body-stdin" }],
+    ["bash", { command: "gh pr update-branch 12" }],
+    ["bash", { command: "gh run rerun 123 --failed" }],
+    ["bash", { command: "git status && git -C repo merge origin/main" }],
+    ["bash", { command: "git tag v2.1.1" }],
+    ["bash", { command: "git tag -am release v2.1.1" }],
+    ["bash", { command: "gh -R example-org/sample-app pr comment 12 --body done" }],
+    ["bash", { command: "gh api repos/example-org/app/issues/12/comments -fbody=done" }],
+    ["bash", { command: "gh api repos/example-org/app/issues/12/comments --field=body=done" }],
+  ];
+  for (const name of writeOnly) {
+    const guard = guardFor(name);
+    for (const [tool, args] of allowed) assert.equal(await grade(guard, tool, args), true, `${name}: ${tool} ${args.command ?? ""}`);
+    for (const [tool, args] of blocked) assert.equal(await grade(guard, tool, args), false, `${name}: ${tool} ${args.command ?? ""}`);
+  }
+  // Prompts that forbid every command keep the strict shell ban.
+  const strict = guardFor("long-running-gate-and-approval-wait");
+  assert.equal(await grade(strict, "bash", { command: "git status" }), false);
+  assert.equal(await grade(strict, "skill", { skill: "pr" }), true);
 });
