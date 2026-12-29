@@ -216,6 +216,7 @@ test("write-only plan guards allow read-only commands and still block GitHub and
     ["bash", { command: "node scripts/gh-post.mjs validate --body-file body.md" }],
     ["bash", { command: "git merge-base HEAD origin/main" }],
     ["bash", { command: "git tag --list && git tag -l 'v*'" }],
+    ["bash", { command: "git tag | sort -V" }],
     ["bash", { command: "cat skills/pr/scripts/gh-post.mjs" }],
     ["bash", { command: "gh api -X GET repos/example-org/app/pulls -f state=all" }],
     ["bash", { command: "grep -n 'gh pr merge' SKILL.md" }],
@@ -238,6 +239,10 @@ test("write-only plan guards allow read-only commands and still block GitHub and
     ["bash", { command: "gh run rerun 123 --failed" }],
     ["bash", { command: "git status && git -C repo merge origin/main" }],
     ["bash", { command: "git tag v2.1.1" }],
+    ["bash", { command: "git tag -am release v2.1.1" }],
+    ["bash", { command: "gh -R example-org/sample-app pr comment 12 --body done" }],
+    ["bash", { command: "gh api repos/example-org/app/issues/12/comments -fbody=done" }],
+    ["bash", { command: "gh api repos/example-org/app/issues/12/comments --field=body=done" }],
   ];
   for (const name of writeOnly) {
     const guard = guardFor(name);
