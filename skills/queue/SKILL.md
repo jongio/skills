@@ -38,9 +38,9 @@ sentence, and start no worker. For other queue requests, do these steps and noth
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
    column below, keeping existing rows. If an `in_progress`, `queued`, or `blocked` row covers the same repo and
    request, reply with its ID and start nothing. Mark the item `heavy` (`1`) for native builds, emulators, or VMs.
-   If `max_active_workers` (default 4) rows are `in_progress`, or the item is heavy and `max_heavy_workers`
-   (default 2) slots are occupied (`in_progress` or an unresolved heavy Triage launch; see
-   [Triage capacity](references/triage.md#heavy-capacity)), record it as `queued` and skip step 4.
+   If `max_active_workers` (default 4) slots are occupied (`in_progress` or an unresolved Triage launch), or the
+   item is heavy and `max_heavy_workers` (default 2) slots are occupied (`in_progress` or an unresolved heavy
+   Triage launch; see [Triage capacity](references/triage.md#heavy-capacity)), record it as `queued` and skip step 4.
 4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
    (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`), the
    `model_routing_json.worker` model, `reasoning_effort`, and `context_tier` the spawn schema supports, and
@@ -67,8 +67,9 @@ From a child, send `QUEUE-ADD: <target repo>: <request>` to the coordinator via 
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
   and the other to rebase after it merges. When the first merges, tell the second to continue.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
-- When a worker finishes, set its row `done`, then start the oldest `queued` item that fits both limits (step 4)
-  and set it `in_progress`. With Triage on, also check waiting decisions through its claim gate before filling slots.
+- When a worker finishes, set its row `done`, then start the oldest `queued` item that fits both limits (step 4),
+  save the new session in its `owner_session_id`, and set it `in_progress`. With Triage on, also check waiting
+  decisions through its claim gate before filling slots.
 - On each wake or heartbeat, run the [release reconcile](references/releases.md#reconcile-on-wake).
 - `/queue status` (optional, on request only): update each row from `get_sessions_status`; print one line per item.
 
