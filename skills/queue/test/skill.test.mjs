@@ -51,6 +51,10 @@ test("workers own the merge and the coordinator stays out of the way", () => {
   assert.match(flat, /Stay silent after each kickoff/);
   assert.match(flat, /when two workers edit the same files: tell one to go first/);
   assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\)[\s\S]*unresolved heavy Triage launch[\s\S]*`queued`/);
+  assert.match(flat, /If `max_active_workers` \(default 4\) rows are `in_progress`, or the item is heavy/);
+  assert.match(flat, /`queued` with its kickoff in `description` and skip step 4/);
+  assert.match(flat, /`in_progress`, `queued`, or `blocked` row covers the same repo and request, reply with its ID and start nothing/);
+  assert.match(flat, /When a worker finishes, start the oldest `queued` item that fits both limits/);
   assert.match(flat, /`\/queue status` \(optional, on request only\)/);
   for (const removed of [/manager_sweep/, /release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);

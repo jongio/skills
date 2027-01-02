@@ -10,7 +10,7 @@ description: >-
   CODEOWNERS (use repo-ready), Vally eval setup, or implementing features (use
   go).
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Project Setup
@@ -46,7 +46,7 @@ per item that builds, tests, fixes, and merges on its own.
      `owner/repo#N` in `issue_ref`).
    - **`worker_agent`** (`"jongio-skills:dev"`) and **`worker_mode`** (`autopilot` default, opt-in `plan`). If the
      spawn schema omits `kickoff.agent`, the kickoff asks the worker to invoke `go` first.
-   - **`max_heavy_workers`**: how many `heavy` items (native builds, emulators, VMs) run at once (default `2`).
+   - **`max_active_workers`** (default `4`) and **`max_heavy_workers`** (default `2`): concurrent worker limits.
    - **`model_routing_json`**: per role (`worker`: `medium`, `coordinator`: `high`, `architect`: `high`,
      `worker_high`: `high`), ask for the model, `reasoning_effort` (only levels the live spawn schema supports), and
      `context_tier` (`default` or `long_context` when supported); preserve overrides.
