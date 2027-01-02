@@ -45,16 +45,19 @@ test("intake is spawn plus one list row and a one-sentence reply", () => {
   }
 });
 
-test("workers own the merge and the coordinator stays out of the way", () => {
+test("workers own the merge and the coordinator stays out of the way", async () => {
   assert.match(flat, /rebase on the default branch, run the repo's required checks, and merge when clean/);
   assert.match(flat, /Use no READY handoff, merge lock, coordinator `merge-tree` check, hold, or clearance request/);
   assert.match(flat, /Stay silent after each kickoff/);
   assert.match(flat, /when two workers edit the same files: tell one to go first/);
   assert.match(flat, /the item is heavy and `max_heavy_workers` \(default 2\)[\s\S]*unresolved heavy Triage launch[\s\S]*`queued`/);
   assert.match(flat, /If `max_active_workers` \(default 4\) rows are `in_progress`, or the item is heavy/);
-  assert.match(flat, /`queued` with its kickoff in `description` and skip step 4/);
+  assert.match(flat, /record it as `queued` and skip step 4/);
+  assert.match(flat, /`title`, `description` \(the full kickoff\), `target_repo`/);
   assert.match(flat, /`in_progress`, `queued`, or `blocked` row covers the same repo and request, reply with its ID and start nothing/);
-  assert.match(flat, /When a worker finishes, start the oldest `queued` item that fits both limits/);
+  assert.match(flat, /When a worker finishes, set its row `done`, then start the oldest `queued` item that fits both limits/);
+  const triage = (await readFile(new URL("../references/triage.md", import.meta.url), "utf8")).replace(/\s+/g, " ");
+  assert.match(triage, /Only claim when a worker slot \(`max_active_workers`\) and any needed heavy slot are free/);
   assert.match(flat, /`\/queue status` \(optional, on request only\)/);
   for (const removed of [/manager_sweep/, /release_freeze/, /velocity/i, /archive gate/i, /ready_to_merge/, /single-writer/]) {
     assert.doesNotMatch(skill, removed, `default path must not include ${removed}`);
