@@ -15,8 +15,8 @@ and local multi-session workspaces.
   `merge_policy`, `issue_tracking`, PR reviewers, and worker defaults.
 - Configures supported models, effort and context by role in
   `model_routing_json`, preserving overrides.
-- Limits heavy local work (native builds, emulators, VMs) by count with
-  `max_heavy_workers`.
+- Limits concurrent workers with `max_active_workers` (default 4) and heavy
+  local work (native builds, emulators, VMs) with `max_heavy_workers`.
 - Optionally schedules an `architect` child (`off`, `1h`, `daily`, or `weekly`)
   that reports findings via `send_session_message` and stays silent when clean.
 - Initializes session SQLite `project_config`, a small `project_queue` list,

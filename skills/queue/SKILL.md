@@ -9,13 +9,12 @@ description: >-
   implementation (use go), Project setup (use project-setup), or general
   GitHub backlog grooming (use backlog-groom).
 metadata:
-  version: "2.3.1"
+  version: "2.4.0"
 ---
 
 # Queue
 
 `/queue` is `/spawn` plus a list. Each request starts one worker that owns the whole job, including the merge.
-After the kickoff, the coordinator stays quiet.
 
 ## Bias to action
 
@@ -28,8 +27,7 @@ For Project Triage handoffs and reopen requests, use the [Triage workflow](refer
 [release records](references/releases.md) current; for a release-only update, just update them, reply in one
 sentence, and start no worker. For other queue requests, do these steps and nothing else:
 
-1. **Split only clearly separate work** into one item per deliverable or target repo. Ask once only when the request
-   is truly ambiguous.
+1. **Split only clearly separate work** into one item per deliverable or target repo.
 2. **Write one standalone kickoff** per item: the user's words verbatim, repo context (target repo, default branch,
    and confirmed `project_config` settings such as `delivery_mode` and `merge_policy`), a one-line **Goal**, a
    one-line **Done when**, the merge mode (`--merge=auto` when the user confirmed `merge_policy=auto` at setup,
@@ -38,18 +36,20 @@ sentence, and start no worker. For other queue requests, do these steps and noth
    coordinator only for a real blocker."
 3. **Prepare the list** in `project_queue` (session SQLite, or `<git-common-dir>/project-state.json` without
    SQLite). Create the table if missing; otherwise check `PRAGMA table_info(project_queue)` and add any missing
-   column below, keeping existing rows. Mark the item `heavy` (`1`) for native builds, emulators, or VMs. If
-   the item is heavy and `max_heavy_workers` (default 2) slots are occupied
-   (`in_progress` or an unresolved heavy Triage launch; see [Triage capacity](references/triage.md#heavy-capacity)),
-   record it as `queued` with its kickoff in `description` and skip step 4.
+   column below, keeping existing rows. If an `in_progress`, `queued`, or `blocked` row covers the same repo and
+   request, reply with its ID and start nothing. Mark the item `heavy` (`1`) for native builds, emulators, or VMs.
+   If `max_active_workers` (default 4) slots are occupied (`in_progress` or an unresolved Triage launch), or the
+   item is heavy and `max_heavy_workers` (default 2) slots are occupied (`in_progress` or an unresolved heavy
+   Triage launch; see [Triage capacity](references/triage.md#heavy-capacity)), record it as `queued` and skip step 4.
 4. **Start the worker** with `create_session` (`workspace_type: "worktree"`, `kickoff.agent` from `worker_agent`
    (default `jongio-skills:dev`), `kickoff.mode` from `worker_mode` (default `autopilot`), the
    `model_routing_json.worker` model, `reasoning_effort`, and `context_tier` the spawn schema supports, and
    `notify_on_idle: "always"`). On hosts without `create_session`, create a `git worktree` from the default branch
    and run `go` there after replying.
-5. **Record one line**: `id` (`Q-01`, `Q-02`, ...), `title`, `target_repo`, `owner_session_id`, `status`
-   (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), `heavy`, and `release_id` when it ships in a release.
-6. **Reply in one sentence** per item: ID, title, and the worker session (or `waiting for a heavy slot`).
+5. **Record one line**: `id` (`Q-01`, `Q-02`, ...), `title`, `description` (the full kickoff), `target_repo`,
+   `owner_session_id`, `status` (`in_progress`, `queued`, `blocked`, `done`, or `cancelled`), `heavy`, and
+   `release_id` when it ships in a release.
+6. **Reply in one sentence** per item: ID, title, and the worker session (or `waiting for a slot`).
 
 From a child, send `QUEUE-ADD: <target repo>: <request>` to the coordinator via `send_session_message`; never spawn.
 
@@ -67,11 +67,11 @@ From a child, send `QUEUE-ADD: <target repo>: <request>` to the coordinator via 
 - Step in only when a worker reports a real blocker, or when two workers edit the same files: tell one to go first
   and the other to rebase after it merges. When the first merges, tell the second to continue.
 - Treat a `QUEUE-ADD:` like a new request and tell the sender the new ID.
-- When a heavy worker finishes, start the oldest `queued` heavy item (steps 4-5) and set it `in_progress`.
-  With Triage enabled, also check waiting Triage decisions using its claim gate before filling free slots.
+- When a worker finishes, set its row `done`, then start the oldest `queued` item that fits both limits (step 4),
+  save the new session in its `owner_session_id`, and set it `in_progress`. With Triage on, also check waiting
+  decisions through its claim gate before filling slots.
 - On each wake or heartbeat, run the [release reconcile](references/releases.md#reconcile-on-wake).
-- `/queue status` (optional, on request only): read the list and live sessions (`get_sessions_status`), update each
-  row's `status`, and print one line per item.
+- `/queue status` (optional, on request only): update each row from `get_sessions_status`; print one line per item.
 
 ## Safety
 

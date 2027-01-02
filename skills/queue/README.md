@@ -14,8 +14,11 @@ owns the whole job, including the merge, and adds one line to the Project's
   conflicts. There is no READY handoff, merge lock, or clearance step.
 - The coordinator stays quiet. It steps in only for a reported blocker or when
   two workers edit the same files.
-- Heavy local work (native builds, emulators, VMs) is limited by count with
-  `max_heavy_workers` (default 2).
+- Skips requests that an open item already covers and replies with its ID.
+- At most `max_active_workers` (default 4) workers run at once, and heavy
+  local work (native builds, emulators, VMs) is limited by
+  `max_heavy_workers` (default 2). Extra items wait as `queued` and start
+  when a slot frees.
 - `/queue status` reads the list and live sessions on request.
 - Keeps [release records](references/releases.md) in `project_releases`
   current (`planned` -> `in_progress` -> `testing` -> `shipping` ->

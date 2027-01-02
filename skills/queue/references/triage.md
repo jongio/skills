@@ -25,8 +25,9 @@ Only the owning coordinator handles `TRIAGE-OBSERVE` and explicit Triage reopens
    For auto-go, also save verified `area` (if known), `labels`, and booleans `evidenceComplete`, `straightforward`,
    and `existingWork`. Recheck those facts before claiming. SQL requires the first matching route's pre-approval.
    Mark `manual_only` on reservation. Before `claim`, recheck policy, evidence, saved scope and authority; pass the exact
-   reviewed policy text. On heavy slot release, resume eligible `decided` records using that same preflight; never resume
-   `claimed` records this way. Only claim when a needed heavy slot is free. A one-row claim permits one attempt.
+   reviewed policy text. On slot release, resume eligible `decided` records using that same preflight; never resume
+   `claimed` records this way. Claim Go/Investigate only when a worker slot (`max_active_workers`) and any needed
+   heavy slot are free. A one-row claim permits one attempt.
    Reopen deferred records only by explicit request or verified condition; rotate the token and recheck eligibility.
    Preserve an operator's manual-only designation unless explicitly lifted. Read-only and deferred work never writes
    GitHub or launches workers.
